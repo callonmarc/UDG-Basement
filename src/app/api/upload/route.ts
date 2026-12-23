@@ -7,12 +7,16 @@ import { json } from "../../../lib/http";
 import { LOCAL_UPLOAD_DIR } from "../../../lib/local-files";
 import { LIMITS, typesFor, type UploadKind } from "../../../lib/media";
 
+function blobConfigured() {
+  return Boolean(process.env.BLOB_READ_WRITE_TOKEN?.trim() || process.env.BLOB_STORE_ID?.trim());
+}
+
 export async function GET() {
-  if (process.env.BLOB_READ_WRITE_TOKEN) return json({ mode: "blob" });
+  if (blobConfigured()) return json({ mode: "blob" });
   if (process.env.VERCEL === "1") {
     return json({
       mode: "none",
-      error: "Add a Blob store in Vercel (Storage → Blob) so uploads work.",
+      error: "Add a Blob store in Vercel (Storage → Blob), then Redeploy so uploads work.",
     });
   }
   return json({ mode: "local" });
@@ -22,7 +26,7 @@ export async function POST(request: Request) {
   if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
   const actor = await actorFromRequest(request);
   if (!actor) return json({ error: "Sign in first." }, 401);
-  if (process.env.BLOB_READ_WRITE_TOKEN) {
+  if (blobConfigured()) {
     return json({ error: "Use the blob uploader on this host." }, 400);
   }
   const form = await request.formData();

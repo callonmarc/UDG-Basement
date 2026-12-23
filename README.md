@@ -34,4 +34,4 @@ The usual setup for this Next.js app:
 
 After that, people use your site, not GitHub and not Grok Build.
 
-Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel project → Storage → Blob. That sets `BLOB_READ_WRITE_TOKEN` for you. Locally, files save under `public/uploads`.
+Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel project → Storage → Create Database → Blob (pick **Public**, and add the read-write token if you see that checkbox). Connecting a store does **not** email you. Open **Deployments**, open the latest Production deploy, **⋯ → Redeploy**. Locally, files save under `.uploads/`.
