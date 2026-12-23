@@ -80,78 +80,95 @@ export async function setTrackZoom(stream: MediaStream | null, zoom: number): Pr
   }
 }
 
-type SongGraph = {
-  ctx: AudioContext;
-  gain: GainNode;
-};
-
-const songGraphs = new WeakMap<HTMLAudioElement, SongGraph>();
-
 function audioCtor() {
   return window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
 }
 
+let studioCtx: AudioContext | null = null;
+const songBuffers = new Map<string, AudioBuffer>();
+
+export function unlockAudio() {
+  const Ctor = audioCtor();
+  if (!Ctor) return null;
+  if (!studioCtx || studioCtx.state === "closed") studioCtx = new Ctor();
+  if (studioCtx.state === "suspended") void studioCtx.resume().catch(() => undefined);
+  return studioCtx;
+}
+
 export async function hearSong(song: HTMLAudioElement | null) {
   if (!song) return;
-  const graph = songGraph(song);
-  if (graph) await graph.ctx.resume().catch(() => undefined);
+  unlockAudio();
   song.muted = false;
+  song.defaultMuted = false;
   song.volume = 1;
   await song.play().catch(() => undefined);
 }
 
-function songGraph(song: HTMLAudioElement): SongGraph | null {
-  const existing = songGraphs.get(song);
-  if (existing) return existing;
-  const Ctor = audioCtor();
-  if (!Ctor) return null;
+export function releaseSong(song: HTMLAudioElement | null) {
+  song?.pause();
+}
+
+export async function decodeSong(url: string): Promise<AudioBuffer | null> {
+  const cached = songBuffers.get(url);
+  if (cached) return cached;
+  const ctx = unlockAudio();
+  if (!ctx || !url) return null;
   try {
-    const ctx = new Ctor();
-    const source = ctx.createMediaElementSource(song);
-    const gain = ctx.createGain();
-    gain.gain.value = 0.9;
-    source.connect(gain);
-    gain.connect(ctx.destination);
-    const graph = { ctx, gain };
-    songGraphs.set(song, graph);
-    return graph;
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const data = await res.arrayBuffer();
+    const buffer = await ctx.decodeAudioData(data.slice(0));
+    songBuffers.set(url, buffer);
+    return buffer;
   } catch {
     return null;
   }
 }
 
-export function releaseSong(song: HTMLAudioElement | null) {
-  if (!song) return;
-  const graph = songGraphs.get(song);
-  if (!graph) return;
-  songGraphs.delete(song);
-  void graph.ctx.close().catch(() => undefined);
-}
-
 export async function mixSong(
   cam: MediaStream,
-  song: HTMLAudioElement | null,
+  songUrl: string,
+  start: number,
+  rate: number,
 ): Promise<{ stream: MediaStream; close: () => void }> {
   const video = cam.getVideoTracks()[0];
   const mic = cam.getAudioTracks()[0];
-  if (!song || !video) return { stream: cam, close: () => undefined };
-  const graph = songGraph(song);
-  if (!graph) return { stream: cam, close: () => undefined };
+  if (!songUrl || !video) return { stream: cam, close: () => undefined };
+  const ctx = unlockAudio();
+  const buffer = ctx ? await decodeSong(songUrl) : null;
+  if (!ctx || !buffer) return { stream: cam, close: () => undefined };
   try {
-    const dest = graph.ctx.createMediaStreamDestination();
-    const micSrc = mic ? graph.ctx.createMediaStreamSource(new MediaStream([mic])) : null;
-    micSrc?.connect(dest);
-    graph.gain.connect(dest);
-    await graph.ctx.resume();
-    await hearSong(song);
+    await ctx.resume();
+    const dest = ctx.createMediaStreamDestination();
+    const micSrc = mic ? ctx.createMediaStreamSource(new MediaStream([mic])) : null;
+    const micGain = ctx.createGain();
+    micGain.gain.value = 0.35;
+    micSrc?.connect(micGain);
+    micGain.connect(dest);
+    const songGain = ctx.createGain();
+    songGain.gain.value = 1;
+    songGain.connect(dest);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate || 1;
+    source.connect(songGain);
+    const offset = Math.min(Math.max(0, start), Math.max(0, buffer.duration - 0.05));
+    source.start(0, offset);
     const audio = dest.stream.getAudioTracks()[0];
     const stream = new MediaStream(audio ? [video, audio] : [video]);
     return {
       stream,
       close: () => {
         try {
-          graph.gain.disconnect(dest);
+          source.stop();
+        } catch {
+          /* song already stopped */
+        }
+        try {
+          source.disconnect();
+          songGain.disconnect();
           micSrc?.disconnect();
+          micGain.disconnect();
         } catch {
           /* mix already closed */
         }
@@ -220,53 +237,48 @@ export async function bakeClip(input: {
   songUrl?: string;
   songStart?: number;
 }): Promise<File> {
+  unlockAudio();
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 1280;
   if (!canvas.getContext("2d")) throw new Error("Couldn't edit this clip.");
   const video = document.createElement("video");
   video.playsInline = true;
-  video.crossOrigin = "anonymous";
+  if (!input.takes[0]?.url.startsWith("blob:")) video.crossOrigin = "anonymous";
   const nextVideo = document.createElement("video");
   nextVideo.playsInline = true;
   nextVideo.crossOrigin = "anonymous";
   nextVideo.muted = true;
-  const song = input.songUrl ? document.createElement("audio") : null;
-  if (song && input.songUrl) {
-    song.src = input.songUrl;
-    song.crossOrigin = "anonymous";
-    song.preload = "auto";
-  }
   const canvasStream = canvas.captureStream(30);
-  const Ctor = audioCtor();
+  const audioCtx = unlockAudio();
   let audioTrack: MediaStreamTrack | undefined;
-  let audioCtx: AudioContext | undefined;
-  let songGain: GainNode | undefined;
-  if (Ctor) {
-    audioCtx = new Ctor();
+  let songSource: AudioBufferSourceNode | undefined;
+  if (audioCtx) {
+    await audioCtx.resume().catch(() => undefined);
     const dest = audioCtx.createMediaStreamDestination();
     try {
       const src = audioCtx.createMediaElementSource(video);
       const takeGain = audioCtx.createGain();
-      takeGain.gain.value = song ? 0.18 : 1;
+      takeGain.gain.value = input.songUrl ? 0.22 : 1;
       src.connect(takeGain);
       takeGain.connect(dest);
     } catch {
       /* some takes have no audio graph */
     }
-    if (song) {
-      try {
-        const src = audioCtx.createMediaElementSource(song);
-        songGain = audioCtx.createGain();
-        songGain.gain.value = 0.95;
-        src.connect(songGain);
+    if (input.songUrl) {
+      const buffer = await decodeSong(input.songUrl);
+      if (buffer) {
+        songSource = audioCtx.createBufferSource();
+        songSource.buffer = buffer;
+        const songGain = audioCtx.createGain();
+        songGain.gain.value = 1;
+        songSource.connect(songGain);
         songGain.connect(dest);
-      } catch {
-        /* song graph unavailable */
+        const offset = Math.min(Math.max(0, input.songStart || 0), Math.max(0, buffer.duration - 0.05));
+        songSource.start(0, offset);
       }
     }
     audioTrack = dest.stream.getAudioTracks()[0];
-    await audioCtx.resume();
   }
   const mixed = new MediaStream([
     ...canvasStream.getVideoTracks(),
@@ -301,14 +313,10 @@ export async function bakeClip(input: {
     });
   };
 
-  if (song) {
-    song.currentTime = input.songStart || 0;
-    await song.play().catch(() => undefined);
-  }
-
   for (let index = 0; index < input.takes.length; index += 1) {
     const take = input.takes[index];
     const following = input.takes[index + 1];
+    video.crossOrigin = take.url.startsWith("blob:") ? "" : "anonymous";
     video.src = take.url;
     video.playbackRate = take.speed || 1;
     await video.play().catch(() => undefined);
@@ -379,13 +387,16 @@ export async function bakeClip(input: {
       step();
     });
   }
-  song?.pause();
+  try {
+    songSource?.stop();
+  } catch {
+    /* song already ended */
+  }
 
   rec.stop();
   await stopped;
   nextVideo.pause();
   canvasStream.getTracks().forEach((track) => track.stop());
-  void audioCtx?.close().catch(() => undefined);
   const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
   if (!blob.size) throw new Error("Couldn't edit this clip.");
   return fileForRecording(blob);

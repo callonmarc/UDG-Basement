@@ -777,13 +777,40 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   overflow: auto;
   padding: .7rem 1rem max(1.2rem, env(safe-area-inset-bottom));
   border-radius: 26px 26px 0 0;
-  background:
-    linear-gradient(180deg, rgba(255,255,255,.05), transparent 28%),
-    rgba(6,6,6,.94);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  background: #090909;
   box-shadow: 0 -18px 40px rgba(0,0,0,.45);
-  animation: sheet-up .36s cubic-bezier(.16,.84,.24,1) both;
+  animation: sheet-up .22s cubic-bezier(.16,.84,.24,1) both;
+}
+.studio-edit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .7rem;
+}
+.studio-edit-head b {
+  display: block;
+  font-size: .95rem;
+  letter-spacing: .02em;
+}
+.studio-edit-head span {
+  color: var(--muted);
+  font-size: .72rem;
+}
+.studio-song-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: .3rem;
+  min-height: 2.1rem;
+  padding: .3rem .7rem;
+  border: 1px solid #333;
+  border-radius: 999px;
+  background: #161616;
+  font-size: .72rem;
+  font-weight: 700;
+}
+.studio-song-chip.on {
+  border-color: #64d2ff;
+  color: #64d2ff;
 }
 .studio-edit.tall { max-height: 72%; }
 .studio-edit::before {
@@ -1192,7 +1219,8 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   color: var(--yellow);
 }
 .studio-edit-tools button {
-  transition: transform .2s ease, border-color .2s ease, color .2s ease, background .2s ease;
+  min-height: 2.35rem;
+  transition: border-color .15s ease, color .15s ease, background .15s ease;
 }
 .studio-edit-tools button.on {
   background: rgba(255,214,10,.08);
@@ -1203,7 +1231,13 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   gap: .4rem;
   flex-wrap: wrap;
 }
-.studio-take-actions .btn { flex: 1; }
+.studio-take-actions {
+  position: sticky;
+  bottom: 0;
+  padding-top: .35rem;
+  background: linear-gradient(transparent, #090909 35%);
+}
+.studio-take-actions .btn { flex: 1; min-height: 2.7rem; }
 .studio-overlay {
   position: absolute;
   left: 8%;
