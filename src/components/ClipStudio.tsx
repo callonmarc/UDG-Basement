@@ -95,6 +95,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [lookId, setLookId] = useState<LookId>("none");
   const [intensity, setIntensity] = useState(1);
   const [overlay, setOverlay] = useState("");
+  const [textOpen, setTextOpen] = useState(false);
   const [textPos, setTextPos] = useState<"top" | "mid" | "bottom">("mid");
   const [textColor, setTextColor] = useState("#ffffff");
   const withSong = beats.filter((item) => item.fileUrl || item.previewUrl);
@@ -567,7 +568,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           }}
         />
       ) : null}
-      {overlay && !live ? (
+      {overlay.trim() && !live ? (
         <p className={`studio-overlay ${textPos}`} style={{ color: textColor }}>
           {overlay}
         </p>
@@ -695,7 +696,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             >
               <Gauge size={16} /> {take.speed}x
             </button>
-            <button type="button" className={overlay ? "on" : ""} onClick={() => setOverlay((v) => v || "UDG")}>
+            <button
+              type="button"
+              className={textOpen || overlay ? "on" : ""}
+              onClick={() => setTextOpen((v) => !v)}
+            >
               <Type size={16} /> text
             </button>
           </div>
@@ -722,9 +727,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               />
             </div>
           )}
-          {overlay !== "" && (
+          {textOpen && (
             <div className="studio-text-edit">
-              <input value={overlay} maxLength={40} onChange={(event) => setOverlay(event.target.value)} placeholder="text on the clip" />
+              <input
+                value={overlay}
+                maxLength={40}
+                autoFocus
+                onChange={(event) => setOverlay(event.target.value)}
+                placeholder="text on the clip"
+              />
               <div className="studio-edit-tools">
                 {(["top", "mid", "bottom"] as const).map((pos) => (
                   <button type="button" key={pos} className={textPos === pos ? "on" : ""} onClick={() => setTextPos(pos)}>
