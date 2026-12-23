@@ -1,4 +1,4 @@
-import { Empty, SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { PostCard, PostComposer } from "@/components/Social";
 import { listPosts } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -10,6 +10,7 @@ export default async function Home() {
   return (
     <>
       <TopBar title="home" subtitle="talk or drop a clip." />
+      <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <div className="space-y-3">
         {viewer.profile && <PostComposer me={viewer.profile} />}

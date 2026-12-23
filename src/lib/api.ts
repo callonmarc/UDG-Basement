@@ -1,16 +1,18 @@
-import { requireIdentity } from "../../cursor/identity";
+import { actorFromRequest, profileForActor } from "./auth";
+import { csrfOk } from "./csrf";
 import { json } from "./http";
-import { findProfileByIdentity } from "./queries";
-import { stageOf } from "./session";
+import type { Actor } from "./auth";
 import type { Profile } from "./types";
-import type { VerifiedIdentity } from "../../cursor/identity";
 
 export async function requireProfile(
   request: Request,
-): Promise<{ identity: VerifiedIdentity; profile: Profile } | Response> {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-  const profile = await findProfileByIdentity(identity.sub, stageOf(identity));
+): Promise<{ actor: Actor; profile: Profile } | Response> {
+  if (request.method !== "GET" && request.method !== "HEAD" && !csrfOk(request)) {
+    return json({ error: "Bad request." }, 403);
+  }
+  const actor = await actorFromRequest(request);
+  if (!actor) return json({ error: "Sign in first." }, 401);
+  const profile = await profileForActor(actor);
   if (!profile) return json({ error: "Finish setting up your account first.", needsSetup: true }, 403);
-  return { identity, profile };
+  return { actor, profile };
 }

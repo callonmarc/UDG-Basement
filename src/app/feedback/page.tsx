@@ -1,4 +1,4 @@
-import { Empty, SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { FeedbackCard, FeedbackComposer } from "@/components/Feedback";
 import { feedbackCredit, listFeedback } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -11,6 +11,7 @@ export default async function FeedbackPage() {
   return (
     <>
       <TopBar title="feedback" subtitle="20 seconds they picked. then a comment or emoji. then you can post another." />
+      <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}
       <div className="space-y-3">
