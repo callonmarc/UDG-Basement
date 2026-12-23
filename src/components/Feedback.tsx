@@ -44,7 +44,6 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
 
   return (
     <form onSubmit={onSubmit} className="card mb-5">
-      <p className="stamp">20 seconds</p>
       <p className="text-sm font-semibold">your song</p>
       <p className="muted mt-1 text-sm">
         first one&apos;s free. then listen to 20 seconds someone else picked, react, then post again.
@@ -67,7 +66,7 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
           <input name="startSecond" type="number" min={0} defaultValue={0} className="mt-1" />
         </label>
         <textarea name="prompt" rows={2} placeholder="what do you want to know" />
-        <button disabled={busy} className={`btn ${credit.canSubmit ? "btn-yellow" : "btn-ghost"}`}>
+        <button disabled={busy} className={`btn btn-wide ${credit.canSubmit ? "btn-yellow" : "btn-ghost"}`}>
           {busy ? "…" : credit.canSubmit ? "post" : "give a review first"}
         </button>
       </fieldset>
@@ -142,8 +141,8 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
 
   return (
     <article className="card">
-      <p className="font-mono text-xs" style={{ color: "var(--yellow)" }}>
-        {CLIP}s from {start}s
+      <p className="muted text-xs">
+        {CLIP} seconds from {start}s
       </p>
       <h3 className="mt-1 truncate text-lg font-semibold">{item.title}</h3>
       <p className="muted mt-1 flex items-center gap-2 text-sm">
@@ -157,8 +156,11 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
         <div className="mt-4 flex items-center gap-3">
           <button
             onClick={play}
-            className={`grid h-10 w-10 place-items-center text-black ${done ? "btn-green" : "btn-yellow"}`}
-            style={{ background: done ? "var(--green)" : "var(--yellow)" }}
+            className="grid h-11 w-11 place-items-center text-black"
+            style={{
+              background: done ? "var(--green)" : "var(--yellow)",
+              borderRadius: "50%",
+            }}
             aria-label="Play clip"
           >
             ▶
@@ -167,7 +169,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
             <div className={`progress ${done ? "done" : ""}`}>
               <span style={{ width: `${(heard / CLIP) * 100}%` }} />
             </div>
-            <p className="muted mt-1 font-mono text-[11px]">
+            <p className="muted mt-1 text-[11px]">
               {heard.toFixed(0)}s / {CLIP}s
             </p>
           </div>
@@ -197,6 +199,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
                 onClick={() => setReaction(emoji)}
                 className="grid h-10 w-10 place-items-center border text-lg"
                 style={{
+                  borderRadius: "50%",
                   borderColor: reaction === emoji ? "var(--yellow)" : "var(--line)",
                   background: reaction === emoji ? "#161200" : "transparent",
                 }}

@@ -9,7 +9,7 @@ export default async function Home() {
   const posts = await listPosts(stage, viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="home" subtitle="talk, or drop a clip on the wall." />
+      <TopBar title="home" subtitle="talk or drop a clip." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <div className="feed space-y-3">
@@ -17,7 +17,7 @@ export default async function Home() {
         {posts.map((post) => (
           <PostCard key={post.id} post={post} me={viewer.profile} />
         ))}
-        {posts.length === 0 && <Empty title="nothing on the wall yet" hint="post something. this is the feed." />}
+        {posts.length === 0 && <Empty title="no posts yet" hint="be the first." />}
       </div>
     </>
   );

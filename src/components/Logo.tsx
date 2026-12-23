@@ -20,12 +20,12 @@ export function Wordmark({ height = 24 }: { height?: number }) {
   );
 }
 
-export function BrandLockup() {
+export function BrandLockup({ compact = false }: { compact?: boolean }) {
   return (
     <span className="brand">
       <span className="brand-text">
-        <Wordmark />
-        <span className="brand-sub">basement</span>
+        <Wordmark height={compact ? 18 : 24} />
+        {!compact && <span className="brand-sub">basement</span>}
       </span>
     </span>
   );
