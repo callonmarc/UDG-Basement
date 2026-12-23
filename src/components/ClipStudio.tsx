@@ -27,12 +27,15 @@ import {
   bakeClip,
   cameraStream,
   fileForRecording,
+  hearSong,
   mixSong,
   recorderMime,
+  releaseSong,
   setTrackZoom,
   startCanvasPump,
   zoomRange,
 } from "@/lib/record";
+import { joinStyle, TRANSITIONS, TRANSITION_SEC, type TransitionKey } from "@/lib/transitions";
 import type { Listing, Profile } from "@/lib/types";
 
 type MaxLen = 15 | 30;
@@ -49,11 +52,21 @@ type Take = {
   length: number;
   speed: Speed;
   fx: FxClip[];
+  inStyle: TransitionKey;
+  outStyle: TransitionKey;
 };
 
-function clampStart(start: number, length: number, duration: number) {
-  if (!duration) return 0;
-  return Math.min(Math.max(0, start), Math.max(0, duration - Math.min(length, duration)));
+function takeSpan(take: Take) {
+  if (!take.duration) return Math.max(0.2, take.length);
+  return Math.min(take.length, Math.max(0.2, take.duration - take.start));
+}
+
+function takePlay(take: Take) {
+  return takeSpan(take) / (take.speed || 1);
+}
+
+function songOffset(takes: Take[], index: number) {
+  return takes.slice(0, index).reduce((sum, take) => sum + takePlay(take), 0);
 }
 
 export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
@@ -62,6 +75,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const rollRef = useRef<HTMLInputElement>(null);
   const takeRef = useRef<HTMLVideoElement>(null);
+  const nextRef = useRef<HTMLVideoElement>(null);
   const songRef = useRef<HTMLAudioElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const camRef = useRef<MediaStream | null>(null);
@@ -71,6 +85,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
   const lookRef = useRef({ id: "none" as LookId, intensity: 1, zoom: 1, digital: true, mirror: true });
   const fxRef = useRef<FxClip[]>([]);
+  const takesRef = useRef<Take[]>([]);
+  const joinRef = useRef<{ style: TransitionKey; progress: number; mode: "in" | "out" | "join" } | null>(null);
+  const freezeRef = useRef(false);
 
   const [mode, setMode] = useState<Mode | null>(null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
@@ -105,6 +122,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [fxOpen, setFxOpen] = useState(false);
   const [fxPick, setFxPick] = useState<string | null>(null);
   const [playhead, setPlayhead] = useState(0);
+  const [transOpen, setTransOpen] = useState(false);
+  const [seqJump, setSeqJump] = useState(0);
+  const [playingTake, setPlayingTake] = useState(0);
+  const playIndexRef = useRef(0);
   const [reverse, setReverse] = useState(false);
   const [freeze, setFreeze] = useState(false);
   const [ramp, setRamp] = useState(false);
@@ -119,12 +140,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     digital: !hardwareZoom,
     mirror: facing === "user",
   };
-  fxRef.current = takes[activeTake]?.fx ?? [];
+  fxRef.current = takes[playingTake]?.fx ?? takes[activeTake]?.fx ?? [];
+  takesRef.current = takes;
+  freezeRef.current = freeze;
 
   useEffect(() => {
     return () => {
       stopRec();
       stopCam();
+      releaseSong(songRef.current);
       takes.forEach((take) => URL.revokeObjectURL(take.url));
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -152,6 +176,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       look: lookById(lookRef.current.id),
       intensity: lookRef.current.intensity,
       edit: phase === "edit" || phase === "takes" ? fxAt(fxRef.current, takeRef.current?.currentTime ?? 0) : undefined,
+      next: joinRef.current?.mode === "join" ? nextRef.current : undefined,
+      nextEdit: nextRef.current ? fxAt(takesRef.current[playIndexRef.current + 1]?.fx ?? takesRef.current[0]?.fx, nextRef.current.currentTime) : undefined,
+      transition: joinRef.current ?? undefined,
     }));
     return () => {
       pumpStop.current();
@@ -164,13 +191,138 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     if (phase !== "edit" && phase !== "takes") return;
     let raf = 0;
     const tick = () => {
-      const next = takeRef.current?.currentTime ?? 0;
-      setPlayhead((current) => (Math.abs(current - next) > 0.08 ? next : current));
+      if (playIndexRef.current === activeTake) {
+        const next = takeRef.current?.currentTime ?? 0;
+        setPlayhead((current) => (Math.abs(current - next) > 0.08 ? next : current));
+      }
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
   }, [phase, activeTake, takes[activeTake]?.url]);
+
+  useEffect(() => {
+    if (phase !== "edit" && phase !== "takes") return;
+    const video = takeRef.current;
+    const incoming = nextRef.current;
+    if (!video) return;
+    let dead = false;
+    let index = activeTake;
+    void seqJump;
+    const playFrom = async (takeIndex: number) => {
+      const list = takesRef.current;
+      const current = list[takeIndex];
+      if (!current || dead) return;
+      index = takeIndex;
+      playIndexRef.current = takeIndex;
+      setPlayingTake(takeIndex);
+      fxRef.current = current.fx;
+      video.src = current.url;
+      video.playbackRate = current.speed || 1;
+      video.muted = Boolean(songUrl);
+      await video.play().catch(() => undefined);
+      if (!Number.isFinite(video.duration) || video.readyState < 1) {
+        await new Promise<void>((resolve) => {
+          video.onloadedmetadata = () => resolve();
+        });
+      }
+      if (dead) return;
+      if (!current.duration && Number.isFinite(video.duration)) {
+        const duration = video.duration;
+        setTakes((items) =>
+          items.map((item) =>
+            item.id === current.id
+              ? { ...item, duration, length: item.duration ? item.length : Math.min(item.length, duration) }
+              : item,
+          ),
+        );
+      }
+      video.currentTime = current.start;
+      const song = songRef.current;
+      if (song && songUrl) {
+        song.currentTime = songStart + songOffset(takesRef.current, takeIndex) ;
+        void hearSong(song);
+      }
+      const end = current.start + takeSpan(current);
+      const joinLen = Math.min(TRANSITION_SEC, takePlay(current) * 0.45);
+      const following = list[takeIndex + 1] ?? list[0];
+      const looping = takeIndex === list.length - 1;
+      const outStyle = following
+        ? joinStyle(current.outStyle, looping && list.length === 1 ? current.outStyle : following.inStyle)
+        : current.outStyle;
+      if (incoming && following && outStyle !== "cut" && !(looping && list.length === 1)) {
+        incoming.src = following.url;
+        incoming.playbackRate = following.speed || 1;
+        incoming.muted = true;
+        incoming.currentTime = following.start;
+        await new Promise<void>((resolve) => {
+          if (incoming.readyState >= 2) {
+            resolve();
+            return;
+          }
+          incoming.onloadeddata = () => resolve();
+          window.setTimeout(resolve, 400);
+        });
+        void incoming.play().catch(() => undefined);
+      }
+      await new Promise<void>((resolve) => {
+        const step = () => {
+          if (dead) {
+            resolve();
+            return;
+          }
+          if (freezeRef.current) {
+            video.pause();
+            window.requestAnimationFrame(step);
+            return;
+          }
+          if (video.paused) void video.play().catch(() => undefined);
+          const played = (video.currentTime - current.start) / (current.speed || 1);
+          const span = takePlay(current);
+          if (current.inStyle !== "cut" && played < joinLen) {
+            joinRef.current = { style: current.inStyle, progress: played / joinLen, mode: "in" };
+          } else if (following && outStyle !== "cut" && !(looping && list.length === 1) && played > span - joinLen && incoming && incoming.readyState >= 2) {
+            joinRef.current = {
+              style: outStyle,
+              progress: Math.min(1, (played - (span - joinLen)) / joinLen),
+              mode: "join",
+            };
+          } else if ((looping && list.length === 1) && current.outStyle !== "cut" && played > span - joinLen) {
+            joinRef.current = {
+              style: current.outStyle,
+              progress: Math.min(1, (played - (span - joinLen)) / joinLen),
+              mode: "out",
+            };
+          } else {
+            joinRef.current = null;
+          }
+          if (song && songUrl && !song.paused) {
+            const want = songStart + songOffset(takesRef.current, takeIndex) + Math.max(0, played);
+            if (Math.abs(song.currentTime - want) > 0.28) song.currentTime = want;
+          }
+          if (video.ended || video.currentTime >= end - 0.04) {
+            joinRef.current = null;
+            incoming?.pause();
+            resolve();
+            return;
+          }
+          window.requestAnimationFrame(step);
+        };
+        step();
+      });
+      if (dead) return;
+      const nextIndex = takeIndex + 1 < list.length ? takeIndex + 1 : 0;
+      void playFrom(nextIndex);
+    };
+    void playFrom(index);
+    return () => {
+      dead = true;
+      joinRef.current = null;
+      video.pause();
+      incoming?.pause();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, seqJump, takes.map((take) => `${take.id}:${take.url}:${take.start}:${take.length}:${take.speed}:${take.inStyle}:${take.outStyle}`).join("|"), songUrl, songStart]);
 
   useEffect(() => {
     if (phase !== "edit") return;
@@ -212,6 +364,26 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, reverse, freeze, ramp, activeTake]);
+
+  useEffect(() => {
+    const song = songRef.current;
+    if (!songUrl || !song) return;
+    if (songsOpen) {
+      song.pause();
+      return;
+    }
+    if (phase === "live" || phase === "count") {
+      song.playbackRate = 1;
+      song.currentTime = songStart + songOffset(takesRef.current, takesRef.current.length);
+      void hearSong(song);
+      return;
+    }
+    if (phase === "rec") {
+      void hearSong(song);
+      return;
+    }
+    if (phase !== "takes" && phase !== "edit") song.pause();
+  }, [phase, songUrl, songStart, songsOpen]);
 
   async function startCam() {
     setCamError("");
@@ -332,8 +504,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const song = songUrl ? songRef.current : null;
     if (song) {
       song.playbackRate = speed;
-      song.currentTime = songStart;
-      await song.play().catch(() => undefined);
+      song.currentTime = songStart + songOffset(takes, takes.length);
+      await hearSong(song);
     }
     const mixed = await mixSong(cam, song);
     mixClose.current = mixed.close;
@@ -382,6 +554,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         length: max,
         speed,
         fx: [],
+        inStyle: "cut",
+        outStyle: "cut",
       };
       setTakes((list) => {
         const next = [...list, take];
@@ -416,10 +590,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       length: max,
       speed: 1,
       fx: [],
+      inStyle: "cut",
+      outStyle: "cut",
     };
-    setTakes([take]);
-    setActiveTake(0);
-    setPhase("edit");
+    setTakes((list) => (list.length ? [...list, take] : [take]));
+    setActiveTake(takes.length ? takes.length : 0);
+    setPhase(takes.length ? "takes" : "edit");
     setError("");
   }
 
@@ -489,15 +665,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setPlayhead(time);
   }
 
-  function setFromClientX(clientX: number) {
-    const take = takes[activeTake];
-    const track = document.querySelector(".studio-trim-track") as HTMLElement | null;
-    if (!track || !take?.duration) return;
-    const rect = track.getBoundingClientRect();
-    const x = Math.min(Math.max(0, clientX - rect.left), rect.width);
-    const windowLen = Math.min(take.length, take.duration);
-    const frac = take.duration <= windowLen ? 0 : x / rect.width;
-    patchTake({ start: clampStart(frac * take.duration - windowLen / 2, take.length, take.duration) });
+  function jumpTake(index: number) {
+    setActiveTake(index);
+    setPlayingTake(index);
+    setSeqJump((n) => n + 1);
   }
 
   async function post() {
@@ -514,6 +685,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         reverse ||
         freeze ||
         ramp ||
+        Boolean(songUrl) ||
+        takes.some((take) => take.inStyle !== "cut" || take.outStyle !== "cut") ||
         takes.some((take) => take.speed !== 1 || take.start > 0 || (take.duration && take.length < take.duration - 0.2));
       if (needsBake) {
         try {
@@ -524,6 +697,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               length: take.duration ? Math.min(take.length, take.duration - take.start) : take.length,
               speed: take.speed,
               fx: take.fx,
+              inStyle: take.inStyle,
+              outStyle: take.outStyle,
             })),
             look,
             intensity,
@@ -533,6 +708,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             reverse,
             freeze,
             ramp,
+            songUrl: songUrl || undefined,
+            songStart,
           });
         } catch {
           setError("Couldn't apply the effect. Try posting again.");
@@ -552,7 +729,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           kind: "triller",
           clipUrl,
           startSecond: baked ? 0 : Math.floor(first.start),
-          clipSeconds: baked ? Math.max(1, Math.round(takes.reduce((n, take) => n + take.length / take.speed, 0))) : Math.max(1, Math.round(windowLen)),
+          clipSeconds: baked ? Math.max(1, Math.round(takes.reduce((n, take) => n + takePlay(take), 0))) : Math.max(1, Math.round(windowLen)),
           song: songName,
         }),
       });
@@ -569,8 +746,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const live = phase === "live" || phase === "count" || phase === "rec";
   const take = takes[activeTake];
   const windowLen = take?.duration ? Math.min(take.length, take.duration) : take?.length ?? max;
-  const left = take?.duration ? (take.start / take.duration) * 100 : 0;
-  const width = take?.duration ? (windowLen / take.duration) * 100 : 100;
 
   function onPinchStart(event: React.TouchEvent) {
     if (event.touches.length !== 2) return;
@@ -698,26 +873,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       />
       <video ref={liveRef} className="studio-video-src" playsInline muted autoPlay />
       {take && !live ? (
-        <video
-          ref={takeRef}
-          className="studio-video-src"
-          src={take.url}
-          playsInline
-          loop
-          muted
-          autoPlay
-          onLoadedMetadata={(event) => {
-            const d = event.currentTarget.duration;
-            event.currentTarget.playbackRate = take.speed || 1;
-            if (Number.isFinite(d) && d > 0) patchTake({ duration: d, start: 0, length: Math.min(max, d) });
-          }}
-          onTimeUpdate={(event) => {
-            const video = event.currentTarget;
-            const end = take.start + windowLen;
-            if (video.currentTime < take.start) video.currentTime = take.start;
-            if (video.currentTime > end) video.currentTime = take.start;
-          }}
-        />
+        <>
+          <video ref={takeRef} className="studio-video-src" playsInline muted={Boolean(songUrl)} />
+          <video ref={nextRef} className="studio-video-src" playsInline muted />
+        </>
       ) : null}
       {live || take ? <canvas ref={canvasRef} className="studio-video" /> : null}
       {overlay.trim() && !live ? (
@@ -816,15 +975,22 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 type="button"
                 key={item.id}
                 className={i === activeTake ? "on" : ""}
-                onClick={() => setActiveTake(i)}
+                onClick={() => jumpTake(i)}
               >
                 take {i + 1}
               </button>
             ))}
           </div>
           <p className="muted text-center text-xs">
-            {takes.length} take{takes.length === 1 ? "" : "s"} · edit this one, or record another first
+            {takes.length} take{takes.length === 1 ? "" : "s"} · playing take {playingTake + 1} · edit this one, or record another first
           </p>
+          {take ? (
+            <TakeTrim
+              take={take}
+              playhead={playhead}
+              onTrim={(start, length) => patchTake({ start, length })}
+            />
+          ) : null}
           <div className="studio-take-actions">
             <button type="button" className="btn btn-ghost" onClick={anotherTake}>
               record another
@@ -850,6 +1016,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 setLooksOpen((v) => !v);
                 setFxOpen(false);
                 setTextOpen(false);
+                setTransOpen(false);
               }}
             >
               <Sparkles size={16} /> filters
@@ -861,6 +1028,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 setFxOpen((v) => !v);
                 setLooksOpen(false);
                 setTextOpen(false);
+                setTransOpen(false);
               }}
             >
               fx
@@ -875,11 +1043,24 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             </button>
             <button
               type="button"
+              className={transOpen || take.inStyle !== "cut" || take.outStyle !== "cut" ? "on" : ""}
+              onClick={() => {
+                setTransOpen((v) => !v);
+                setLooksOpen(false);
+                setFxOpen(false);
+                setTextOpen(false);
+              }}
+            >
+              cuts
+            </button>
+            <button
+              type="button"
               className={textOpen || overlay ? "on" : ""}
               onClick={() => {
                 setTextOpen((v) => !v);
                 setLooksOpen(false);
                 setFxOpen(false);
+                setTransOpen(false);
               }}
             >
               <Type size={16} /> text
@@ -897,22 +1078,27 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 <button
                   type="button"
                   key={key}
-                  className={take.fx.some((clip) => clip.key === key) ? "on" : ""}
+                  className={`fx-pad fx-${key} ${take.fx.some((clip) => clip.key === key) ? "on" : ""}`}
                   onClick={() => addFx(key)}
                 >
+                  <i aria-hidden />
                   {FX_LABEL[key]}
                 </button>
               ))}
-              <button type="button" className={take.speed === 0.5 ? "on" : ""} onClick={() => patchTake({ speed: 0.5 })}>
+              <button type="button" className={`fx-pad fx-slow ${take.speed === 0.5 ? "on" : ""}`} onClick={() => patchTake({ speed: 0.5 })}>
+                <i aria-hidden />
                 slow motion
               </button>
-              <button type="button" className={ramp ? "on" : ""} onClick={() => setRamp((v) => !v)}>
+              <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
+                <i aria-hidden />
                 speed ramp
               </button>
-              <button type="button" className={reverse ? "on" : ""} onClick={() => setReverse((v) => !v)}>
+              <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
+                <i aria-hidden />
                 reverse
               </button>
-              <button type="button" className={freeze ? "on" : ""} onClick={() => setFreeze((v) => !v)}>
+              <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
+                <i aria-hidden />
                 freeze frame
               </button>
               </div>
@@ -952,6 +1138,38 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               ) : null}
             </div>
           )}
+          {transOpen && (
+            <div className="studio-tray">
+              <p className="studio-trans-label">in</p>
+              <div className="studio-trans-row">
+                {TRANSITIONS.map((item) => (
+                  <button
+                    type="button"
+                    key={`in-${item.id}`}
+                    className={`trans-pad trans-${item.id} ${take.inStyle === item.id ? "on" : ""}`}
+                    onClick={() => patchTake({ inStyle: item.id })}
+                  >
+                    <i aria-hidden />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              <p className="studio-trans-label">out</p>
+              <div className="studio-trans-row">
+                {TRANSITIONS.map((item) => (
+                  <button
+                    type="button"
+                    key={`out-${item.id}`}
+                    className={`trans-pad trans-${item.id} ${take.outStyle === item.id ? "on" : ""}`}
+                    onClick={() => patchTake({ outStyle: item.id })}
+                  >
+                    <i aria-hidden />
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           {textOpen && (
             <div className="studio-text-edit">
               <input
@@ -982,29 +1200,18 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             </div>
           )}
           {takes.length > 1 ? (
-            <div className="studio-takes">
-              {takes.map((item, i) => (
-                <button type="button" key={item.id} className={i === activeTake ? "on" : ""} onClick={() => setActiveTake(i)}>
-                  {i + 1}
-                </button>
-              ))}
-            </div>
+            <>
+              <div className="studio-takes">
+                {takes.map((item, i) => (
+                  <button type="button" key={item.id} className={i === activeTake ? "on" : ""} onClick={() => jumpTake(i)}>
+                    {i + 1}
+                  </button>
+                ))}
+              </div>
+              <p className="muted text-center text-xs">playing take {playingTake + 1} of {takes.length}</p>
+            </>
           ) : null}
-          <div
-            className="studio-trim-track clip-track"
-            onPointerDown={(event) => {
-              event.currentTarget.setPointerCapture(event.pointerId);
-              setFromClientX(event.clientX);
-            }}
-            onPointerMove={(event) => {
-              if (event.buttons) setFromClientX(event.clientX);
-            }}
-          >
-            <div className="clip-window" style={{ left: `${left}%`, width: `${Math.max(width, 8)}%` }} />
-          </div>
-          <p className="muted text-center text-xs">
-            {take.duration ? `${clock(take.start)} – ${clock(take.start + windowLen)}` : "reading the take…"}
-          </p>
+          <TakeTrim take={take} playhead={playhead} onTrim={(start, length) => patchTake({ start, length })} />
           <input
             value={caption}
             maxLength={200}
@@ -1094,6 +1301,80 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   );
 }
 
+function TakeTrim({
+  take,
+  playhead,
+  onTrim,
+}: {
+  take: Take;
+  playhead: number;
+  onTrim: (start: number, length: number) => void;
+}) {
+  const trackRef = useRef<HTMLDivElement>(null);
+  const duration = take.duration || take.length || 1;
+  const start = take.start;
+  const end = Math.min(duration, take.start + takeSpan(take));
+
+  function timeAt(clientX: number) {
+    const rect = trackRef.current?.getBoundingClientRect();
+    if (!rect?.width) return 0;
+    return Math.min(duration, Math.max(0, ((clientX - rect.left) / rect.width) * duration));
+  }
+
+  function drag(event: React.PointerEvent, mode: "start" | "end" | "move") {
+    event.preventDefault();
+    event.stopPropagation();
+    const origin = timeAt(event.clientX);
+    const from = start;
+    const to = end;
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    const move = (next: PointerEvent) => {
+      const now = timeAt(next.clientX);
+      if (mode === "start") {
+        const nextStart = Math.min(now, to - 0.25);
+        onTrim(Math.max(0, nextStart), to - Math.max(0, nextStart));
+        return;
+      }
+      if (mode === "end") {
+        const nextEnd = Math.max(now, from + 0.25);
+        onTrim(from, Math.min(duration, nextEnd) - from);
+        return;
+      }
+      const length = to - from;
+      const delta = now - origin;
+      const nextStart = Math.min(Math.max(0, from + delta), Math.max(0, duration - length));
+      onTrim(nextStart, length);
+    };
+    const stop = () => {
+      target.releasePointerCapture(event.pointerId);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+  }
+
+  return (
+    <div className="take-trim">
+      <div
+        ref={trackRef}
+        className="take-trim-track"
+        onPointerDown={(event) => drag(event, "move")}
+      >
+        <i className="take-trim-window" style={{ left: `${(start / duration) * 100}%`, width: `${((end - start) / duration) * 100}%` }}>
+          <button type="button" className="take-trim-handle start" aria-label="Trim take start" onPointerDown={(event) => drag(event, "start")} />
+          <button type="button" className="take-trim-handle end" aria-label="Trim take end" onPointerDown={(event) => drag(event, "end")} />
+        </i>
+        <b style={{ left: `${(playhead / duration) * 100}%` }} />
+      </div>
+      <p className="muted text-center text-xs">
+        {take.duration ? `${clock(start)} – ${clock(end)}` : "reading the take…"}
+      </p>
+    </div>
+  );
+}
+
 function SongSheet({
   beats,
   songUrl,
@@ -1123,6 +1404,24 @@ function SongSheet({
   onMax: (n: MaxLen) => void;
   film?: () => void;
 }) {
+  const previewRef = useRef<HTMLAudioElement>(null);
+
+  useEffect(() => {
+    const audio = previewRef.current;
+    if (!audio || !songUrl) return;
+    audio.currentTime = songStart;
+    void audio.play().catch(() => undefined);
+    const stopAt = songStart + max;
+    const onTime = () => {
+      if (audio.currentTime >= stopAt || audio.currentTime < songStart - 0.05) audio.currentTime = songStart;
+    };
+    audio.addEventListener("timeupdate", onTime);
+    return () => {
+      audio.pause();
+      audio.removeEventListener("timeupdate", onTime);
+    };
+  }, [songUrl, songStart, max]);
+
   return (
     <div className="studio-sheet">
       <div className="studio-sheet-head">
@@ -1160,7 +1459,13 @@ function SongSheet({
       />
       {songUrl ? (
         <>
-          <audio src={songUrl} className="hidden" onLoadedMetadata={(event) => onSongMeta(event.currentTarget.duration || 0)} />
+          <audio
+            ref={previewRef}
+            src={songUrl}
+            className="hidden"
+            preload="auto"
+            onLoadedMetadata={(event) => onSongMeta(event.currentTarget.duration || 0)}
+          />
           <p className="muted mt-3 text-xs">
             song window {clock(songStart)} – {clock(songStart + max)}
           </p>
