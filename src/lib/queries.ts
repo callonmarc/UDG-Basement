@@ -106,12 +106,22 @@ export async function listProfiles(stage: string): Promise<Profile[]> {
   return rows.map(mapProfile);
 }
 
-export async function usernameTaken(username: string, stage: string, exceptId?: string) {
+export async function usernameTaken(
+  username: string,
+  stage: string,
+  exceptId?: string,
+  exceptAccountId?: string,
+) {
   const rows = await sql<{ id: string }>(
     `select id from profiles where lower(username) = lower($1) and stage = $2 and ($3::text is null or id <> $3)`,
     [username, stage, exceptId ?? null],
   );
-  return rows.length > 0;
+  if (rows.length > 0) return true;
+  const accounts = await sql<{ id: string }>(
+    `select id from accounts where lower(username) = lower($1) and ($2::text is null or id <> $2)`,
+    [username, exceptAccountId ?? null],
+  );
+  return accounts.length > 0;
 }
 
 export async function upsertProfile(input: {
@@ -129,7 +139,10 @@ export async function upsertProfile(input: {
 }): Promise<Profile> {
   const username = slugifyUsername(input.username);
   if (username.length < 3) throw new Error("Username needs at least 3 letters or numbers.");
-  if (await usernameTaken(username, input.stage, input.existing?.id)) {
+  const exceptAccountId = input.identitySub.startsWith("acct:")
+    ? input.identitySub.slice("acct:".length)
+    : undefined;
+  if (await usernameTaken(username, input.stage, input.existing?.id, exceptAccountId)) {
     throw new Error("That username is taken.");
   }
   const hue = input.existing?.avatarHue ?? 20 + Math.abs(hash(input.identitySub)) % 320;
@@ -151,6 +164,12 @@ export async function upsertProfile(input: {
         input.existing.id,
       ],
     );
+    if (input.identitySub.startsWith("acct:")) {
+      await sql(`update accounts set username = $1 where id = $2`, [
+        username,
+        input.identitySub.slice("acct:".length),
+      ]);
+    }
     return mapProfile(rows[0]);
   }
   const id = randomUUID();
@@ -671,4 +690,60 @@ export async function searchAll(stage: string, q: string) {
     [stage, like],
   );
   return { people: people.map(mapProfile), listings, tracks };
+}
+
+export type AccountRow = {
+  id: string;
+  username: string;
+  password_hash: string;
+  created_at: Date | string;
+};
+
+export async function findAccountByUsername(username: string): Promise<AccountRow | null> {
+  const rows = await sql<AccountRow>(
+    `select id, username, password_hash, created_at from accounts where lower(username) = lower($1)`,
+    [username],
+  );
+  return rows[0] ?? null;
+}
+
+export async function createAccount(username: string, passwordHash: string): Promise<AccountRow> {
+  const id = randomUUID();
+  const rows = await sql<AccountRow>(
+    `insert into accounts (id, username, password_hash) values ($1, $2, $3)
+     returning id, username, password_hash, created_at`,
+    [id, username, passwordHash],
+  );
+  return rows[0];
+}
+
+export async function createSession(accountId: string, days = 30): Promise<string> {
+  const id = randomUUID().replaceAll("-", "") + randomUUID().replaceAll("-", "");
+  const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString();
+  await sql(`insert into sessions (id, account_id, expires_at) values ($1, $2, $3)`, [
+    id,
+    accountId,
+    expiresAt,
+  ]);
+  return id;
+}
+
+export async function findSession(id: string): Promise<{ accountId: string; username: string } | null> {
+  const rows = await sql<{ account_id: string; username: string }>(
+    `select s.account_id, a.username
+     from sessions s
+     join accounts a on a.id = s.account_id
+     where s.id = $1 and s.expires_at > now()`,
+    [id],
+  );
+  const row = rows[0];
+  return row ? { accountId: row.account_id, username: row.username } : null;
+}
+
+export async function deleteSession(id: string) {
+  await sql(`delete from sessions where id = $1`, [id]);
+}
+
+export async function deleteAccountSessions(accountId: string) {
+  await sql(`delete from sessions where account_id = $1`, [accountId]);
 }

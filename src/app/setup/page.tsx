@@ -1,5 +1,7 @@
+import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
 import { SetupForm } from "@/components/SetupForm";
+import { SignOut } from "@/components/SignOut";
 import { pageViewer } from "@/lib/session";
 
 export default async function SetupPage() {
@@ -7,7 +9,18 @@ export default async function SetupPage() {
   if (!viewer.signedIn) {
     return (
       <>
-        <TopBar title="account" subtitle="sign in with grok build. no extra login." />
+        <TopBar title="account" subtitle="join or log in to post." />
+        <div className="card">
+          <p className="text-sm">You need an account to post, sell, or leave feedback.</p>
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link href="/join" className="btn btn-yellow">
+              join
+            </Link>
+            <Link href="/login" className="btn btn-blue">
+              log in
+            </Link>
+          </div>
+        </div>
       </>
     );
   }
@@ -18,6 +31,7 @@ export default async function SetupPage() {
         subtitle="name, role, how you get paid."
       />
       <SetupForm profile={viewer.profile} heading={viewer.profile ? "your page" : "set it up"} />
+      <SignOut />
     </>
   );
 }

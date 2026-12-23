@@ -1,4 +1,4 @@
-import { Empty, SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { ListingCard, ListingComposer } from "@/components/Marketplace";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -10,6 +10,7 @@ export default async function FeaturesPage() {
   return (
     <>
       <TopBar title="features" subtitle="sell a verse or post a free open." />
+      <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}
       <div className="grid gap-3 lg:grid-cols-2">
