@@ -9,7 +9,7 @@ export default async function Home() {
   const posts = await listPosts(stage, viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="home" subtitle="talk or drop a clip." />
+      <TopBar title="home" subtitle="talk, record a clip, or drop one." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <PostComposer me={viewer.profile} />}

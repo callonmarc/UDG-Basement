@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, CalendarDays, Compass, Drum, House, Menu, Mic, UserRound } from "lucide-react";
+import { AudioLines, CalendarDays, Clapperboard, Compass, Drum, House, Menu, Mic, Plus, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
 import { BrandLockup } from "./Logo";
 import { InstallApp } from "./InstallApp";
@@ -11,6 +11,7 @@ import { Avatar } from "./ui";
 
 const nav = [
   ["/", "home", "var(--red)", House],
+  ["/clips", "clips", "var(--orange)", Clapperboard],
   ["/feedback", "feedback", "var(--yellow)", AudioLines],
   ["/features", "features", "var(--orange)", Mic],
   ["/beats", "beats", "var(--green)", Drum],
@@ -18,43 +19,79 @@ const nav = [
   ["/discover", "discover", "var(--orange)", Compass],
 ] as const;
 
+function isActive(href: string, pathname: string) {
+  if (href === "/") return pathname === "/";
+  if (href.startsWith("/profile/")) return pathname.startsWith("/profile/");
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
 function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer }) {
   const pathname = usePathname();
   const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
   const extra = [[profileHref, "you", "var(--red)", UserRound] as const];
-  const items = mobile ? ([nav[0], nav[1], nav[2], nav[3], extra[0]] as const) : ([...nav, extra[0]] as const);
-  return (
-    <>
-      {items.map(([href, label, color, Icon]) => {
-        const active =
-          href === "/"
-            ? pathname === "/"
-            : href.startsWith("/profile/")
-              ? pathname.startsWith("/profile/")
-              : pathname.startsWith(href);
-        return (
+  const items = mobile
+    ? ([["/", "home", "var(--red)", House], ["/clips", "clips", "var(--orange)", Clapperboard], ["/beats", "beats", "var(--green)", Drum], extra[0]] as const)
+    : ([...nav, extra[0]] as const);
+
+  if (mobile) {
+    const studio = viewer.profile ? "/studio" : "/join";
+    return (
+      <>
+        {items.slice(0, 2).map(([href, label, color, Icon]) => (
           <Link
             key={label}
             href={href}
-            aria-current={active ? "page" : undefined}
-            className={
-              mobile
-                ? `flex min-w-0 flex-col items-center gap-1 py-1.5 text-[11px] font-medium ${active ? "text-white" : "muted"}`
-                : `nav-link ${active ? "nav-link-active" : ""}`
-            }
+            aria-current={isActive(href, pathname) ? "page" : undefined}
+            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[11px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
           >
-            <Icon size={mobile ? 22 : 18} strokeWidth={active ? 2.4 : 1.75} style={{ color, opacity: active ? 1 : 0.55 }} />
+            <Icon size={22} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
             <span className="truncate">{label}</span>
           </Link>
-        );
-      })}
+        ))}
+        <Link href={studio} className="nav-plus" aria-label="Record a clip" aria-current={pathname === "/studio" ? "page" : undefined}>
+          <Plus size={26} strokeWidth={2.4} />
+        </Link>
+        {items.slice(2).map(([href, label, color, Icon]) => (
+          <Link
+            key={label}
+            href={href}
+            aria-current={isActive(href, pathname) ? "page" : undefined}
+            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[11px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
+          >
+            <Icon size={22} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
+            <span className="truncate">{label}</span>
+          </Link>
+        ))}
+      </>
+    );
+  }
+
+  return (
+    <>
+      {items.map(([href, label, color, Icon]) => (
+        <Link
+          key={label}
+          href={href}
+          aria-current={isActive(href, pathname) ? "page" : undefined}
+          className={`nav-link ${isActive(href, pathname) ? "nav-link-active" : ""}`}
+        >
+          <Icon size={18} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
+          <span className="truncate">{label}</span>
+        </Link>
+      ))}
     </>
   );
 }
 
 export function AppShell({ children, viewer }: { children: React.ReactNode; viewer: Viewer }) {
+  const pathname = usePathname();
+  const studio = pathname === "/studio";
+  const film = pathname === "/clips" || studio;
+  if (studio) {
+    return <div className="min-h-screen bg-black">{children}</div>;
+  }
   return (
-    <div className="mobile-safe-bottom min-h-screen">
+    <div className={`min-h-screen ${film ? "" : "mobile-safe-bottom"}`}>
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
           <Link href="/" className="mb-8" aria-label="UDG Basement home">
@@ -63,8 +100,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           <nav className="flex flex-col" aria-label="Primary navigation">
             <NavLinks viewer={viewer} />
           </nav>
-          <Link href={viewer.profile ? "/" : "/join"} className="btn btn-yellow mt-8">
-            {viewer.profile ? "post" : "join"}
+          <Link href={viewer.profile ? "/studio" : "/join"} className="btn btn-yellow mt-8">
+            {viewer.profile ? "record" : "join"}
           </Link>
           {viewer.profile && (
             <Link href="/inbox" className="btn btn-ghost mt-2">
@@ -86,7 +123,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
             </Link>
           )}
         </aside>
-        <main className="main-column min-w-0 py-4 md:py-7">
+        <main className={film ? "main-film min-w-0" : "main-column min-w-0 py-4 md:py-7"}>
+          {!film && (
           <div className="mobile-brand md:hidden">
             <Link href="/" aria-label="UDG Basement home">
               <BrandLockup compact />
@@ -103,6 +141,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
                   onClick={(event) => event.currentTarget.parentElement?.removeAttribute("open")}
                 />
                 <div className="more-panel">
+                  <Link href="/feedback">feedback</Link>
+                  <Link href="/features">features</Link>
                   <Link href="/discover">discover</Link>
                   <Link href="/shows">shows</Link>
                   {viewer.signedIn ? (
@@ -129,7 +169,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               )}
             </div>
           </div>
-          <InstallApp />
+          )}
+          {!film && <InstallApp />}
           {children}
         </main>
         <aside className="right-rail hidden min-w-0">
@@ -154,7 +195,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
         </aside>
       </div>
       <nav
-        className="mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--line)] px-1 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
+        className={`mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--line)] px-1 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden ${pathname === "/studio" ? "hidden" : ""}`}
         aria-label="Mobile navigation"
       >
         <NavLinks mobile viewer={viewer} />

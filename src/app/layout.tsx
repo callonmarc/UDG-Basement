@@ -5,7 +5,7 @@ import { pageViewer } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "UDG Basement",
-  description: "Talk, trillers, features, beats, and 20-second feedback.",
+  description: "Talk, record clips, features, beats, and 20-second feedback.",
   applicationName: "UDG Basement",
   appleWebApp: {
     capable: true,
