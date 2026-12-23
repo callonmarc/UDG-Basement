@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { clock } from "@/lib/format";
 import { clampFxClip, FX_LABEL, type FxClip } from "@/lib/fx";
 
@@ -8,7 +8,7 @@ const TRACK = ["#ff4d8d", "#64d2ff", "#ffd60a", "#bf5af2", "#ff9f0a", "#32d74b"]
 
 export function FxTimeline({
   duration,
-  playhead,
+  videoRef,
   clips,
   selectedId,
   onSelect,
@@ -16,7 +16,7 @@ export function FxTimeline({
   onSeek,
 }: {
   duration: number;
-  playhead: number;
+  videoRef: RefObject<HTMLVideoElement | null>;
   clips: FxClip[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -24,7 +24,21 @@ export function FxTimeline({
   onSeek: (time: number) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
+  const headRef = useRef<HTMLElement>(null);
+  const timeRef = useRef<HTMLSpanElement>(null);
   const span = Math.max(0.25, duration || 0.25);
+
+  useEffect(() => {
+    let raf = 0;
+    const tick = () => {
+      const next = videoRef.current?.currentTime ?? 0;
+      if (headRef.current) headRef.current.style.left = `${(next / span) * 100}%`;
+      if (timeRef.current) timeRef.current.textContent = `${clock(next)} / ${clock(span)}`;
+      raf = window.requestAnimationFrame(tick);
+    };
+    raf = window.requestAnimationFrame(tick);
+    return () => window.cancelAnimationFrame(raf);
+  }, [span, videoRef]);
 
   function timeAt(clientX: number) {
     const rect = trackRef.current?.getBoundingClientRect();
@@ -70,7 +84,7 @@ export function FxTimeline({
     <div className="fx-timeline">
       <div className="fx-timeline-head">
         <span>fx timeline</span>
-        <span>{clock(playhead)} / {clock(span)}</span>
+        <span ref={timeRef}>{clock(0)} / {clock(span)}</span>
       </div>
       <div
         ref={trackRef}
@@ -78,7 +92,7 @@ export function FxTimeline({
         style={{ height: `${Math.max(4.4, 2.1 + clips.length * 1.85)}rem` }}
         onPointerDown={(event) => onSeek(timeAt(event.clientX))}
       >
-        <i className="fx-playhead" style={{ left: `${(playhead / span) * 100}%` }} />
+        <i ref={headRef} className="fx-playhead" style={{ left: "0%" }} />
         {clips.length === 0 ? <p>tap an effect, then drag its edges to trim</p> : null}
         {clips.map((clip, index) => {
           const left = (clip.start / span) * 100;
