@@ -4,7 +4,6 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Heart, MessageCircle, Music2 } from "lucide-react";
 import { Avatar, NameLink, OwnerDelete } from "./ui";
-import { Wordmark } from "./Logo";
 import type { Comment, Post, Profile } from "@/lib/types";
 
 export function ClipFeed({
@@ -38,7 +37,6 @@ export function ClipFeed({
   return (
     <div className="clip-fyp-wrap">
       <div className="clip-fyp-top">
-        <Wordmark height={16} />
         <div className="clip-fyp-tabs" role="tablist" aria-label="Clip feed">
           <Link href="/clips?tab=following" className={tab === "following" ? "on" : ""} role="tab" aria-selected={tab === "following"}>
             Following

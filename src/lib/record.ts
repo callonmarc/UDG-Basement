@@ -1,4 +1,4 @@
-import { FxStage, type FrameOpts } from "./fx";
+import { FxStage, type EditFx, type FrameOpts } from "./fx";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import { LOOKS, type Look } from "./looks";
 
@@ -155,6 +155,10 @@ export async function bakeClip(input: {
   text: string;
   textPos: "top" | "mid" | "bottom";
   textColor: string;
+  edit?: EditFx;
+  reverse?: boolean;
+  freeze?: boolean;
+  ramp?: boolean;
 }): Promise<File> {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
@@ -204,6 +208,7 @@ export async function bakeClip(input: {
       text: input.text,
       textPos: input.textPos,
       textColor: input.textColor,
+      edit: input.edit,
     });
   };
 
@@ -212,11 +217,40 @@ export async function bakeClip(input: {
     video.playbackRate = take.speed || 1;
     await video.play().catch(() => undefined);
     await waitMeta(video);
+    const end = take.start + Math.max(0.2, take.length);
+    if (input.freeze) {
+      video.currentTime = take.start;
+      await waitSeek(video);
+      const holdUntil = performance.now() + 1000;
+      await new Promise<void>((resolve) => {
+        const hold = () => {
+          draw();
+          if (performance.now() >= holdUntil) resolve();
+          else window.requestAnimationFrame(hold);
+        };
+        hold();
+      });
+    }
+    if (input.reverse) {
+      video.pause();
+      for (let t = end; t >= take.start; t -= 1 / 24) {
+        video.currentTime = Math.max(take.start, t);
+        await waitSeek(video);
+        draw();
+        await new Promise((resolve) => window.setTimeout(resolve, 1000 / 24));
+      }
+      continue;
+    }
     video.currentTime = take.start;
     await video.play().catch(() => undefined);
-    const end = take.start + Math.max(0.2, take.length);
+    const started = performance.now();
+    const span = Math.max(0.2, take.length / (take.speed || 1));
     await new Promise<void>((resolve) => {
       const step = () => {
+        if (input.ramp) {
+          const p = Math.min(1, (performance.now() - started) / (span * 1000));
+          video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
+        }
         draw();
         if (video.ended || video.currentTime >= end - 0.04) {
           video.pause();
@@ -242,5 +276,16 @@ function waitMeta(video: HTMLVideoElement) {
   if (video.readyState >= 1) return Promise.resolve();
   return new Promise<void>((resolve) => {
     video.onloadedmetadata = () => resolve();
+  });
+}
+
+function waitSeek(video: HTMLVideoElement) {
+  return new Promise<void>((resolve) => {
+    const done = () => {
+      video.removeEventListener("seeked", done);
+      resolve();
+    };
+    video.addEventListener("seeked", done);
+    window.setTimeout(done, 200);
   });
 }

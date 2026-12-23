@@ -20,6 +20,7 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
+import { editFxOn, NO_EDIT_FX, type EditFx, type EditFxKey } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
   bakeClip,
@@ -67,6 +68,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const timer = useRef<number>(0);
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
   const lookRef = useRef({ id: "none" as LookId, intensity: 1, zoom: 1, digital: true, mirror: true });
+  const editRef = useRef<EditFx>(NO_EDIT_FX);
 
   const [mode, setMode] = useState<Mode | null>(null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
@@ -98,6 +100,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [textOpen, setTextOpen] = useState(false);
   const [textPos, setTextPos] = useState<"top" | "mid" | "bottom">("mid");
   const [textColor, setTextColor] = useState("#ffffff");
+  const [editFx, setEditFx] = useState<EditFx>(NO_EDIT_FX);
+  const [fxOpen, setFxOpen] = useState(false);
+  const [fxPick, setFxPick] = useState<EditFxKey | null>(null);
+  const [reverse, setReverse] = useState(false);
+  const [freeze, setFreeze] = useState(false);
+  const [ramp, setRamp] = useState(false);
   const withSong = beats.filter((item) => item.fileUrl || item.previewUrl);
   const look = lookById(lookId);
   void me;
@@ -109,6 +117,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     digital: !hardwareZoom,
     mirror: facing === "user",
   };
+  editRef.current = editFx;
 
   useEffect(() => {
     return () => {
@@ -140,6 +149,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       zoom: 1,
       look: lookById(lookRef.current.id),
       intensity: lookRef.current.intensity,
+      edit: phase === "edit" || phase === "takes" ? editRef.current : undefined,
     }));
     return () => {
       pumpStop.current();
@@ -147,6 +157,47 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, activeTake, takes[activeTake]?.url, takes[activeTake]?.speed]);
+
+  useEffect(() => {
+    if (phase !== "edit") return;
+    const video = takeRef.current;
+    const current = takes[activeTake];
+    if (!video || !current) return;
+    if (freeze) {
+      video.pause();
+      return;
+    }
+    if (reverse) {
+      video.pause();
+      let raf = 0;
+      let last = performance.now();
+      const end = current.start + (current.duration ? Math.min(current.length, current.duration) : current.length);
+      const step = (now: number) => {
+        const dt = (now - last) / 1000;
+        last = now;
+        let next = video.currentTime - dt * (current.speed || 1);
+        if (next <= current.start) next = end;
+        video.currentTime = next;
+        raf = window.requestAnimationFrame(step);
+      };
+      raf = window.requestAnimationFrame(step);
+      return () => window.cancelAnimationFrame(raf);
+    }
+    if (!ramp) return;
+    const started = performance.now();
+    let raf = 0;
+    const step = (now: number) => {
+      const p = ((now - started) / 3200) % 1;
+      video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
+      raf = window.requestAnimationFrame(step);
+    };
+    raf = window.requestAnimationFrame(step);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      video.playbackRate = current.speed || 1;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, reverse, freeze, ramp, activeTake]);
 
   async function startCam() {
     setCamError("");
@@ -403,6 +454,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         takes.length > 1 ||
         lookId !== "none" ||
         overlay.trim() !== "" ||
+        editFxOn(editFx) ||
+        reverse ||
+        freeze ||
+        ramp ||
         takes.some((take) => take.speed !== 1 || take.start > 0 || (take.duration && take.length < take.duration - 0.2));
       if (needsBake) {
         try {
@@ -418,6 +473,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             text: overlay,
             textPos,
             textColor,
+            edit: editFx,
+            reverse,
+            freeze,
+            ramp,
           });
         } catch {
           setError("Couldn't apply the effect. Try posting again.");
@@ -740,10 +799,70 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             >
               <Type size={16} /> text
             </button>
+            <button type="button" className={fxOpen || editFxOn(editFx) || reverse || freeze || ramp ? "on" : ""} onClick={() => setFxOpen((v) => !v)}>
+              fx
+            </button>
           </div>
           {looksOpen && (
             <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
           )}
+          {fxOpen && (
+            <div className="studio-fx-row">
+              {(
+                [
+                  ["vhs", "vhs"],
+                  ["glitch", "glitch"],
+                  ["grain", "grain"],
+                  ["fisheye", "fisheye"],
+                  ["rgb", "rgb split"],
+                  ["motion", "motion blur"],
+                  ["shake", "shake"],
+                  ["strobe", "strobe"],
+                  ["night", "night vision"],
+                  ["flash", "flash"],
+                  ["pulse", "zoom pulse"],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  type="button"
+                  key={key}
+                  className={editFx[key] > 0 ? "on" : ""}
+                  onClick={() => {
+                    setFxPick(key);
+                    setEditFx((fx) => ({ ...fx, [key]: fx[key] > 0 && fxPick === key ? 0 : fx[key] || 0.8 }));
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+              <button type="button" className={take.speed === 0.5 ? "on" : ""} onClick={() => patchTake({ speed: 0.5 })}>
+                slow motion
+              </button>
+              <button type="button" className={ramp ? "on" : ""} onClick={() => setRamp((v) => !v)}>
+                speed ramp
+              </button>
+              <button type="button" className={reverse ? "on" : ""} onClick={() => setReverse((v) => !v)}>
+                reverse
+              </button>
+              <button type="button" className={freeze ? "on" : ""} onClick={() => setFreeze((v) => !v)}>
+                freeze frame
+              </button>
+            </div>
+          )}
+          {fxOpen && fxPick && editFx[fxPick] > 0 ? (
+            <label className="studio-fx-amount">
+              <span>{fxPick} {Math.round(editFx[fxPick] * 100)}</span>
+              <input
+                type="range"
+                min={0.15}
+                max={1}
+                step={0.05}
+                value={editFx[fxPick]}
+                onChange={(event) => setEditFx((fx) => ({ ...fx, [fxPick]: Number(event.target.value) }))}
+                aria-label={`${fxPick} strength`}
+              />
+            </label>
+          ) : null}
           {textOpen && (
             <div className="studio-text-edit">
               <input
