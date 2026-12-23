@@ -56,28 +56,39 @@ export function FxTimeline({
     const target = event.currentTarget as HTMLElement;
     target.setPointerCapture(event.pointerId);
 
+    let latest = clip;
+    const paint = (nextClip: FxClip) => {
+      latest = nextClip;
+      const node = trackRef.current?.querySelector(`[data-fx="${clip.id}"]`) as HTMLElement | null;
+      if (!node) return;
+      node.style.left = `${(nextClip.start / span) * 100}%`;
+      node.style.width = `${Math.max(6, ((nextClip.end - nextClip.start) / span) * 100)}%`;
+    };
     const move = (next: PointerEvent) => {
       const now = timeAt(next.clientX);
       const delta = now - origin;
       if (mode === "move") {
         const length = end - start;
         const nextStart = Math.min(Math.max(0, start + delta), Math.max(0, span - length));
-        onChange(clip.id, { ...clip, start: nextStart, end: nextStart + length });
+        paint({ ...clip, start: nextStart, end: nextStart + length });
         return;
       }
       if (mode === "start") {
-        onChange(clip.id, clampFxClip({ ...clip, start: Math.min(now, end - 0.25) }, span));
+        paint(clampFxClip({ ...clip, start: Math.min(now, end - 0.25) }, span));
         return;
       }
-      onChange(clip.id, clampFxClip({ ...clip, end: Math.max(now, start + 0.25) }, span));
+      paint(clampFxClip({ ...clip, end: Math.max(now, start + 0.25) }, span));
     };
     const stop = () => {
+      onChange(clip.id, latest);
       target.releasePointerCapture(event.pointerId);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
   }
 
   return (
@@ -100,6 +111,7 @@ export function FxTimeline({
           return (
             <div
               key={clip.id}
+              data-fx={clip.id}
               className={`fx-clip ${selectedId === clip.id ? "on" : ""}`}
               style={{
                 left: `${left}%`,

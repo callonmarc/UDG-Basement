@@ -95,17 +95,36 @@ export function unlockAudio() {
   return studioCtx;
 }
 
+let songEpoch = 0;
+let songLive = true;
+
+export function setSongLive(on: boolean) {
+  songLive = on;
+  if (on) return;
+  songEpoch += 1;
+  document.querySelectorAll("audio").forEach((node) => {
+    node.pause();
+  });
+}
+
+async function playSong(song: HTMLAudioElement) {
+  const epoch = songEpoch;
+  await song.play().catch(() => undefined);
+  if (epoch !== songEpoch) song.pause();
+}
+
 export async function hearSong(song: HTMLAudioElement | null) {
-  if (!song) return;
+  if (!song || !songLive) return;
   unlockAudio();
   song.muted = false;
   song.defaultMuted = false;
   song.volume = 1;
   if (!song.paused) return;
-  await song.play().catch(() => undefined);
+  await playSong(song);
 }
 
 export function holdSong(song: HTMLAudioElement | null, time?: number) {
+  songEpoch += 1;
   if (!song) return;
   song.pause();
   if (time == null || !Number.isFinite(time)) return;
@@ -119,7 +138,7 @@ export function holdSong(song: HTMLAudioElement | null, time?: number) {
 }
 
 export async function cueSong(song: HTMLAudioElement | null, time: number, rate = 1) {
-  if (!song) return;
+  if (!song || !songLive) return;
   unlockAudio();
   song.muted = false;
   song.defaultMuted = false;
@@ -133,11 +152,27 @@ export async function cueSong(song: HTMLAudioElement | null, time: number, rate 
     }
   }
   if (!song.paused) return;
-  await song.play().catch(() => undefined);
+  await playSong(song);
 }
 
 export function releaseSong(song: HTMLAudioElement | null) {
-  song?.pause();
+  holdSong(song);
+}
+
+export function hushSongs() {
+  songEpoch += 1;
+  document.querySelectorAll("audio").forEach((node) => {
+    node.pause();
+  });
+}
+
+export async function playPreview(song: HTMLAudioElement | null) {
+  if (!song) return;
+  unlockAudio();
+  song.muted = false;
+  song.defaultMuted = false;
+  song.volume = 1;
+  await playSong(song);
 }
 
 export async function decodeSong(url: string): Promise<AudioBuffer | null> {
@@ -162,10 +197,10 @@ export async function mixSong(
   songUrl: string,
   start: number,
   rate: number,
-): Promise<{ stream: MediaStream; start: () => void; close: () => void }> {
+): Promise<{ stream: MediaStream; start: () => void; hear: (on: boolean) => void; monitored: boolean; close: () => void }> {
   const video = cam.getVideoTracks()[0];
   const mic = cam.getAudioTracks()[0];
-  const idle = { stream: cam, start: () => undefined, close: () => undefined };
+  const idle = { stream: cam, start: () => undefined, hear: () => undefined, monitored: false, close: () => undefined };
   if (!songUrl || !video) return idle;
   const ctx = unlockAudio();
   const buffer = ctx ? await decodeSong(songUrl) : null;
@@ -181,6 +216,10 @@ export async function mixSong(
     const songGain = ctx.createGain();
     songGain.gain.value = 1;
     songGain.connect(dest);
+    const monitor = ctx.createGain();
+    monitor.gain.value = 0;
+    songGain.connect(monitor);
+    monitor.connect(ctx.destination);
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.value = rate || 1;
@@ -196,7 +235,12 @@ export async function mixSong(
         started = true;
         source.start(0, offset);
       },
+      hear: (on) => {
+        monitor.gain.value = on ? 1 : 0;
+      },
+      monitored: true,
       close: () => {
+        monitor.gain.value = 0;
         try {
           source.stop();
         } catch {
@@ -205,6 +249,7 @@ export async function mixSong(
         try {
           source.disconnect();
           songGain.disconnect();
+          monitor.disconnect();
           micSrc?.disconnect();
           micGain.disconnect();
         } catch {
@@ -236,15 +281,16 @@ export function startCanvasPump(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
   read: () => FrameOpts,
-  rawCanvas?: HTMLCanvasElement,
+  rawCanvas?: HTMLCanvasElement | (() => HTMLCanvasElement | null),
 ): () => void {
   let raf = 0;
   const tick = () => {
     if (video.readyState >= 2) {
       const opts = read();
       drawCover(canvas, video, opts);
-      if (rawCanvas) {
-        drawCover(rawCanvas, video, { ...opts, look: LOOKS[0], intensity: 0, text: undefined });
+      const raw = typeof rawCanvas === "function" ? rawCanvas() : rawCanvas;
+      if (raw) {
+        drawCover(raw, video, { ...opts, look: LOOKS[0], intensity: 0, text: undefined });
       }
     }
     raf = window.requestAnimationFrame(tick);
