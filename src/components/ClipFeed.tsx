@@ -1,0 +1,277 @@
+"use client";
+
+import Link from "next/link";
+import { useEffect, useRef, useState } from "react";
+import { Heart, MessageCircle, Music2 } from "lucide-react";
+import { Avatar, NameLink, OwnerDelete } from "./ui";
+import { Wordmark } from "./Logo";
+import type { Comment, Post, Profile } from "@/lib/types";
+
+export function ClipFeed({
+  posts,
+  me,
+  tab,
+}: {
+  posts: Post[];
+  me: Profile | null;
+  tab: "foryou" | "following";
+}) {
+  const root = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(posts[0]?.id ?? "");
+  const [sound, setSound] = useState(false);
+
+  useEffect(() => {
+    const rootEl = root.current;
+    if (!rootEl) return;
+    const slides = [...rootEl.querySelectorAll<HTMLElement>("[data-clip]")];
+    const io = new IntersectionObserver(
+      (entries) => {
+        const on = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
+        if (on?.target.getAttribute("data-clip")) setActive(on.target.getAttribute("data-clip") ?? "");
+      },
+      { root: rootEl, threshold: 0.65 },
+    );
+    slides.forEach((slide) => io.observe(slide));
+    return () => io.disconnect();
+  }, [posts]);
+
+  return (
+    <div className="clip-fyp-wrap">
+      <div className="clip-fyp-top">
+        <Wordmark height={16} />
+        <div className="clip-fyp-tabs" role="tablist" aria-label="Clip feed">
+          <Link href="/clips?tab=following" className={tab === "following" ? "on" : ""} role="tab" aria-selected={tab === "following"}>
+            Following
+          </Link>
+          <Link href="/clips" className={tab === "foryou" ? "on" : ""} role="tab" aria-selected={tab === "foryou"}>
+            For You
+          </Link>
+        </div>
+      </div>
+      {posts.length === 0 ? (
+        <div className="clip-fyp clip-fyp-empty">
+          <p className="muted mt-4 text-sm">{tab === "following" ? "follow people to see their clips" : "no clips yet"}</p>
+          {me ? (
+            <Link href="/studio" className="btn btn-yellow mt-4">
+              record one
+            </Link>
+          ) : (
+            <Link href="/join" className="btn btn-yellow mt-4">
+              join
+            </Link>
+          )}
+        </div>
+      ) : (
+        <div ref={root} className="clip-fyp">
+          {posts.map((post) => (
+            <ClipSlide
+              key={post.id}
+              post={post}
+              me={me}
+              on={active === post.id}
+              sound={sound}
+              onSound={() => setSound(true)}
+            />
+          ))}
+        </div>
+      )}
+      {!sound && posts.length > 0 ? <p className="clip-unmute">tap for sound</p> : null}
+    </div>
+  );
+}
+
+function ClipSlide({
+  post,
+  me,
+  on,
+  sound,
+  onSound,
+}: {
+  post: Post;
+  me: Profile | null;
+  on: boolean;
+  sound: boolean;
+  onSound: () => void;
+}) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const lastTap = useRef(0);
+  const tapGen = useRef(0);
+  const soundRef = useRef(sound);
+  const likedRef = useRef(post.liked);
+  const [liked, setLiked] = useState(post.liked);
+  const [likes, setLikes] = useState(post.likeCount);
+  const [open, setOpen] = useState(false);
+  const [burst, setBurst] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [comments, setComments] = useState<Comment[]>(post.comments);
+  const start = post.startSecond;
+  const length = post.clipSeconds;
+  const mine = me?.id === post.userId;
+
+  useEffect(() => {
+    soundRef.current = sound;
+    likedRef.current = liked;
+  }, [sound, liked]);
+
+  function restart(video: HTMLVideoElement) {
+    video.currentTime = start;
+    void video.play().catch(() => undefined);
+  }
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.muted = !sound;
+    if (on && !paused) void video.play().catch(() => undefined);
+    else video.pause();
+  }, [on, sound, paused]);
+
+  function popHeart() {
+    setBurst(true);
+    window.setTimeout(() => setBurst(false), 700);
+  }
+
+  async function like(fromTap = false) {
+    if (!me) return;
+    if (fromTap && likedRef.current) {
+      popHeart();
+      return;
+    }
+    const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
+    if (!res.ok) return;
+    const data = await res.json();
+    setLiked(data.liked);
+    likedRef.current = data.liked;
+    setLikes((n) => n + (data.liked ? 1 : -1));
+    if (fromTap && data.liked) popHeart();
+  }
+
+  function tapVideo() {
+    const now = Date.now();
+    if (now - lastTap.current < 280) {
+      tapGen.current += 1;
+      lastTap.current = 0;
+      void like(true);
+      return;
+    }
+    lastTap.current = now;
+    const id = ++tapGen.current;
+    window.setTimeout(() => {
+      if (id !== tapGen.current) return;
+      const video = videoRef.current;
+      if (!soundRef.current) {
+        onSound();
+        setPaused(false);
+        void video?.play().catch(() => undefined);
+        return;
+      }
+      if (!video) return;
+      if (video.paused) {
+        setPaused(false);
+        void video.play();
+      } else {
+        video.pause();
+        setPaused(true);
+      }
+    }, 280);
+  }
+
+  async function comment(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!me) return;
+    const form = event.currentTarget;
+    const body = String(new FormData(form).get("body") ?? "").trim();
+    if (!body) return;
+    const res = await fetch(`/api/posts/${post.id}/comments`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body }),
+    });
+    if (res.ok) {
+      form.reset();
+      setComments((list) => [
+        ...list,
+        {
+          id: crypto.randomUUID(),
+          userId: me.id,
+          body,
+          createdAt: new Date().toISOString(),
+          author: me,
+        },
+      ]);
+    }
+  }
+
+  return (
+    <section className="clip-slide" data-clip={post.id}>
+      {post.clipUrl ? (
+        <video
+          ref={videoRef}
+          className="clip-slide-video"
+          src={post.clipUrl}
+          playsInline
+          loop
+          preload="metadata"
+          onClick={tapVideo}
+          onLoadedMetadata={(event) => {
+            event.currentTarget.currentTime = start;
+          }}
+          onEnded={(event) => restart(event.currentTarget)}
+          onTimeUpdate={(event) => {
+            if (!length) return;
+            const video = event.currentTarget;
+            if (video.currentTime < start) video.currentTime = start;
+            if (video.currentTime >= start + length - 0.05) restart(video);
+          }}
+        />
+      ) : (
+        <div className="clip-slide-video" />
+      )}
+      {burst ? (
+        <Heart className="clip-heart-burst" size={88} fill="currentColor" />
+      ) : null}
+      {paused && on ? <span className="clip-paused" aria-hidden /> : null}
+      <div className="clip-slide-ui">
+        <div className="clip-slide-meta">
+          <NameLink profile={post.author} />
+          {post.body && post.body !== "clip" ? <p>{post.body}</p> : null}
+          {post.song ? (
+            <p className="clip-song">
+              <Music2 size={12} /> {post.song}
+            </p>
+          ) : null}
+        </div>
+        <div className="clip-slide-rail">
+          <Link href={`/profile/${post.author.username}`}>
+            <Avatar profile={post.author} size={46} />
+          </Link>
+          <button type="button" className={liked ? "on" : ""} onClick={() => void like()} aria-label="Like">
+            <Heart size={28} fill={liked ? "currentColor" : "none"} />
+            <span>{likes || ""}</span>
+          </button>
+          <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Comments">
+            <MessageCircle size={28} />
+            <span>{comments.length || post.commentCount || ""}</span>
+          </button>
+          {mine ? <OwnerDelete href={`/api/posts/${post.id}`} /> : null}
+        </div>
+      </div>
+      {open && (
+        <div className="clip-comments">
+          <p className="muted text-xs">{comments.length ? "comments" : "no comments yet"}</p>
+          {comments.map((row) => (
+            <p key={row.id} className="text-sm">
+              <NameLink profile={row.author} /> {row.body}
+            </p>
+          ))}
+          {me && (
+            <form onSubmit={comment} className="row mt-2">
+              <input name="body" required placeholder="say something" />
+              <button className="btn btn-yellow">send</button>
+            </form>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}

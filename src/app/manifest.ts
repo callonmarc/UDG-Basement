@@ -4,7 +4,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "UDG Basement",
     short_name: "UDG",
-    description: "Talk, trillers, features, beats, and 20-second feedback.",
+    description: "Talk, record clips, features, beats, and 20-second feedback.",
     start_url: "/",
     scope: "/",
     display: "standalone",

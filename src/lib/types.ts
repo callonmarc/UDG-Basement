@@ -53,6 +53,9 @@ export type Post = {
   body: string;
   kind: "talk" | "triller";
   clipUrl: string | null;
+  startSecond: number;
+  clipSeconds: number | null;
+  song: string;
   createdAt: string;
   likeCount: number;
   commentCount: number;

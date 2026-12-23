@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ImagePlus } from "lucide-react";
+import { Camera, ImagePlus } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
@@ -115,6 +115,10 @@ export function PostComposer({ me }: { me: Profile }) {
           <ImagePlus size={16} strokeWidth={2} />
           clip
         </button>
+        <Link href="/studio" className="composer-tool">
+          <Camera size={16} strokeWidth={2} />
+          record
+        </Link>
         <span className="composer-count">{body.length ? `${body.length}` : ""}</span>
         <button disabled={busy || !canPost} className="btn btn-yellow composer-post">
           {busy ? "…" : "Post"}
@@ -174,7 +178,13 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
           </div>
           <p className="mt-3 whitespace-pre-line text-[15px] leading-6">{post.body}</p>
           {post.clipUrl && (
-            <ClipEmbed url={post.clipUrl} title={post.body} as={post.kind === "triller" ? "video" : undefined} />
+            <ClipEmbed
+              url={post.clipUrl}
+              title={post.body}
+              as={post.kind === "triller" ? "video" : undefined}
+              start={post.startSecond}
+              length={post.clipSeconds}
+            />
           )}
           <div className="mt-4 flex items-center gap-5 text-sm">
             <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`}>

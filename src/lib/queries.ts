@@ -244,15 +244,24 @@ type PostRow = ProfileRow & {
   body: string;
   kind: "talk" | "triller";
   clip_url: string | null;
+  start_second?: number | null;
+  clip_seconds?: number | null;
+  song?: string | null;
   post_created: Date | string;
   like_count: string | number;
   comment_count: string | number;
   liked: boolean;
 };
 
-export async function listPosts(stage: string, viewerId: string | null, username?: string): Promise<Post[]> {
+export async function listPosts(
+  stage: string,
+  viewerId: string | null,
+  username?: string,
+  kind?: "talk" | "triller",
+  followingOnly = false,
+): Promise<Post[]> {
   const rows = await sql<PostRow>(
-    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.created_at as post_created,
+    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.start_second, p.clip_seconds, p.song, p.created_at as post_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       (select count(*) from post_likes l where l.post_id = p.id) as like_count,
@@ -262,9 +271,13 @@ export async function listPosts(stage: string, viewerId: string | null, username
      join profiles pr on pr.id = p.user_id
      where (p.stage = $1 or p.stage = 'seed')
        and ($3::text is null or lower(pr.username) = lower($3))
+       and ($4::text is null or p.kind = $4)
+       and ($5::boolean is not true or exists (
+         select 1 from follows f where f.follower_id = $2 and f.following_id = p.user_id
+       ))
      order by p.created_at desc
      limit 80`,
-    [stage, viewerId, username ?? null],
+    [stage, viewerId, username ?? null, kind ?? null, followingOnly],
   );
   const posts = rows.map((row) => ({
     id: row.post_id,
@@ -272,6 +285,9 @@ export async function listPosts(stage: string, viewerId: string | null, username
     body: row.body,
     kind: row.kind,
     clipUrl: row.clip_url,
+    startSecond: Number(row.start_second) || 0,
+    clipSeconds: row.clip_seconds == null ? null : Number(row.clip_seconds),
+    song: row.song ?? "",
     createdAt: iso(row.post_created),
     likeCount: Number(row.like_count),
     commentCount: Number(row.comment_count),
@@ -320,10 +336,23 @@ export async function createPost(input: {
   body: string;
   kind: "talk" | "triller";
   clipUrl: string | null;
+  startSecond?: number;
+  clipSeconds?: number | null;
+  song?: string;
 }): Promise<void> {
   await sql(
-    `insert into posts (id, user_id, stage, body, kind, clip_url) values ($1,$2,$3,$4,$5,$6)`,
-    [randomUUID(), input.userId, input.stage, input.body, input.kind, input.clipUrl],
+    `insert into posts (id, user_id, stage, body, kind, clip_url, start_second, clip_seconds, song) values ($1,$2,$3,$4,$5,$6,$7,$8,$9)`,
+    [
+      randomUUID(),
+      input.userId,
+      input.stage,
+      input.body,
+      input.kind,
+      input.clipUrl,
+      Math.max(0, input.startSecond ?? 0),
+      input.clipSeconds && input.clipSeconds > 0 ? Math.round(input.clipSeconds) : null,
+      (input.song ?? "").trim().slice(0, 80),
+    ],
   );
 }
 
