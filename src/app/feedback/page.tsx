@@ -12,7 +12,7 @@ export default async function FeedbackPage() {
   return (
     <>
       <WorkTabs />
-      <TopBar title="feedback" subtitle="pick the 20 or 30 seconds. they react." />
+      <TopBar title="feedback" subtitle="Pick 20 or 30 seconds, Get opinions on your music" />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}

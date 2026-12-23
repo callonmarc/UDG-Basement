@@ -1,5 +1,6 @@
+import { FxStage, type FrameOpts } from "./fx";
 import { fileForRecording as fileFromBlob } from "./record-file";
-import type { Look } from "./looks";
+import { LOOKS, type Look } from "./looks";
 
 export type CamFacing = "user" | "environment";
 
@@ -111,80 +112,36 @@ export async function mixSong(
   }
 }
 
-export function drawCover(
-  ctx: CanvasRenderingContext2D,
-  video: HTMLVideoElement,
-  opts: {
-    mirror: boolean;
-    zoom: number;
-    look: Look;
-    intensity: number;
-    text?: string;
-    textPos?: "top" | "mid" | "bottom";
-    textColor?: string;
-  },
-) {
-  const { width, height } = ctx.canvas;
-  const vw = video.videoWidth || width;
-  const vh = video.videoHeight || height;
-  const zoom = Math.max(1, opts.zoom);
-  const scale = Math.max(width / vw, height / vh) * zoom;
-  const dw = vw * scale;
-  const dh = vh * scale;
-  const dx = (width - dw) / 2;
-  const dy = (height - dh) / 2;
-  ctx.save();
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, width, height);
-  if (opts.mirror) {
-    ctx.translate(width, 0);
-    ctx.scale(-1, 1);
+const stages = new WeakMap<HTMLCanvasElement, FxStage>();
+
+function stageFor(canvas: HTMLCanvasElement) {
+  let stage = stages.get(canvas);
+  if (!stage) {
+    stage = new FxStage(canvas);
+    stages.set(canvas, stage);
   }
-  const filter = opts.look.id === "none" || opts.intensity <= 0 ? "none" : opts.look.filter;
-  ctx.filter = filter;
-  ctx.drawImage(video, dx, dy, dw, dh);
-  ctx.filter = "none";
-  const vig = opts.look.vignette * opts.intensity;
-  if (vig > 0) {
-    const g = ctx.createRadialGradient(width / 2, height / 2, height * 0.25, width / 2, height / 2, height * 0.72);
-    g.addColorStop(0, "rgba(0,0,0,0)");
-    g.addColorStop(1, `rgba(0,0,0,${vig})`);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, width, height);
-  }
-  ctx.restore();
-  if (opts.text?.trim()) {
-    const y = opts.textPos === "top" ? height * 0.16 : opts.textPos === "bottom" ? height * 0.82 : height * 0.5;
-    ctx.save();
-    ctx.font = `700 ${Math.round(width * 0.07)}px ui-sans-serif, system-ui, sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.lineWidth = 6;
-    ctx.strokeStyle = "rgba(0,0,0,.65)";
-    ctx.fillStyle = opts.textColor || "#fff";
-    ctx.strokeText(opts.text.trim(), width / 2, y, width * 0.86);
-    ctx.fillText(opts.text.trim(), width / 2, y, width * 0.86);
-    ctx.restore();
-  }
+  return stage;
+}
+
+export function drawCover(canvas: HTMLCanvasElement, video: HTMLVideoElement, opts: FrameOpts) {
+  stageFor(canvas).draw(video, opts);
 }
 
 export function startCanvasPump(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  read: () => {
-    mirror: boolean;
-    zoom: number;
-    look: Look;
-    intensity: number;
-    text?: string;
-    textPos?: "top" | "mid" | "bottom";
-    textColor?: string;
-  },
+  read: () => FrameOpts,
+  rawCanvas?: HTMLCanvasElement,
 ): () => void {
-  const ctx = canvas.getContext("2d");
   let raf = 0;
   const tick = () => {
-    if (ctx && video.readyState >= 2) drawCover(ctx, video, read());
+    if (video.readyState >= 2) {
+      const opts = read();
+      drawCover(canvas, video, opts);
+      if (rawCanvas) {
+        drawCover(rawCanvas, video, { ...opts, look: LOOKS[0], intensity: 0, text: undefined });
+      }
+    }
     raf = window.requestAnimationFrame(tick);
   };
   raf = window.requestAnimationFrame(tick);
@@ -202,8 +159,7 @@ export async function bakeClip(input: {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 1280;
-  const ctx = canvas.getContext("2d");
-  if (!ctx) throw new Error("Couldn't edit this clip.");
+  if (!canvas.getContext("2d")) throw new Error("Couldn't edit this clip.");
   const video = document.createElement("video");
   video.playsInline = true;
   video.crossOrigin = "anonymous";
@@ -240,7 +196,7 @@ export async function bakeClip(input: {
   rec.start(200);
 
   const draw = () => {
-    drawCover(ctx, video, {
+    drawCover(canvas, video, {
       mirror: false,
       zoom: 1,
       look: input.look,

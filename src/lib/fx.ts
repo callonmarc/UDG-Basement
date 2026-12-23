@@ -1,0 +1,303 @@
+import type { Look } from "./looks";
+
+export type FrameOpts = {
+  mirror: boolean;
+  zoom: number;
+  look: Look;
+  intensity: number;
+  text?: string;
+  textPos?: "top" | "mid" | "bottom";
+  textColor?: string;
+  time?: number;
+};
+
+const VERT = `
+attribute vec2 a_pos;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+const FRAG = `
+precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+uniform vec2 u_scale;
+uniform float u_mirror;
+uniform float u_fx;
+uniform float u_intensity;
+uniform float u_vignette;
+uniform float u_time;
+
+vec3 applyLook(vec3 c, float fx) {
+  float luma = dot(c, vec3(0.299, 0.587, 0.114));
+  if (fx < 0.5) return c;
+  if (fx < 1.5) return clamp((c - 0.5) * 1.18 + 0.46, 0.0, 1.0) * vec3(0.86, 0.92, 1.05);
+  if (fx < 2.5) {
+    vec3 warm = vec3(luma * 1.08, luma * 0.96, luma * 0.78);
+    return mix(c, warm, 0.55) * vec3(1.06, 1.0, 0.92);
+  }
+  if (fx < 3.5) return clamp((c - 0.5) * 1.08 + 0.5, 0.0, 1.0) * vec3(0.86, 0.95, 1.12);
+  if (fx < 4.5) return vec3(luma);
+  if (fx < 5.5) return mix(vec3(luma), c, 0.72) * 1.06 + 0.04;
+  if (fx < 6.5) {
+    vec3 punched = clamp((c - 0.5) * 1.28 + 0.5, 0.0, 1.0);
+    return mix(vec3(dot(punched, vec3(0.299, 0.587, 0.114))), punched, 1.28);
+  }
+  if (fx < 7.5) return clamp((c - 0.5) * 1.16 + 0.42, 0.0, 1.0) * vec3(0.78, 0.9, 0.74);
+  if (fx < 8.5) return clamp(c * 1.12 + 0.04, 0.0, 1.0);
+  if (fx < 9.5) {
+    float g = clamp((luma - 0.5) * 1.5 + 0.46, 0.0, 1.0);
+    return vec3(g);
+  }
+  if (fx < 10.5) return mix(vec3(luma), c, 0.62) + 0.06;
+  return c;
+}
+
+vec3 sampleLook(vec2 uv, float fx) {
+  vec3 c = texture2D(u_tex, uv).rgb;
+  if (fx > 10.5) {
+    float wobble = sin((uv.y + u_time * 0.8) * 90.0) * 0.004;
+    c.r = texture2D(u_tex, uv + vec2(0.008 + wobble, 0.0)).r;
+    c.b = texture2D(u_tex, uv - vec2(0.008, 0.0)).b;
+    c *= 0.92 + 0.08 * sin(uv.y * 640.0);
+  } else if (fx > 9.5) {
+    vec3 blur = c;
+    blur += texture2D(u_tex, uv + vec2(0.004, 0.0)).rgb;
+    blur += texture2D(u_tex, uv - vec2(0.004, 0.0)).rgb;
+    blur += texture2D(u_tex, uv + vec2(0.0, 0.004)).rgb;
+    blur += texture2D(u_tex, uv - vec2(0.0, 0.004)).rgb;
+    c = blur / 5.0;
+  }
+  float grain = fract(sin(dot(uv * vec2(u_time + 1.7, 1.3), vec2(12.9898, 78.233))) * 43758.5453);
+  if (fx > 6.5 && fx < 7.5) c += (grain - 0.5) * 0.08;
+  if (fx > 10.5) c += (grain - 0.5) * 0.06;
+  return c;
+}
+
+void main() {
+  vec2 uv = v_uv;
+  if (u_mirror > 0.5) uv.x = 1.0 - uv.x;
+  uv = (uv - 0.5) * u_scale + 0.5;
+  vec3 color = sampleLook(uv, u_fx);
+  vec3 graded = applyLook(color, u_fx);
+  color = mix(color, graded, clamp(u_intensity, 0.0, 1.0));
+  float dist = distance(v_uv, vec2(0.5));
+  float vig = smoothstep(0.28, 0.78, dist) * u_vignette * u_intensity;
+  color *= 1.0 - vig;
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+function compile(gl: WebGLRenderingContext, type: number, source: string) {
+  const shader = gl.createShader(type);
+  if (!shader) return null;
+  gl.shaderSource(shader, source);
+  gl.compileShader(shader);
+  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return null;
+  return shader;
+}
+
+export class FxStage {
+  private target: HTMLCanvasElement;
+  private out: CanvasRenderingContext2D | null;
+  private glCanvas: HTMLCanvasElement;
+  private gl: WebGLRenderingContext | null = null;
+  private program: WebGLProgram | null = null;
+  private texture: WebGLTexture | null = null;
+
+  constructor(canvas: HTMLCanvasElement) {
+    this.target = canvas;
+    this.out = canvas.getContext("2d");
+    this.glCanvas = document.createElement("canvas");
+    this.glCanvas.width = canvas.width || 720;
+    this.glCanvas.height = canvas.height || 1280;
+    this.initGl();
+  }
+
+  private initGl() {
+    this.gl = null;
+    this.program = null;
+    this.texture = null;
+    const gl = this.glCanvas.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
+    if (!gl) return;
+    const vs = compile(gl, gl.VERTEX_SHADER, VERT);
+    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
+    const program = vs && fs ? gl.createProgram() : null;
+    if (!vs || !fs || !program) return;
+    gl.attachShader(program, vs);
+    gl.attachShader(program, fs);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    this.gl = gl;
+    this.program = program;
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
+    const loc = gl.getAttribLocation(program, "a_pos");
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    this.texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  }
+
+  draw(video: HTMLVideoElement, opts: FrameOpts) {
+    if (this.glCanvas.width !== this.target.width || this.glCanvas.height !== this.target.height) {
+      this.glCanvas.width = this.target.width;
+      this.glCanvas.height = this.target.height;
+      this.initGl();
+    }
+    if (this.gl && this.program && this.texture && this.out) {
+      this.drawGl(video, opts);
+      this.out.drawImage(this.glCanvas, 0, 0, this.target.width, this.target.height);
+    } else {
+      this.drawPixels(video, opts);
+    }
+    if (opts.text?.trim()) this.drawText(opts);
+  }
+
+  private drawGl(video: HTMLVideoElement, opts: FrameOpts) {
+    const gl = this.gl!;
+    const program = this.program!;
+    gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
+    gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+    try {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    } catch {
+      return;
+    }
+    const vw = video.videoWidth || this.target.width;
+    const vh = video.videoHeight || this.target.height;
+    const zoom = Math.max(1, opts.zoom);
+    const canvasAspect = this.target.width / this.target.height;
+    const videoAspect = vw / vh;
+    let scaleX = 1;
+    let scaleY = 1;
+    if (videoAspect > canvasAspect) scaleX = canvasAspect / videoAspect;
+    else scaleY = videoAspect / canvasAspect;
+    gl.uniform2f(gl.getUniformLocation(program, "u_scale"), scaleX / zoom, scaleY / zoom);
+    gl.uniform1f(gl.getUniformLocation(program, "u_mirror"), opts.mirror ? 1 : 0);
+    gl.uniform1f(gl.getUniformLocation(program, "u_fx"), opts.look.fx);
+    gl.uniform1f(gl.getUniformLocation(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
+    gl.uniform1f(gl.getUniformLocation(program, "u_vignette"), opts.look.vignette);
+    gl.uniform1f(gl.getUniformLocation(program, "u_time"), opts.time ?? performance.now() / 1000);
+    gl.uniform1i(gl.getUniformLocation(program, "u_tex"), 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private drawPixels(video: HTMLVideoElement, opts: FrameOpts) {
+    const ctx = this.out;
+    if (!ctx) return;
+    const { width, height } = this.target;
+    const vw = video.videoWidth || width;
+    const vh = video.videoHeight || height;
+    const zoom = Math.max(1, opts.zoom);
+    const scale = Math.max(width / vw, height / vh) * zoom;
+    const dw = vw * scale;
+    const dh = vh * scale;
+    ctx.save();
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, width, height);
+    if (opts.mirror) {
+      ctx.translate(width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
+    ctx.restore();
+    if (opts.look.id === "none" || opts.intensity <= 0) return;
+    const image = ctx.getImageData(0, 0, width, height);
+    gradePixels(image.data, opts.look.fx, opts.intensity, opts.look.vignette, width, height);
+    ctx.putImageData(image, 0, 0);
+  }
+
+  private drawText(opts: FrameOpts) {
+    const ctx = this.out;
+    if (!ctx || !opts.text?.trim()) return;
+    const { width, height } = this.target;
+    const y = opts.textPos === "top" ? height * 0.16 : opts.textPos === "bottom" ? height * 0.82 : height * 0.5;
+    ctx.save();
+    ctx.font = `700 ${Math.round(width * 0.07)}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = 6;
+    ctx.strokeStyle = "rgba(0,0,0,.65)";
+    ctx.fillStyle = opts.textColor || "#fff";
+    ctx.strokeText(opts.text.trim(), width / 2, y, width * 0.86);
+    ctx.fillText(opts.text.trim(), width / 2, y, width * 0.86);
+    ctx.restore();
+  }
+}
+
+function gradePixels(
+  data: Uint8ClampedArray,
+  fx: number,
+  intensity: number,
+  vignette: number,
+  width: number,
+  height: number,
+) {
+  const t = Math.min(1, Math.max(0, intensity));
+  for (let y = 0; y < height; y += 1) {
+    for (let x = 0; x < width; x += 1) {
+      const i = (y * width + x) * 4;
+      const r = data[i] / 255;
+      const g = data[i + 1] / 255;
+      const b = data[i + 2] / 255;
+      const luma = 0.299 * r + 0.587 * g + 0.114 * b;
+      let nr = r;
+      let ng = g;
+      let nb = b;
+      if (fx === 1) {
+        nr = ((r - 0.5) * 1.18 + 0.46) * 0.86;
+        ng = ((g - 0.5) * 1.18 + 0.46) * 0.92;
+        nb = ((b - 0.5) * 1.18 + 0.5) * 1.05;
+      } else if (fx === 2) {
+        nr = r * 1.08 + 0.04;
+        ng = g * 0.98;
+        nb = b * 0.86;
+      } else if (fx === 3) {
+        nr = r * 0.88;
+        ng = g * 0.96;
+        nb = Math.min(1, b * 1.12 + 0.03);
+      } else if (fx === 4 || fx === 9) {
+        const c = fx === 9 ? Math.min(1, Math.max(0, (luma - 0.5) * 1.5 + 0.46)) : luma;
+        nr = c;
+        ng = c;
+        nb = c;
+      } else if (fx === 5 || fx === 10) {
+        nr = r * 0.85 + 0.1;
+        ng = g * 0.85 + 0.1;
+        nb = b * 0.85 + 0.1;
+      } else if (fx === 6) {
+        nr = (r - 0.5) * 1.28 + 0.5;
+        ng = (g - 0.5) * 1.28 + 0.5;
+        nb = (b - 0.5) * 1.28 + 0.5;
+      } else if (fx === 7) {
+        nr = r * 0.78;
+        ng = g * 0.9;
+        nb = b * 0.74;
+      } else if (fx === 8) {
+        nr = Math.min(1, r * 1.12 + 0.04);
+        ng = Math.min(1, g * 1.12 + 0.04);
+        nb = Math.min(1, b * 1.12 + 0.04);
+      }
+      const dx = x / width - 0.5;
+      const dy = y / height - 0.5;
+      const vig = Math.min(1, Math.max(0, (Math.hypot(dx, dy) - 0.28) / 0.5)) * vignette * t;
+      nr = (r + (nr - r) * t) * (1 - vig);
+      ng = (g + (ng - g) * t) * (1 - vig);
+      nb = (b + (nb - b) * t) * (1 - vig);
+      data[i] = Math.max(0, Math.min(255, nr * 255));
+      data[i + 1] = Math.max(0, Math.min(255, ng * 255));
+      data[i + 2] = Math.max(0, Math.min(255, nb * 255));
+    }
+  }
+}
