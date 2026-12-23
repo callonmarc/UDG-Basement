@@ -43,7 +43,7 @@ export function youtubeId(url: string): string | null {
 }
 
 export function isVideoFile(url: string): boolean {
-  return /\.(mp4|webm|ogg|mov)(\?|$)/i.test(url);
+  return /\.(mp4|webm|ogg|mov|m4v)(\?|$)/i.test(url);
 }
 
 export function isAudioFile(url: string): boolean {

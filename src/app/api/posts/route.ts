@@ -1,5 +1,6 @@
 import { requireProfile } from "../../../lib/api";
-import { bad, httpsUrl, json, readBody, str } from "../../../lib/http";
+import { bad, json, readBody, str } from "../../../lib/http";
+import { mediaUrl } from "../../../lib/media";
 import { createPost } from "../../../lib/queries";
 
 export async function POST(request: Request) {
@@ -8,9 +9,9 @@ export async function POST(request: Request) {
   const body = await readBody(request);
   const text = str(body.body, 2000);
   const kind = body.kind === "triller" ? "triller" : "talk";
-  const clipUrl = kind === "triller" ? httpsUrl(body.clipUrl) : null;
+  const clipUrl = kind === "triller" ? mediaUrl(body.clipUrl) : null;
   if (!text) return bad("Say something first.");
-  if (kind === "triller" && !clipUrl) return bad("Drop a clip URL for a triller post.");
+  if (kind === "triller" && !clipUrl) return bad("Upload a clip or drop a video URL.");
   await createPost({
     userId: ctx.profile.id,
     stage: ctx.profile.stage,

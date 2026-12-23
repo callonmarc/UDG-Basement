@@ -1,5 +1,6 @@
 import { requireProfile } from "../../../lib/api";
-import { bad, httpsUrl, int, json, readBody, str } from "../../../lib/http";
+import { bad, int, json, readBody, str } from "../../../lib/http";
+import { mediaUrl } from "../../../lib/media";
 import { createFeedbackTrack } from "../../../lib/queries";
 
 export async function POST(request: Request) {
@@ -7,9 +8,9 @@ export async function POST(request: Request) {
   if (ctx instanceof Response) return ctx;
   const body = await readBody(request);
   const title = str(body.title, 80);
-  const audioUrl = httpsUrl(body.audioUrl);
+  const audioUrl = mediaUrl(body.audioUrl);
   if (!title) return bad("Name the song.");
-  if (!audioUrl) return bad("Paste an audio URL (mp3, wav, or a direct file link).");
+  if (!audioUrl) return bad("Upload a file (mp3, wav, m4a) or paste a direct audio URL.");
   try {
     await createFeedbackTrack({
       userId: ctx.profile.id,

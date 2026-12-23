@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useState } from "react";
 import { initials } from "@/lib/format";
 import type { Profile } from "@/lib/types";
 
@@ -14,10 +15,29 @@ export function Avatar({
   profile,
   size = 40,
 }: {
-  profile: Pick<Profile, "displayName" | "avatarHue">;
+  profile: Pick<Profile, "displayName" | "avatarHue" | "avatarUrl">;
   size?: number;
 }) {
   const accent = accentOf(profile.avatarHue);
+  const [broken, setBroken] = useState(false);
+  if (profile.avatarUrl && !broken) {
+    return (
+      <img
+        src={profile.avatarUrl}
+        alt=""
+        width={size}
+        height={size}
+        className="shrink-0 object-cover"
+        onError={() => setBroken(true)}
+        style={{
+          width: size,
+          height: size,
+          border: "1px solid #fff",
+          boxShadow: `inset 0 -3px 0 ${accent}`,
+        }}
+      />
+    );
+  }
   return (
     <span
       className="grid shrink-0 place-items-center font-semibold uppercase"

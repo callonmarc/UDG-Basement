@@ -33,3 +33,5 @@ The usual setup for this Next.js app:
 5. Later, attach your own domain in Vercel.
 
 After that, people use your site, not GitHub and not Grok Build.
+
+Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel project → Storage → Blob. That sets `BLOB_READ_WRITE_TOKEN` for you. Locally, files save under `public/uploads`.

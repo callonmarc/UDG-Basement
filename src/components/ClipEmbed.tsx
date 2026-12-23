@@ -2,7 +2,15 @@
 
 import { isAudioFile, isVideoFile, youtubeId } from "@/lib/format";
 
-export function ClipEmbed({ url, title }: { url: string; title?: string }) {
+export function ClipEmbed({
+  url,
+  title,
+  as,
+}: {
+  url: string;
+  title?: string;
+  as?: "video" | "audio";
+}) {
   const yt = youtubeId(url);
   if (yt) {
     return (
@@ -17,12 +25,12 @@ export function ClipEmbed({ url, title }: { url: string; title?: string }) {
       </div>
     );
   }
-  if (isVideoFile(url)) {
+  if (as === "video" || isVideoFile(url)) {
     return (
       <video className="mt-4 w-full border border-[var(--line)] bg-black" src={url} controls playsInline preload="metadata" />
     );
   }
-  if (isAudioFile(url)) {
+  if (as === "audio" || isAudioFile(url)) {
     return <audio className="mt-4 w-full" src={url} controls preload="metadata" />;
   }
   return (

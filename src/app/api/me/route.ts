@@ -1,6 +1,7 @@
 import { actorFromRequest, profileForActor } from "../../../lib/auth";
 import { csrfOk } from "../../../lib/csrf";
 import { json, readBody, str } from "../../../lib/http";
+import { mediaUrl, socialLink } from "../../../lib/media";
 import { upsertProfile } from "../../../lib/queries";
 import { toViewer } from "../../../lib/session";
 import { PAYOUT_METHODS, ROLES, type CreatorRole, type PayoutMethod } from "../../../lib/types";
@@ -45,6 +46,12 @@ export async function POST(request: Request) {
       genres,
       payoutMethod,
       payoutHandle: str(body.payoutHandle, 80),
+      avatarUrl: mediaUrl(body.avatarUrl) ?? "",
+      instagram: socialLink(body.instagram, "www.instagram.com"),
+      tiktok: socialLink(body.tiktok, "www.tiktok.com"),
+      youtube: socialLink(body.youtube, "www.youtube.com"),
+      soundcloud: socialLink(body.soundcloud, "soundcloud.com"),
+      xUrl: socialLink(body.xUrl, "x.com"),
       existing,
     });
     return json(toViewer(actor, profile));
