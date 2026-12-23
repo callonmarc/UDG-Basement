@@ -73,7 +73,7 @@ export function ErrorNote({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function OwnerDelete({ href }: { href: string }) {
+export function OwnerDelete({ href, compact = false }: { href: string; compact?: boolean }) {
   const router = useRouter();
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -93,7 +93,7 @@ export function OwnerDelete({ href }: { href: string }) {
   if (!ask) {
     return (
       <button type="button" className="owner-del" onClick={() => setAsk(true)} aria-label="Delete">
-        delete
+        {compact ? "•••" : "delete"}
       </button>
     );
   }

@@ -30,7 +30,13 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
   const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
   const extra = [[profileHref, "you", "var(--red)", UserRound] as const];
   const items = mobile
-    ? ([["/", "home", "var(--red)", House], ["/clips", "clips", "var(--orange)", Clapperboard], ["/beats", "beats", "var(--green)", Drum], extra[0]] as const)
+    ? ([
+        ["/", "home", "var(--red)", House],
+        ["/clips", "clips", "var(--orange)", Clapperboard],
+        ["/features", "features", "var(--orange)", Mic],
+        ["/feedback", "feedback", "var(--yellow)", AudioLines],
+        extra[0],
+      ] as const)
     : ([...nav, extra[0]] as const);
 
   if (mobile) {
@@ -42,9 +48,9 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
             key={label}
             href={href}
             aria-current={isActive(href, pathname) ? "page" : undefined}
-            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[11px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
+            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[10px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
           >
-            <Icon size={22} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
+            <Icon size={20} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
             <span className="truncate">{label}</span>
           </Link>
         ))}
@@ -56,9 +62,9 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
             key={label}
             href={href}
             aria-current={isActive(href, pathname) ? "page" : undefined}
-            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[11px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
+            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[10px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
           >
-            <Icon size={22} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
+            <Icon size={20} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
             <span className="truncate">{label}</span>
           </Link>
         ))}
@@ -141,8 +147,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
                   onClick={(event) => event.currentTarget.parentElement?.removeAttribute("open")}
                 />
                 <div className="more-panel">
-                  <Link href="/feedback">feedback</Link>
-                  <Link href="/features">features</Link>
+                  <Link href="/beats">beats</Link>
                   <Link href="/discover">discover</Link>
                   <Link href="/shows">shows</Link>
                   {viewer.signedIn ? (
@@ -195,7 +200,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
         </aside>
       </div>
       <nav
-        className={`mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--line)] px-1 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden ${pathname === "/studio" ? "hidden" : ""}`}
+        className={`mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[var(--line)] px-0.5 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden ${pathname === "/studio" ? "hidden" : ""}`}
         aria-label="Mobile navigation"
       >
         <NavLinks mobile viewer={viewer} />

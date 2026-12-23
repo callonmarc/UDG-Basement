@@ -234,6 +234,7 @@ function ClipSlide({
       <div className="clip-slide-ui">
         <div className="clip-slide-meta">
           <NameLink profile={post.author} />
+          <p className="clip-handle">@{post.author.username}</p>
           {post.body && post.body !== "clip" ? <p>{post.body}</p> : null}
           {post.song ? (
             <p className="clip-song">
@@ -253,7 +254,7 @@ function ClipSlide({
             <MessageCircle size={28} />
             <span>{comments.length || post.commentCount || ""}</span>
           </button>
-          {mine ? <OwnerDelete href={`/api/posts/${post.id}`} /> : null}
+          {mine ? <OwnerDelete href={`/api/posts/${post.id}`} compact /> : null}
         </div>
       </div>
       {open && (

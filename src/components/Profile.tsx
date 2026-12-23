@@ -72,6 +72,14 @@ export function ProfileHeader({
           ))}
         </div>
         <SocialLinks profile={user} />
+        {mine && (
+          <div className="profile-links">
+            <Link href="/beats">beats</Link>
+            <Link href="/shows">shows</Link>
+            <Link href="/discover">discover</Link>
+            <Link href="/inbox">requests</Link>
+          </div>
+        )}
       </div>
     </section>
   );

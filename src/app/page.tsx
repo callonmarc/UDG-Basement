@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { PostCard, PostComposer } from "@/components/Social";
 import { listPosts } from "@/lib/queries";
@@ -12,6 +13,11 @@ export default async function Home() {
       <TopBar title="home" subtitle="talk, record a clip, or drop one." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
+      <div className="home-shortcuts">
+        <Link href="/beats">beats</Link>
+        <Link href="/shows">shows</Link>
+        <Link href="/discover">discover</Link>
+      </div>
       {viewer.profile && <PostComposer me={viewer.profile} />}
       <div className="feed space-y-3">
         {posts.map((post) => (
