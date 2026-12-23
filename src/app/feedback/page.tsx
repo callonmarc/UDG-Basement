@@ -1,2 +1,26 @@
-import { TopBar } from '@/components/AppShell'; import { FeedbackCard } from '@/components/Marketplace'; import { feedback } from '@/lib/mock-data';
-export default function Feedback(){return <><TopBar title="Feedback" subtitle="Review a required 20-second section to earn your next submission."/><div className="mb-6 grid gap-3 sm:grid-cols-3">{[['Eligibility','Review one queued song to submit again.'],['Queue health','42 songs waiting · median response 18 min.'],['Submission status','One active submission per user.']].map(([title,copy])=><div key={title} className="surface rounded-xl p-4"><p className="eyebrow">{title}</p><p className="mt-2 text-sm leading-5 text-zinc-300">{copy}</p></div>)}</div><div className="space-y-4">{feedback.map(f=><FeedbackCard key={f.id} item={f}/>)}</div></>}
+import { SetupBanner, TopBar } from "@/components/AppShell";
+import { FeedbackCard, FeedbackComposer } from "@/components/Feedback";
+import { feedbackCredit, listFeedback } from "@/lib/queries";
+import { pageViewer } from "@/lib/session";
+
+export default async function FeedbackPage() {
+  const viewer = await pageViewer();
+  const stage = viewer.profile?.stage ?? "production";
+  const tracks = await listFeedback(stage, viewer.profile?.id ?? null);
+  const credit = viewer.profile ? await feedbackCredit(viewer.profile.id) : null;
+  return (
+    <>
+      <TopBar
+        title="Feedback"
+        subtitle="Post one song. Then listen to the 20 seconds someone else picked and leave a comment or emoji before you post another."
+      />
+      <SetupBanner needsSetup={viewer.needsSetup} />
+      {viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}
+      <div className="space-y-4">
+        {tracks.map((track) => (
+          <FeedbackCard key={track.id} item={track} me={viewer.profile} />
+        ))}
+      </div>
+    </>
+  );
+}

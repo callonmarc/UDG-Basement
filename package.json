@@ -1,26 +1,29 @@
 {
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "next build && node scripts/migrate.mjs",
     "start": "next start",
     "lint": "eslint ."
   },
   "dependencies": {
+    "@electric-sql/pglite": "^0.6.4",
     "@types/node": "latest",
     "@types/react": "latest",
     "@types/react-dom": "latest",
     "autoprefixer": "latest",
     "eslint": "latest",
     "eslint-config-next": "latest",
+    "lucide-react": "latest",
     "next": "latest",
+    "pg": "^8.23.1",
     "postcss": "latest",
     "react": "latest",
     "react-dom": "latest",
     "tailwindcss": "latest",
-    "typescript": "latest",
-    "lucide-react": "latest"
+    "typescript": "latest"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.3.3"
+    "@tailwindcss/postcss": "^4.3.3",
+    "@types/pg": "^8.23.1"
   }
 }
