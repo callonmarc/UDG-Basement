@@ -18,6 +18,7 @@ export async function POST(request: Request) {
       title,
       audioUrl,
       startSecond: Math.max(0, int(body.startSecond, 0)),
+      clipSeconds: int(body.clipSeconds, 20) >= 30 ? 30 : 20,
       prompt: str(body.prompt, 400),
     });
     return json({ ok: true });

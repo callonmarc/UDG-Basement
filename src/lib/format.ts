@@ -18,6 +18,13 @@ export function money(cents: number | null): string {
   return `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
 }
 
+export function clock(seconds: number): string {
+  const n = Math.max(0, Math.floor(seconds));
+  const m = Math.floor(n / 60);
+  const s = n % 60;
+  return `${m}:${s.toString().padStart(2, "0")}`;
+}
+
 export function payoutLabel(method: PayoutMethod): string {
   return PAYOUT_METHODS.find((item) => item.id === method)?.label ?? "DMs";
 }

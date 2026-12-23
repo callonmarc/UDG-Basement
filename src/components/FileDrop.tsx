@@ -23,6 +23,7 @@ export function FileDrop({
   label,
   value,
   onChange,
+  onPick,
   hint,
   preview = true,
 }: {
@@ -30,6 +31,7 @@ export function FileDrop({
   label: string;
   value: string;
   onChange: (url: string, fileName?: string) => void;
+  onPick?: (file: File) => void;
   hint?: string;
   preview?: boolean;
 }) {
@@ -43,6 +45,7 @@ export function FileDrop({
     if (!file) return;
     setBusy(true);
     setError("");
+    onPick?.(file);
     try {
       const url = await uploadMedia(file, kind);
       setName(file.name);

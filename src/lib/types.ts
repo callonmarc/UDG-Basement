@@ -14,6 +14,15 @@ export type PayoutMethod = (typeof PAYOUT_METHODS)[number]["id"];
 
 export const FEEDBACK_EMOJIS = ["🔥", "💯", "🧊", "🤯", "💛", "👀", "🛠️"] as const;
 
+export const FEATURE_SIDES = [
+  { id: "need", label: "I need" },
+  { id: "offer", label: "I'm offering" },
+] as const;
+export type FeatureSide = (typeof FEATURE_SIDES)[number]["id"];
+
+export const FEATURE_SLOTS = ["verse", "hook", "chorus", "bridge", "adlibs", "full feature"] as const;
+export type FeatureSlot = (typeof FEATURE_SLOTS)[number];
+
 export type Profile = {
   id: string;
   identitySub: string;
@@ -74,6 +83,8 @@ export type Listing = {
   licenseType: string | null;
   previewUrl: string | null;
   fileUrl: string | null;
+  previewStart: number;
+  clipSeconds: number;
   availability: string;
   createdAt: string;
   author: Profile;
@@ -86,6 +97,7 @@ export type FeedbackTrack = {
   title: string;
   audioUrl: string;
   startSecond: number;
+  clipSeconds: number;
   prompt: string;
   createdAt: string;
   author: Profile;

@@ -1,13 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
-import { Avatar, ErrorNote, NameLink } from "./ui";
+import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { timeAgo } from "@/lib/format";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
-
-const CLIP = 20;
 
 function stem(fileName: string) {
   return fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
@@ -19,6 +18,10 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
   const [busy, setBusy] = useState(false);
   const [audioUrl, setAudioUrl] = useState("");
   const [title, setTitle] = useState("");
+  const [start, setStart] = useState(0);
+  const [length, setLength] = useState<ClipLength>(20);
+  const local = useLocalClip();
+  const clipSrc = local.src || audioUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -30,7 +33,8 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
       body: JSON.stringify({
         title,
         audioUrl,
-        startSecond: 0,
+        startSecond: start,
+        clipSeconds: length,
         prompt: "",
       }),
     });
@@ -42,12 +46,15 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
     }
     setAudioUrl("");
     setTitle("");
+    setStart(0);
+    setLength(20);
+    local.clear();
     router.refresh();
   }
 
   if (!credit.canSubmit) {
     return (
-      <p className="muted mb-5 text-sm">play 20 seconds on a song below, then you can drop yours.</p>
+      <p className="muted mb-5 text-sm">play a clip below, then you can drop yours.</p>
     );
   }
 
@@ -56,14 +63,19 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
       <FileDrop
         kind="audio"
         label="your song"
-        hint="mp3 / wav / m4a · they hear the first 20s"
+        hint="mp3 / wav / m4a · drag the 20 or 30s they hear"
         value={audioUrl}
         preview={false}
-        onChange={(url, fileName) => {
-          setAudioUrl(url);
-          if (fileName && !title) setTitle(stem(fileName));
+        onPick={(file) => {
+          local.pick(file);
+          setStart(0);
+          if (!title) setTitle(stem(file.name));
         }}
+        onChange={setAudioUrl}
       />
+      {clipSrc ? (
+        <ClipPicker key={clipSrc} src={clipSrc} start={start} length={length} onStart={setStart} onLength={setLength} />
+      ) : null}
       <input
         className="mt-2"
         name="title"
@@ -82,47 +94,16 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
 
 export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | null }) {
   const router = useRouter();
-  const audioRef = useRef<HTMLAudioElement>(null);
-  const [heard, setHeard] = useState(0);
   const [unlocked, setUnlocked] = useState(item.reviewed);
   const [reaction, setReaction] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const mine = me?.id === item.userId;
-  const start = item.startSecond;
-  const maxHeard = useRef(0);
-  const done = heard >= CLIP - 0.25;
-
-  useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio) return;
-    const onTime = () => {
-      if (audio.currentTime < start) audio.currentTime = start;
-      const end = start + CLIP;
-      if (audio.currentTime > end) {
-        audio.pause();
-        audio.currentTime = end;
-      }
-      const seconds = Math.min(CLIP, Math.max(0, audio.currentTime - start));
-      if (seconds > maxHeard.current) maxHeard.current = seconds;
-      setHeard(maxHeard.current);
-      if (maxHeard.current >= CLIP - 0.25) setUnlocked(true);
-    };
-    audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("seeking", onTime);
-    return () => {
-      audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("seeking", onTime);
-    };
-  }, [start]);
+  const clip = item.clipSeconds === 30 ? 30 : 20;
 
   async function play() {
     if (!me || mine) return;
     await fetch(`/api/feedback/${item.id}/listen`, { method: "POST" });
-    const audio = audioRef.current;
-    if (!audio) return;
-    audio.currentTime = start;
-    await audio.play().catch(() => undefined);
   }
 
   async function send(next = reaction) {
@@ -140,6 +121,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
       setError(payload.error ?? "Could not send.");
       return;
     }
+    setUnlocked(true);
     router.refresh();
   }
 
@@ -148,34 +130,19 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
       <h3 className="truncate text-lg font-semibold">{item.title}</h3>
       <p className="muted mt-1 flex items-center gap-2 text-sm">
         <Avatar profile={item.author} size={20} />
-        <NameLink profile={item.author} /> · {timeAgo(item.createdAt)}
+        <NameLink profile={item.author} /> · {timeAgo(item.createdAt)} · {clip}s
+        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : null}
       </p>
       {item.prompt ? <p className="mt-3 text-sm leading-6">{item.prompt}</p> : null}
-      <audio ref={audioRef} src={item.audioUrl} preload="metadata" className="hidden" />
-      {mine && <audio src={item.audioUrl} controls preload="metadata" className="mt-4 w-full" />}
-      {!mine && (
-        <div className="mt-4 flex items-center gap-3">
-          <button
-            onClick={play}
-            className="grid h-11 w-11 place-items-center text-black"
-            style={{
-              background: done ? "var(--green)" : "var(--yellow)",
-              borderRadius: "50%",
-            }}
-            aria-label="Play clip"
-          >
-            ▶
-          </button>
-          <div className="min-w-0 flex-1">
-            <div className={`progress ${done ? "done" : ""}`}>
-              <span style={{ width: `${(heard / CLIP) * 100}%` }} />
-            </div>
-            <p className="muted mt-1 text-[11px]">
-              {heard.toFixed(0)}s / {CLIP}s
-            </p>
-          </div>
-        </div>
-      )}
+      <ClipWindowPlayer
+        src={item.audioUrl}
+        start={item.startSecond}
+        length={clip}
+        onPlay={() => {
+          void play();
+          setTimeout(() => setUnlocked(true), Math.max(8, clip - 2) * 1000);
+        }}
+      />
       {mine ? (
         <div className="mt-4 space-y-2">
           {item.reviews.length === 0 && <p className="muted text-sm">no takes yet</p>}

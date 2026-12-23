@@ -2,14 +2,35 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ClipEmbed } from "./ClipEmbed";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
-import { Avatar, ErrorNote, NameLink } from "./ui";
+import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
-import type { Listing, Profile } from "@/lib/types";
+import { FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
 
 function stem(fileName: string) {
   return fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+}
+
+function PriceField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const free = value === "" || value === "0";
+  return (
+    <div className="price-box">
+      <span aria-hidden>$</span>
+      <input
+        name="price"
+        inputMode="numeric"
+        min={0}
+        value={value}
+        placeholder="0"
+        aria-label="Price in dollars"
+        onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, ""))}
+      />
+      <button type="button" className={`price-free ${free ? "on" : ""}`} onClick={() => onChange("")}>
+        free
+      </button>
+    </div>
+  );
 }
 
 export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Profile }) {
@@ -18,14 +39,19 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
   const [fileUrl, setFileUrl] = useState("");
-  const [previewUrl, setPreviewUrl] = useState("");
+  const [price, setPrice] = useState("");
+  const [side, setSide] = useState<FeatureSide>("need");
+  const [slot, setSlot] = useState<FeatureSlot>("verse");
+  const [start, setStart] = useState(0);
+  const [length, setLength] = useState<ClipLength>(20);
+  const local = useLocalClip();
   const isBeat = kind === "beat";
+  const clipSrc = local.src || fileUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    const data = new FormData(event.currentTarget);
     const res = await fetch("/api/listings", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -33,8 +59,11 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         kind,
         title,
         fileUrl,
-        previewUrl,
-        price: data.get("price"),
+        price,
+        side,
+        slot,
+        previewStart: start,
+        clipSeconds: length,
       }),
     });
     const payload = await res.json();
@@ -45,62 +74,77 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     }
     setTitle("");
     setFileUrl("");
-    setPreviewUrl("");
-    event.currentTarget.reset();
+    setPrice("");
+    setStart(0);
+    setLength(20);
+    setSide("need");
+    setSlot("verse");
+    local.clear();
     router.refresh();
   }
 
   return (
     <form onSubmit={onSubmit} className="card mb-5">
-      <input
-        name="title"
-        required
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        placeholder={isBeat ? "beat name" : "verse, hook, open…"}
-      />
       {isBeat ? (
-        <div className="mt-2 space-y-2">
-          <FileDrop
-            kind="audio"
-            label="full beat"
-            hint="the file they get · mp3 / wav / m4a"
-            value={fileUrl}
-            preview={false}
-            onChange={(url, fileName) => {
-              setFileUrl(url);
-              if (fileName && !title) setTitle(stem(fileName));
-            }}
+        <>
+          <input
+            name="title"
+            required
+            value={title}
+            onChange={(event) => setTitle(event.target.value)}
+            placeholder="beat name"
           />
-          <FileDrop
-            kind="audio"
-            label="snippet"
-            hint="what they hear here · optional"
-            value={previewUrl}
-            preview={false}
-            onChange={setPreviewUrl}
-          />
-        </div>
+          <div className="mt-2">
+            <FileDrop
+              kind="audio"
+              label="full beat"
+              hint="they hear the window you pick · mp3 / wav / m4a"
+              value={fileUrl}
+              preview={false}
+              onPick={(file) => {
+                local.pick(file);
+                setStart(0);
+                if (!title) setTitle(stem(file.name));
+              }}
+              onChange={setFileUrl}
+            />
+          </div>
+          {clipSrc ? (
+            <ClipPicker key={clipSrc} src={clipSrc} start={start} length={length} onStart={setStart} onLength={setLength} />
+          ) : null}
+        </>
       ) : (
-        <div className="mt-2">
-          <FileDrop
-            kind="audio"
-            label="demo (optional)"
-            hint="a hook, verse, or ref · mp3 / wav / m4a"
-            value={fileUrl}
-            preview={false}
-            onChange={(url, fileName) => {
-              setFileUrl(url);
-              if (fileName && !title) setTitle(stem(fileName));
-            }}
-          />
-        </div>
+        <>
+          <div className="split-selects">
+            <select value={side} aria-label="Need or offering" onChange={(event) => setSide(event.target.value as FeatureSide)}>
+              {FEATURE_SIDES.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.label}
+                </option>
+              ))}
+            </select>
+            <select value={slot} aria-label="What kind of feature" onChange={(event) => setSlot(event.target.value as FeatureSlot)}>
+              {FEATURE_SLOTS.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="mt-2">
+            <FileDrop
+              kind="audio"
+              label="demo (optional)"
+              hint="a hook, verse, or ref · mp3 / wav / m4a"
+              value={fileUrl}
+              preview={false}
+              onChange={setFileUrl}
+            />
+          </div>
+        </>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="row muted text-sm grow" style={{ width: "auto", flex: "1 1 8rem" }}>
-          $
-          <input name="price" type="number" min={0} placeholder="free if empty" />
-        </label>
+        <PriceField value={price} onChange={setPrice} />
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
@@ -122,7 +166,9 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const [busy, setBusy] = useState(false);
   const mine = me?.id === item.userId;
   const free = item.priceCents === null;
-  const listenUrl = item.previewUrl || item.fileUrl;
+  const listenUrl = item.fileUrl || item.previewUrl;
+  const useWindow = Boolean(item.fileUrl);
+  const sideLabel = item.project === "offer" ? "offering" : item.project === "need" ? "need" : "";
 
   async function send() {
     if (!me || busy) return;
@@ -154,12 +200,15 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
       <p className="muted mt-1 flex items-center gap-2 text-xs">
         <Avatar profile={item.author} size={18} />
         <NameLink profile={item.author} />
-        {item.previewUrl && item.fileUrl ? <span>· snippet</span> : null}
+        {sideLabel && item.genre ? <span>· {sideLabel} · {item.genre}</span> : null}
+        {useWindow ? <span>· {item.clipSeconds}s</span> : null}
+        {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
       </p>
-      {listenUrl && <ClipEmbed url={listenUrl} title={item.title} as="audio" />}
-      {mine && item.fileUrl && item.previewUrl && (
-        <p className="muted mt-2 text-xs">full beat is on file. you send it after they pay.</p>
-      )}
+      {listenUrl && useWindow ? (
+        <ClipWindowPlayer src={listenUrl} start={item.previewStart} length={item.clipSeconds} />
+      ) : listenUrl ? (
+        <audio className="mt-4 w-full" src={listenUrl} controls preload="metadata" />
+      ) : null}
       {!mine && me && (
         <div className="mt-4">
           {done ? (
