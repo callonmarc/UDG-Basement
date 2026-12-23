@@ -781,8 +781,25 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       {phase === "edit" && take && (
         <div className="studio-edit">
           <div className="studio-edit-tools">
-            <button type="button" className={looksOpen ? "on" : ""} onClick={() => setLooksOpen((v) => !v)}>
-              <Sparkles size={16} /> effects
+            <button
+              type="button"
+              className={looksOpen ? "on" : ""}
+              onClick={() => {
+                setLooksOpen((v) => !v);
+                setFxOpen(false);
+              }}
+            >
+              <Sparkles size={16} /> filters
+            </button>
+            <button
+              type="button"
+              className={fxOpen || editFxOn(editFx) || reverse || freeze || ramp ? "on" : ""}
+              onClick={() => {
+                setFxOpen((v) => !v);
+                setLooksOpen(false);
+              }}
+            >
+              fx
             </button>
             <button
               type="button"
@@ -798,9 +815,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               onClick={() => setTextOpen((v) => !v)}
             >
               <Type size={16} /> text
-            </button>
-            <button type="button" className={fxOpen || editFxOn(editFx) || reverse || freeze || ramp ? "on" : ""} onClick={() => setFxOpen((v) => !v)}>
-              fx
             </button>
           </div>
           {looksOpen && (
@@ -1141,7 +1155,7 @@ function EffectTray({
             className={lookId === item.id ? "on" : ""}
             onClick={() => onLook(item.id)}
           >
-            <span className="studio-swatch" style={{ background: SWATCH[item.id] }} />
+            <span className={`studio-swatch shape-${item.id}`} style={{ background: SWATCH[item.id] }} />
             {item.label}
           </button>
         ))}
