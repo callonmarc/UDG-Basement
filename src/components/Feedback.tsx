@@ -9,26 +9,29 @@ import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile 
 
 const CLIP = 20;
 
-export function FeedbackComposer({ me, credit }: { me: Profile; credit: FeedbackCredit }) {
+function stem(fileName: string) {
+  return fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+}
+
+export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCredit }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [audioUrl, setAudioUrl] = useState("");
+  const [title, setTitle] = useState("");
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setBusy(true);
     setError("");
-    const form = event.currentTarget;
-    const data = new FormData(form);
     const res = await fetch("/api/feedback", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        title: data.get("title"),
-        audioUrl: audioUrl || data.get("audioUrl"),
-        startSecond: data.get("startSecond"),
-        prompt: data.get("prompt"),
+        title,
+        audioUrl,
+        startSecond: 0,
+        prompt: "",
       }),
     });
     const payload = await res.json();
@@ -37,39 +40,41 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
       setError(payload.error ?? "Could not post.");
       return;
     }
-    form.reset();
     setAudioUrl("");
+    setTitle("");
     router.refresh();
+  }
+
+  if (!credit.canSubmit) {
+    return (
+      <p className="muted mb-5 text-sm">play 20 seconds on a song below, then you can drop yours.</p>
+    );
   }
 
   return (
     <form onSubmit={onSubmit} className="card mb-5">
-      <p className="text-sm font-semibold">your song</p>
-      <p className="muted mt-1 text-sm">
-        first one&apos;s free. then listen to 20 seconds someone else picked, react, then post again.
-      </p>
-      <p className="muted mt-2 font-mono text-xs">
-        posted {credit.submissions} · reviews {credit.reviews} ·{" "}
-        {credit.canSubmit ? "open" : "listen to someone else first"}
-      </p>
-      <fieldset disabled={!credit.canSubmit} className="mt-3 space-y-2">
-        <input name="title" required placeholder="song title" />
-        <FileDrop kind="audio" label="upload mp3 / wav / m4a" value={audioUrl} onChange={setAudioUrl} />
-        <input
-          name="audioUrl"
-          placeholder="or paste a direct audio url"
-          value={audioUrl}
-          onChange={(event) => setAudioUrl(event.target.value)}
-        />
-        <label className="muted block text-xs">
-          start of the 20 seconds they hear
-          <input name="startSecond" type="number" min={0} defaultValue={0} className="mt-1" />
-        </label>
-        <textarea name="prompt" rows={2} placeholder="what do you want to know" />
-        <button disabled={busy} className={`btn btn-wide ${credit.canSubmit ? "btn-yellow" : "btn-ghost"}`}>
-          {busy ? "…" : credit.canSubmit ? "post" : "give a review first"}
-        </button>
-      </fieldset>
+      <FileDrop
+        kind="audio"
+        label="your song"
+        hint="mp3 / wav / m4a · they hear the first 20s"
+        value={audioUrl}
+        preview={false}
+        onChange={(url, fileName) => {
+          setAudioUrl(url);
+          if (fileName && !title) setTitle(stem(fileName));
+        }}
+      />
+      <input
+        className="mt-2"
+        name="title"
+        required
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder="title"
+      />
+      <button disabled={busy || !audioUrl} className="btn btn-wide btn-yellow mt-3">
+        {busy ? "…" : "post"}
+      </button>
       <ErrorNote>{error}</ErrorNote>
     </form>
   );
@@ -81,7 +86,6 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
   const [heard, setHeard] = useState(0);
   const [unlocked, setUnlocked] = useState(item.reviewed);
   const [reaction, setReaction] = useState<string | null>(null);
-  const [comment, setComment] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const mine = me?.id === item.userId;
@@ -121,14 +125,14 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
     await audio.play().catch(() => undefined);
   }
 
-  async function send() {
-    if (!me) return;
+  async function send(next = reaction) {
+    if (!me || (!next && !reaction)) return;
     setBusy(true);
     setError("");
     const res = await fetch(`/api/feedback/${item.id}/review`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ body: comment, reaction }),
+      body: JSON.stringify({ body: "", reaction: next ?? reaction }),
     });
     const payload = await res.json();
     setBusy(false);
@@ -141,15 +145,12 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
 
   return (
     <article className="card">
-      <p className="muted text-xs">
-        {CLIP} seconds from {start}s
-      </p>
-      <h3 className="mt-1 truncate text-lg font-semibold">{item.title}</h3>
+      <h3 className="truncate text-lg font-semibold">{item.title}</h3>
       <p className="muted mt-1 flex items-center gap-2 text-sm">
         <Avatar profile={item.author} size={20} />
-        <NameLink profile={item.author} /> · {timeAgo(item.createdAt)} · {item.responseCount} takes
+        <NameLink profile={item.author} /> · {timeAgo(item.createdAt)}
       </p>
-      {item.prompt && <p className="mt-3 text-sm leading-6">{item.prompt}</p>}
+      {item.prompt ? <p className="mt-3 text-sm leading-6">{item.prompt}</p> : null}
       <audio ref={audioRef} src={item.audioUrl} preload="metadata" className="hidden" />
       {mine && <audio src={item.audioUrl} controls preload="metadata" className="mt-4 w-full" />}
       {!mine && (
@@ -183,7 +184,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
               <p className="muted text-xs">
                 {review.reaction ?? ""} <NameLink profile={review.author} /> · {timeAgo(review.createdAt)}
               </p>
-              {review.body && <p className="mt-1 text-sm">{review.body}</p>}
+              {review.body ? <p className="mt-1 text-sm">{review.body}</p> : null}
             </div>
           ))}
         </div>
@@ -196,7 +197,11 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
               <button
                 key={emoji}
                 type="button"
-                onClick={() => setReaction(emoji)}
+                disabled={busy}
+                onClick={() => {
+                  setReaction(emoji);
+                  void send(emoji);
+                }}
                 className="grid h-10 w-10 place-items-center border text-lg"
                 style={{
                   borderRadius: "50%",
@@ -208,20 +213,10 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
               </button>
             ))}
           </div>
-          <textarea
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-            rows={2}
-            placeholder="or write it"
-            className="mt-3"
-          />
-          <button disabled={busy} onClick={send} className="btn btn-green mt-3">
-            {busy ? "…" : "leave it"}
-          </button>
           <ErrorNote>{error}</ErrorNote>
         </div>
       ) : (
-        <p className="muted mt-4 text-sm">play the 20s they picked. then you can talk.</p>
+        <p className="muted mt-4 text-sm">play it. tap an emoji after.</p>
       )}
     </article>
   );

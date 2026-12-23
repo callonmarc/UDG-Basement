@@ -10,7 +10,7 @@ export default async function FeedbackPage() {
   const credit = viewer.profile ? await feedbackCredit(viewer.profile.id) : null;
   return (
     <>
-      <TopBar title="feedback" subtitle="20 seconds they picked. then a comment or emoji. then you can post another." />
+      <TopBar title="feedback" subtitle="drop a song. they hear 20 seconds. tap an emoji." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}

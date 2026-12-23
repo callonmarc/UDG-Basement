@@ -22,7 +22,7 @@ export const IMAGE_ACCEPT = "image/jpeg,image/png,image/webp,image/gif,.jpg,.jpe
 
 export const LIMITS = {
   video: 80 * 1024 * 1024,
-  audio: 32 * 1024 * 1024,
+  audio: 64 * 1024 * 1024,
   image: 6 * 1024 * 1024,
 } as const;
 

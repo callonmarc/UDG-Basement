@@ -378,6 +378,7 @@ type ListingRow = ProfileRow & {
   musical_key: string | null;
   license_type: string | null;
   preview_url: string | null;
+  file_url: string | null;
   availability: string;
   listing_created: Date | string;
   inquired: boolean;
@@ -397,6 +398,7 @@ function mapListing(row: ListingRow): Listing {
     musicalKey: row.musical_key,
     licenseType: row.license_type,
     previewUrl: row.preview_url,
+    fileUrl: row.file_url,
     availability: row.availability,
     createdAt: iso(row.listing_created),
     author: mapProfile(row),
@@ -411,7 +413,7 @@ export async function listListings(
 ): Promise<Listing[]> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
-      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.availability,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -428,7 +430,7 @@ export async function listListings(
 export async function getListing(id: string, viewerId: string | null): Promise<Listing | null> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
-      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.availability,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -454,11 +456,12 @@ export async function createListing(input: {
   musicalKey: string | null;
   licenseType: string | null;
   previewUrl: string | null;
+  fileUrl: string | null;
   availability: string;
 }): Promise<void> {
   await sql(
-    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, preview_url, availability)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, preview_url, availability, file_url)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
     [
       randomUUID(),
       input.userId,
@@ -474,6 +477,7 @@ export async function createListing(input: {
       input.licenseType,
       input.previewUrl,
       input.availability,
+      input.fileUrl,
     ],
   );
 }
