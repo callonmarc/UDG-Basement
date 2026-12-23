@@ -126,6 +126,28 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facing, phase === "pick" || phase === "takes" || phase === "edit"]);
 
+  useEffect(() => {
+    if (phase !== "takes" && phase !== "edit") return;
+    const video = takeRef.current;
+    const canvas = canvasRef.current;
+    if (!video || !canvas) return;
+    canvas.width = 720;
+    canvas.height = 1280;
+    video.playbackRate = takes[activeTake]?.speed || 1;
+    pumpStop.current();
+    pumpStop.current = startCanvasPump(video, canvas, () => ({
+      mirror: false,
+      zoom: 1,
+      look: lookById(lookRef.current.id),
+      intensity: lookRef.current.intensity,
+    }));
+    return () => {
+      pumpStop.current();
+      pumpStop.current = () => undefined;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, activeTake, takes[activeTake]?.url, takes[activeTake]?.speed]);
+
   async function startCam() {
     setCamError("");
     stopCam();
@@ -250,7 +272,19 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     }
     const mixed = await mixSong(cam, song);
     mixClose.current = mixed.close;
-    const drawn = canvas.captureStream(30);
+    const raw = document.createElement("canvas");
+    raw.width = canvas.width;
+    raw.height = canvas.height;
+    const video = liveRef.current;
+    const stopRaw = video
+      ? startCanvasPump(video, raw, () => ({
+          mirror: lookRef.current.mirror,
+          zoom: lookRef.current.digital ? lookRef.current.zoom : 1,
+          look: LOOKS[0],
+          intensity: 0,
+        }))
+      : () => undefined;
+    const drawn = raw.captureStream(30);
     const audio = mixed.stream.getAudioTracks();
     const recordStream = new MediaStream([...drawn.getVideoTracks(), ...audio]);
     const mime = recorderMime();
@@ -259,6 +293,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     try {
       rec = mime ? new MediaRecorder(recordStream, { mimeType: mime }) : new MediaRecorder(recordStream);
     } catch {
+      stopRaw();
       setError("Couldn't start a recording on this phone.");
       setPhase("live");
       mixed.close();
@@ -268,6 +303,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       if (event.data.size) chunks.push(event.data);
     };
     rec.onstop = () => {
+      stopRaw();
       drawn.getTracks().forEach((track) => track.stop());
       const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
       const file = fileForRecording(blob);
@@ -279,7 +315,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         duration: 0,
         start: 0,
         length: max,
-        speed: 1,
+        speed,
       };
       setTakes((list) => {
         const next = [...list, take];
@@ -384,7 +420,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             textColor,
           });
         } catch {
-          file = takes[0].file;
+          setError("Couldn't apply the effect. Try posting again.");
+          setBusy(false);
+          return;
         }
       }
       const clipUrl = await uploadMedia(file, "video");
@@ -544,20 +582,18 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         onLoadedMetadata={(event) => setSongDur(event.currentTarget.duration || 0)}
       />
       <video ref={liveRef} className="studio-video-src" playsInline muted autoPlay />
-      {live ? (
-        <canvas ref={canvasRef} className="studio-video" />
-      ) : take ? (
+      {take && !live ? (
         <video
           ref={takeRef}
-          className="studio-video"
+          className="studio-video-src"
           src={take.url}
           playsInline
           loop
           muted
           autoPlay
-          style={{ filter: look.id === "none" ? undefined : look.filter }}
           onLoadedMetadata={(event) => {
             const d = event.currentTarget.duration;
+            event.currentTarget.playbackRate = take.speed || 1;
             if (Number.isFinite(d) && d > 0) patchTake({ duration: d, start: 0, length: Math.min(max, d) });
           }}
           onTimeUpdate={(event) => {
@@ -568,6 +604,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           }}
         />
       ) : null}
+      {live || take ? <canvas ref={canvasRef} className="studio-video" /> : null}
       {overlay.trim() && !live ? (
         <p className={`studio-overlay ${textPos}`} style={{ color: textColor }}>
           {overlay}
@@ -619,7 +656,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           </button>
           <button type="button" className={`studio-tool ${lookId !== "none" ? "on" : ""}`} onClick={() => setLooksOpen((v) => !v)}>
             <Sparkles size={20} />
-            looks
+            effects
           </button>
           {facing === "environment" ? (
             <button type="button" className={`studio-tool ${flash ? "on" : ""}`} onClick={() => void toggleFlash()}>
@@ -686,7 +723,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         <div className="studio-edit">
           <div className="studio-edit-tools">
             <button type="button" className={looksOpen ? "on" : ""} onClick={() => setLooksOpen((v) => !v)}>
-              <Sparkles size={16} /> looks
+              <Sparkles size={16} /> effects
             </button>
             <button
               type="button"
@@ -705,27 +742,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             </button>
           </div>
           {looksOpen && (
-            <div className="studio-looks">
-              {LOOKS.map((item) => (
-                <button
-                  type="button"
-                  key={item.id}
-                  className={lookId === item.id ? "on" : ""}
-                  onClick={() => setLookId(item.id)}
-                >
-                  {item.label}
-                </button>
-              ))}
-              <input
-                type="range"
-                min={0.2}
-                max={1}
-                step={0.05}
-                value={intensity}
-                onChange={(event) => setIntensity(Number(event.target.value))}
-                aria-label="Look strength"
-              />
-            </div>
+            <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
           )}
           {textOpen && (
             <div className="studio-text-edit">
@@ -793,11 +810,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       )}
       {live && looksOpen && (
         <div className="studio-looks live">
-          {LOOKS.map((item) => (
-            <button type="button" key={item.id} className={lookId === item.id ? "on" : ""} onClick={() => setLookId(item.id)}>
-              {item.label}
-            </button>
-          ))}
+          <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
         </div>
       )}
       {live && (
@@ -970,5 +983,61 @@ function SongSheet({
         </button>
       ) : null}
     </div>
+  );
+}
+
+const SWATCH: Record<LookId, string> = {
+  none: "#f4f4f4",
+  night: "#1c2838",
+  warm: "#c9843a",
+  cold: "#4d7ea8",
+  mono: "#8a8a8a",
+  fade: "#d8d0c4",
+  punch: "#e23b2f",
+  basement: "#3d5a3a",
+  glow: "#f0e2a8",
+  noir: "#111111",
+  dream: "#c9b7d8",
+  vhs: "#2f6f62",
+};
+
+function EffectTray({
+  lookId,
+  intensity,
+  onLook,
+  onIntensity,
+}: {
+  lookId: LookId;
+  intensity: number;
+  onLook: (id: LookId) => void;
+  onIntensity: (value: number) => void;
+}) {
+  return (
+    <>
+      <div className="studio-looks-row">
+        {LOOKS.map((item) => (
+          <button
+            type="button"
+            key={item.id}
+            className={lookId === item.id ? "on" : ""}
+            onClick={() => onLook(item.id)}
+          >
+            <span className="studio-swatch" style={{ background: SWATCH[item.id] }} />
+            {item.label}
+          </button>
+        ))}
+      </div>
+      {lookId !== "none" ? (
+        <input
+          type="range"
+          min={0.2}
+          max={1}
+          step={0.05}
+          value={intensity}
+          onChange={(event) => onIntensity(Number(event.target.value))}
+          aria-label="Effect strength"
+        />
+      ) : null}
+    </>
   );
 }

@@ -11,7 +11,7 @@ export default async function FeaturesPage() {
   return (
     <>
       <WorkTabs />
-      <TopBar title="features" subtitle="say what you need or what you're offering." />
+      <TopBar title="features" subtitle="Find Collaborators" />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}
