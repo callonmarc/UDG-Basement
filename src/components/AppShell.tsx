@@ -10,13 +10,13 @@ import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
 
 const nav = [
-  ["/", "home", "var(--red)", House],
-  ["/clips", "clips", "var(--orange)", Clapperboard],
-  ["/feedback", "feedback", "var(--yellow)", AudioLines],
-  ["/features", "features", "var(--orange)", Mic],
-  ["/beats", "beats", "var(--green)", Drum],
-  ["/shows", "shows", "var(--blue)", CalendarDays],
-  ["/discover", "discover", "var(--orange)", Compass],
+  ["/", "home", "#ff4d8d", House],
+  ["/clips", "clips", "#ff9f0a", Clapperboard],
+  ["/feedback", "feedback", "#64d2ff", AudioLines],
+  ["/features", "features", "#bf5af2", Mic],
+  ["/beats", "beats", "#32d74b", Drum],
+  ["/shows", "shows", "#0a84ff", CalendarDays],
+  ["/discover", "discover", "#ff6b4a", Compass],
 ] as const;
 
 function isActive(href: string, pathname: string) {
@@ -28,13 +28,13 @@ function isActive(href: string, pathname: string) {
 function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer }) {
   const pathname = usePathname();
   const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
-  const extra = [[profileHref, "you", "var(--red)", UserRound] as const];
+  const extra = [[profileHref, "you", "#ffd60a", UserRound] as const];
   const items = mobile
     ? ([
-        ["/", "home", "var(--red)", House],
-        ["/clips", "clips", "var(--orange)", Clapperboard],
-        ["/features", "features", "var(--orange)", Mic],
-        ["/feedback", "feedback", "var(--yellow)", AudioLines],
+        ["/", "home", "#ff4d8d", House],
+        ["/clips", "clips", "#ff9f0a", Clapperboard],
+        ["/features", "features", "#bf5af2", Mic],
+        ["/feedback", "feedback", "#64d2ff", AudioLines],
         extra[0],
       ] as const)
     : ([...nav, extra[0]] as const);
@@ -92,12 +92,14 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
 export function AppShell({ children, viewer }: { children: React.ReactNode; viewer: Viewer }) {
   const pathname = usePathname();
   const studio = pathname === "/studio";
-  const film = pathname === "/clips" || studio;
+  const clips = pathname === "/clips";
+  const film = clips || studio;
+  const page = pageKey(pathname);
   if (studio) {
     return <div className="min-h-screen bg-black">{children}</div>;
   }
   return (
-    <div className={`min-h-screen ${film ? "" : "mobile-safe-bottom"}`}>
+    <div className={`min-h-screen page-${page} ${film ? "" : "mobile-safe-bottom"}`}>
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
           <Link href="/" className="mb-8" aria-label="UDG Basement home">
@@ -129,8 +131,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
             </Link>
           )}
         </aside>
-        <main className={film ? "main-film min-w-0" : "main-column min-w-0 py-4 md:py-7"}>
-          {!film && (
+        <main className={clips ? "main-film main-clips min-w-0" : film ? "main-film min-w-0" : "main-column min-w-0 py-4 md:py-7"}>
+          {!studio && (
           <div className="mobile-brand md:hidden">
             <Link href="/" aria-label="UDG Basement home">
               <BrandLockup compact />
@@ -210,11 +212,19 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   );
 }
 
+function pageKey(pathname: string) {
+  if (pathname === "/") return "home";
+  if (pathname.startsWith("/profile")) return "you";
+  return pathname.split("/").filter(Boolean)[0] || "home";
+}
+
 export function TopBar({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <header>
       <h1 className="page-title">{title}</h1>
-      <p className="page-sub">{subtitle}</p>
+      <p className="page-sub">
+        <TintText text={subtitle} />
+      </p>
     </header>
   );
 }
@@ -250,8 +260,32 @@ export function JoinBanner({ signedIn }: { signedIn: boolean }) {
 export function Empty({ title, hint }: { title: string; hint: string }) {
   return (
     <div className="empty">
-      <b>{title}</b>
-      <p>{hint}</p>
+      <b>
+        <TintText text={title} />
+      </b>
+      <p>
+        <TintText text={hint} />
+      </p>
     </div>
   );
+}
+
+const TINTS = ["#ff4d8d", "#bf5af2", "#64d2ff", "#ff9f0a", "#32d74b", "#ffd60a", "#ff6b4a", "#0a84ff"];
+
+function TintText({ text }: { text: string }) {
+  const parts = text.split(/(\s+)/);
+  let word = 0;
+  return parts.map((part, index) => {
+    if (!part.trim()) return part;
+    const n = word;
+    word += 1;
+    const paint = n % 3 === 1 || (word === 1 && text.trim().split(/\s+/).length === 1 && n === 0);
+    if (!paint) return part;
+    const color = TINTS[(text.length + n * 3) % TINTS.length];
+    return (
+      <span key={index} style={{ color }}>
+        {part}
+      </span>
+    );
+  });
 }

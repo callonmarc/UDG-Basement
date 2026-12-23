@@ -13,6 +13,9 @@
   --orange: #ff9f0a;
   --green: #32d74b;
   --yellow: #ffd60a;
+  --pink: #ff4d8d;
+  --purple: #bf5af2;
+  --cyan: #64d2ff;
   --radius: 12px;
   --radius-sm: 8px;
 }
@@ -322,11 +325,37 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .tag-yellow { color: var(--yellow); }
 
 .muted { color: var(--muted); }
+.page-home { --page: #ff4d8d; }
+.page-clips { --page: #ff9f0a; }
+.page-features { --page: #bf5af2; }
+.page-feedback { --page: #64d2ff; }
+.page-beats { --page: #32d74b; }
+.page-shows { --page: #0a84ff; }
+.page-discover { --page: #ff6b4a; }
+.page-you, .page-profile { --page: #ffd60a; }
+.page-inbox { --page: #ff375f; }
+.page-join, .page-login, .page-setup, .page-admin { --page: #ffd60a; }
 .page-title {
   margin: 0;
   font-size: 1.75rem;
   font-weight: 700;
   letter-spacing: -.04em;
+}
+.page-title::after {
+  content: "";
+  display: block;
+  width: 2.2rem;
+  height: 3px;
+  margin-top: .4rem;
+  border-radius: 99px;
+  background: var(--page, #fff);
+}
+.mobile-brand { border-bottom-color: color-mix(in srgb, var(--page, #fff) 42%, var(--line)); }
+.home-shortcuts a, .work-tabs a.on {
+  border-color: color-mix(in srgb, var(--page, #fff) 55%, var(--line));
+}
+.clip-fyp-tabs .on {
+  box-shadow: inset 0 -2px 0 var(--page, #fff);
 }
 .page-sub { margin: .35rem 0 1.15rem; color: var(--muted); font-size: .92rem; line-height: 1.45; max-width: 36rem; }
 .hint { color: var(--muted); font-size: .75rem; }
@@ -876,6 +905,33 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   border-color: var(--yellow);
 }
 .studio-looks input[type="range"] { width: 100%; }
+.studio-fx-row {
+  display: flex;
+  gap: .4rem;
+  overflow-x: auto;
+  padding-bottom: .15rem;
+}
+.studio-fx-row button {
+  flex-shrink: 0;
+  padding: .4rem .7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  font-size: .78rem;
+  font-weight: 600;
+}
+.studio-fx-row button.on {
+  border-color: var(--pink);
+  color: var(--pink);
+}
+.studio-fx-amount {
+  display: flex;
+  align-items: center;
+  gap: .6rem;
+  font-size: .75rem;
+  font-weight: 700;
+  text-transform: lowercase;
+}
+.studio-fx-amount input { flex: 1; }
 .studio-looks button.on, .studio-takes button.on, .studio-edit-tools button.on {
   border-color: var(--yellow);
   color: var(--yellow);
@@ -910,13 +966,23 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   display: grid;
   place-items: center;
   border-radius: 50%;
-  background: var(--yellow);
-  color: #000;
+  background: #ff375f;
+  color: #fff;
 }
 .main-film { padding: 0; }
+.main-clips {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  padding-bottom: calc(3.95rem + env(safe-area-inset-bottom, 0px));
+}
+.main-clips .mobile-brand {
+  margin: 0;
+}
 .clip-fyp-wrap {
   position: relative;
-  height: calc(100dvh - 3.95rem - env(safe-area-inset-bottom, 0px));
+  min-height: 0;
+  height: 100%;
   background: #000;
   overflow: hidden;
 }
@@ -928,8 +994,9 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   z-index: 3;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: .7rem;
-  padding: max(.7rem, env(safe-area-inset-top)) 1rem .5rem;
+  padding: .65rem 1rem .5rem;
   pointer-events: none;
 }
 .clip-fyp-top a { pointer-events: auto; }
@@ -937,7 +1004,6 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   display: flex;
   gap: 1.15rem;
   margin: 0 auto;
-  padding-right: 2.4rem;
   font-size: .95rem;
   font-weight: 700;
   color: rgba(255,255,255,.5);
@@ -945,7 +1011,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 }
 .clip-fyp-tabs .on {
   color: #fff;
-  box-shadow: inset 0 -2px 0 #fff;
+  box-shadow: inset 0 -2px 0 var(--page, #fff);
 }
 .clip-fyp {
   height: 100%;
@@ -1092,6 +1158,11 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   100% { opacity: 0; transform: translate(-50%, -50%) scale(1.4); }
 }
 @media (min-width: 768px) {
+  .main-clips {
+    height: auto;
+    display: block;
+    padding-bottom: 0;
+  }
   .clip-fyp-wrap {
     height: min(100vh, 52rem);
     max-width: 26rem;

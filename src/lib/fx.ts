@@ -1,5 +1,38 @@
 import type { Look } from "./looks";
 
+export type EditFxKey =
+  | "vhs"
+  | "glitch"
+  | "grain"
+  | "fisheye"
+  | "rgb"
+  | "motion"
+  | "shake"
+  | "strobe"
+  | "night"
+  | "flash"
+  | "pulse";
+
+export type EditFx = Record<EditFxKey, number>;
+
+export const NO_EDIT_FX: EditFx = {
+  vhs: 0,
+  glitch: 0,
+  grain: 0,
+  fisheye: 0,
+  rgb: 0,
+  motion: 0,
+  shake: 0,
+  strobe: 0,
+  night: 0,
+  flash: 0,
+  pulse: 0,
+};
+
+export function editFxOn(fx: EditFx) {
+  return Object.values(fx).some((value) => value > 0);
+}
+
 export type FrameOpts = {
   mirror: boolean;
   zoom: number;
@@ -9,6 +42,7 @@ export type FrameOpts = {
   textPos?: "top" | "mid" | "bottom";
   textColor?: string;
   time?: number;
+  edit?: EditFx;
 };
 
 const VERT = `
@@ -30,6 +64,15 @@ uniform float u_fx;
 uniform float u_intensity;
 uniform float u_vignette;
 uniform float u_time;
+uniform float u_vhs;
+uniform float u_glitch;
+uniform float u_grain;
+uniform float u_fisheye;
+uniform float u_rgb;
+uniform float u_shake;
+uniform float u_strobe;
+uniform float u_night;
+uniform float u_flash;
 
 vec3 applyLook(vec3 c, float fx) {
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
@@ -80,13 +123,53 @@ vec3 sampleLook(vec2 uv, float fx) {
 void main() {
   vec2 uv = v_uv;
   if (u_mirror > 0.5) uv.x = 1.0 - uv.x;
+  if (u_shake > 0.0) {
+    uv += vec2(sin(u_time * 37.0), cos(u_time * 29.0)) * 0.016 * u_shake;
+  }
   uv = (uv - 0.5) * u_scale + 0.5;
+  if (u_fisheye > 0.0) {
+    vec2 p = uv - 0.5;
+    float r = dot(p, p);
+    vec2 bent = 0.5 + p * (1.0 + r * 1.15);
+    uv = mix(uv, bent, u_fisheye);
+  }
+  if (u_glitch > 0.0) {
+    float band = step(0.78, fract(sin(floor(uv.y * 28.0) + floor(u_time * 9.0)) * 43758.5453));
+    uv.x += band * 0.06 * u_glitch * sin(u_time * 40.0);
+  }
   vec3 color = sampleLook(uv, u_fx);
+  if (u_rgb > 0.0) {
+    float split = 0.006 + u_rgb * 0.022;
+    vec3 shifted = color;
+    shifted.r = texture2D(u_tex, uv + vec2(split, 0.0)).r;
+    shifted.b = texture2D(u_tex, uv - vec2(split, 0.0)).b;
+    color = mix(color, shifted, u_rgb);
+  }
+  if (u_vhs > 0.0) {
+    float wobble = sin((uv.y + u_time * 0.8) * 90.0) * 0.006 * u_vhs;
+    vec3 tape = color;
+    tape.r = texture2D(u_tex, uv + vec2(0.008 * u_vhs + wobble, 0.0)).r;
+    tape.b = texture2D(u_tex, uv - vec2(0.008 * u_vhs, 0.0)).b;
+    tape *= 0.88 + 0.12 * sin(uv.y * 720.0 + u_time * 18.0);
+    float track = step(0.94, fract(uv.y * 3.0 + u_time * 0.7));
+    tape = mix(tape, tape.bgr, track * u_vhs);
+    color = mix(color, tape, u_vhs);
+  }
   vec3 graded = applyLook(color, u_fx);
   color = mix(color, graded, clamp(u_intensity, 0.0, 1.0));
+  if (u_night > 0.0) {
+    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    vec3 night = vec3(luma * 0.25, min(1.0, luma * 1.45 + 0.08), luma * 0.28);
+    color = mix(color, night, u_night);
+  }
+  float grain = fract(sin(dot(uv * vec2(u_time + 2.1, 1.7), vec2(12.9898, 78.233))) * 43758.5453);
+  if (u_grain > 0.0) color += (grain - 0.5) * 0.28 * u_grain;
+  if (u_glitch > 0.0 && grain > 0.94) color = mix(color, vec3(grain), u_glitch);
   float dist = distance(v_uv, vec2(0.5));
   float vig = smoothstep(0.28, 0.78, dist) * u_vignette * u_intensity;
   color *= 1.0 - vig;
+  if (u_strobe > 0.0 && sin(u_time * 22.0) > 0.35) color = mix(color, vec3(1.0), 0.72 * u_strobe);
+  if (u_flash > 0.0 && fract(u_time * 1.7) > 0.86) color = mix(color, vec3(1.0), 0.85 * u_flash);
   gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -107,6 +190,7 @@ export class FxStage {
   private gl: WebGLRenderingContext | null = null;
   private program: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
+  private prev: HTMLCanvasElement | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.target = canvas;
@@ -159,7 +243,25 @@ export class FxStage {
     } else {
       this.drawPixels(video, opts);
     }
+    if ((opts.edit?.motion ?? 0) > 0 && this.out) this.trail(opts.edit?.motion ?? 0);
     if (opts.text?.trim()) this.drawText(opts);
+  }
+
+  private trail(amount: number) {
+    const ctx = this.out;
+    if (!ctx) return;
+    if (!this.prev) this.prev = document.createElement("canvas");
+    if (this.prev.width !== this.target.width || this.prev.height !== this.target.height) {
+      this.prev.width = this.target.width;
+      this.prev.height = this.target.height;
+    }
+    const prevCtx = this.prev.getContext("2d");
+    if (!prevCtx) return;
+    ctx.save();
+    ctx.globalAlpha = 0.18 + amount * 0.45;
+    ctx.drawImage(this.prev, 0, 0);
+    ctx.restore();
+    prevCtx.drawImage(this.target, 0, 0);
   }
 
   private drawGl(video: HTMLVideoElement, opts: FrameOpts) {
@@ -176,19 +278,31 @@ export class FxStage {
     }
     const vw = video.videoWidth || this.target.width;
     const vh = video.videoHeight || this.target.height;
-    const zoom = Math.max(1, opts.zoom);
+    const time = opts.time ?? performance.now() / 1000;
+    const pulse = 1 + 0.1 * (opts.edit?.pulse ?? 0) * (0.5 + 0.5 * Math.sin(time * 6.2));
+    const zoom = Math.max(1, opts.zoom) * pulse;
     const canvasAspect = this.target.width / this.target.height;
     const videoAspect = vw / vh;
     let scaleX = 1;
     let scaleY = 1;
     if (videoAspect > canvasAspect) scaleX = canvasAspect / videoAspect;
     else scaleY = videoAspect / canvasAspect;
+    const edit = opts.edit ?? NO_EDIT_FX;
     gl.uniform2f(gl.getUniformLocation(program, "u_scale"), scaleX / zoom, scaleY / zoom);
     gl.uniform1f(gl.getUniformLocation(program, "u_mirror"), opts.mirror ? 1 : 0);
     gl.uniform1f(gl.getUniformLocation(program, "u_fx"), opts.look.fx);
     gl.uniform1f(gl.getUniformLocation(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
     gl.uniform1f(gl.getUniformLocation(program, "u_vignette"), opts.look.vignette);
-    gl.uniform1f(gl.getUniformLocation(program, "u_time"), opts.time ?? performance.now() / 1000);
+    gl.uniform1f(gl.getUniformLocation(program, "u_time"), time);
+    gl.uniform1f(gl.getUniformLocation(program, "u_vhs"), edit.vhs);
+    gl.uniform1f(gl.getUniformLocation(program, "u_glitch"), edit.glitch);
+    gl.uniform1f(gl.getUniformLocation(program, "u_grain"), edit.grain);
+    gl.uniform1f(gl.getUniformLocation(program, "u_fisheye"), edit.fisheye);
+    gl.uniform1f(gl.getUniformLocation(program, "u_rgb"), edit.rgb);
+    gl.uniform1f(gl.getUniformLocation(program, "u_shake"), edit.shake);
+    gl.uniform1f(gl.getUniformLocation(program, "u_strobe"), edit.strobe);
+    gl.uniform1f(gl.getUniformLocation(program, "u_night"), edit.night);
+    gl.uniform1f(gl.getUniformLocation(program, "u_flash"), edit.flash);
     gl.uniform1i(gl.getUniformLocation(program, "u_tex"), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
@@ -212,9 +326,20 @@ export class FxStage {
     }
     ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
     ctx.restore();
-    if (opts.look.id === "none" || opts.intensity <= 0) return;
+    const edit = opts.edit;
+    if ((opts.look.id === "none" || opts.intensity <= 0) && !edit) return;
     const image = ctx.getImageData(0, 0, width, height);
-    gradePixels(image.data, opts.look.fx, opts.intensity, opts.look.vignette, width, height);
+    if (opts.look.id !== "none" && opts.intensity > 0) {
+      gradePixels(image.data, opts.look.fx, opts.intensity, opts.look.vignette, width, height);
+    }
+    if ((edit?.night ?? 0) > 0) {
+      for (let i = 0; i < image.data.length; i += 4) {
+        const luma = image.data[i] * 0.3 + image.data[i + 1] * 0.59 + image.data[i + 2] * 0.11;
+        image.data[i] = luma * 0.25;
+        image.data[i + 1] = Math.min(255, luma * 1.4);
+        image.data[i + 2] = luma * 0.28;
+      }
+    }
     ctx.putImageData(image, 0, 0);
   }
 
