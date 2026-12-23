@@ -23,9 +23,10 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const form = event.currentTarget;
     setBusy(true);
     setError("");
-    const data = new FormData(event.currentTarget);
+    const data = new FormData(form);
     const res = await fetch("/api/listings", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -46,7 +47,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     setTitle("");
     setFileUrl("");
     setPreviewUrl("");
-    event.currentTarget.reset();
+    form.reset();
     router.refresh();
   }
 
@@ -97,10 +98,10 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         </div>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <label className="row muted text-sm grow" style={{ width: "auto", flex: "1 1 8rem" }}>
-          $
+        <div className="row grow" style={{ width: "auto", flex: "1 1 8rem" }}>
+          <span className="muted">$</span>
           <input name="price" type="number" min={0} placeholder="free if empty" />
-        </label>
+        </div>
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
