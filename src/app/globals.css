@@ -170,6 +170,19 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .hit { display: inline-block; }
 .hit:hover { text-decoration: underline; text-underline-offset: 3px; }
 
+.install-bar {
+  display: none;
+  margin: 0 0 1rem;
+  padding: .85rem .95rem;
+  border: 1px solid var(--line);
+  background: #000;
+}
+.install-bar p { margin: 0; font-size: .88rem; line-height: 1.4; }
+.install-actions { display: flex; gap: .4rem; margin-top: .7rem; }
+@media (max-width: 767px) {
+  .install-bar { display: block; }
+}
+
 @media (min-width: 768px) {
   .site-grid { display: grid; grid-template-columns: 12.5rem minmax(0, 40rem); justify-content: center; }
   .left-rail { position: sticky; top: 0; height: 100vh; }

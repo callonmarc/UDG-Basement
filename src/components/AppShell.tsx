@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Viewer } from "@/lib/types";
+import { InstallApp } from "./InstallApp";
 import { Avatar } from "./ui";
 
 const nav = [
@@ -75,6 +76,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           )}
         </aside>
         <main className="main-column min-w-0 py-5 md:py-7">
+          <InstallApp />
           <div className="mb-4 flex flex-wrap gap-4 text-[12px] md:hidden">
             <Link href="/discover" className="muted hit">
               discover
