@@ -9,7 +9,7 @@ export default async function FeaturesPage() {
   const items = await listListings(stage, "feature", viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="features" subtitle="sell a verse or post a free open." />
+      <TopBar title="features" subtitle="verse, hook, or an open." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}
@@ -18,7 +18,7 @@ export default async function FeaturesPage() {
           <ListingCard key={item.id} item={item} me={viewer.profile} />
         ))}
       </div>
-      {items.length === 0 && <Empty title="no features up" hint="post a paid feature or a free open." />}
+      {items.length === 0 && <Empty title="no features yet" hint="post one." />}
     </>
   );
 }

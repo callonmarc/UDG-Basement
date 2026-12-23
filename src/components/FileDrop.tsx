@@ -14,7 +14,7 @@ const ACCEPT: Record<UploadKind, string> = {
 
 const HINT: Record<UploadKind, string> = {
   video: "mp4, mov, webm, m4v · 80mb",
-  audio: "mp3, wav, m4a, aac, flac, ogg · 32mb",
+  audio: "mp3, wav, m4a · 64mb",
   image: "jpg, png, webp, gif · 6mb",
 };
 
@@ -23,11 +23,15 @@ export function FileDrop({
   label,
   value,
   onChange,
+  hint,
+  preview = true,
 }: {
   kind: UploadKind;
   label: string;
   value: string;
-  onChange: (url: string) => void;
+  onChange: (url: string, fileName?: string) => void;
+  hint?: string;
+  preview?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -42,7 +46,7 @@ export function FileDrop({
     try {
       const url = await uploadMedia(file, kind);
       setName(file.name);
-      onChange(url);
+      onChange(url, file.name);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Upload failed.");
     } finally {
@@ -73,14 +77,14 @@ export function FileDrop({
         <Icon size={18} strokeWidth={1.8} className="dropzone-icon" />
         <span className="dropzone-copy">
           <span className="dropzone-kicker">{busy ? "uploading…" : label}</span>
-          <span className="muted text-sm">{value ? name || "file attached" : HINT[kind]}</span>
+          <span className="muted text-sm">{value ? name || "file attached" : hint ?? HINT[kind]}</span>
         </span>
       </button>
-      {kind === "video" && value && (
+      {preview && kind === "video" && value && (
         <video src={value} controls playsInline preload="metadata" className="media-preview" />
       )}
-      {kind === "audio" && value && <audio src={value} controls preload="metadata" className="media-preview" />}
-      {kind === "image" && value && <img src={value} alt="" className="avatar-preview" />}
+      {preview && kind === "audio" && value && <audio src={value} controls preload="metadata" className="media-preview" />}
+      {preview && kind === "image" && value && <img src={value} alt="" className="avatar-preview" />}
       <ErrorNote>{error}</ErrorNote>
     </div>
   );

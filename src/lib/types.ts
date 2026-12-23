@@ -73,6 +73,7 @@ export type Listing = {
   musicalKey: string | null;
   licenseType: string | null;
   previewUrl: string | null;
+  fileUrl: string | null;
   availability: string;
   createdAt: string;
   author: Profile;

@@ -9,7 +9,7 @@ export default async function BeatsPage() {
   const items = await listListings(stage, "beat", viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="beats" subtitle="lease it or give it away." />
+      <TopBar title="beats" subtitle="drop the file. they hear a snippet." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}
@@ -18,7 +18,7 @@ export default async function BeatsPage() {
           <ListingCard key={item.id} item={item} me={viewer.profile} />
         ))}
       </div>
-      {items.length === 0 && <Empty title="no beats up" hint="drop a paid lease or a free pack." />}
+      {items.length === 0 && <Empty title="no beats yet" hint="upload one." />}
     </>
   );
 }
