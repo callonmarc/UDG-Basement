@@ -9,7 +9,7 @@ Underground networking for artists, producers, writers, DJs, and engineers.
 - **Beats** — paid leases or free packs, same payout setup.
 - **Feedback** — post one song. Then listen to the 20 seconds someone else picked and leave a comment or emoji before you can post another.
 - **Shows** — locked until the room has traction. You can ping your city.
-- **Account** — username, role, and how you receive payment (Cash App, PayPal, Venmo, Zelle, or DMs). The app does not process cards.
+- **Accounts** — join with a username and password. Set how you get paid (Cash App, PayPal, Venmo, Zelle, or DMs). The app does not process cards.
 
 ## Local development
 
@@ -18,6 +18,18 @@ npm install
 npm run dev
 ```
 
-Local runs use PGlite (no Postgres required). The published app gets a Postgres database from Grok Build.
+Local runs use PGlite (no Postgres required).
 
-Private/team publishes use Grok Build sign-in. There is no separate login page. Locally the viewer is simulated (`cursor/identity.dev.ts`).
+## Run it on your own host (not Grok Build)
+
+GitHub keeps the code. The live app should run on a host you control, with your own Postgres. People then open *your* URL and join with a username and password. No Grok Build sign-in.
+
+The usual setup for this Next.js app:
+
+1. Create a free Postgres database at [Neon](https://neon.tech) (or any Postgres host). Copy the connection string.
+2. Go to [Vercel](https://vercel.com), import the `callonmarc/UDG-Basement` GitHub repo.
+3. In the Vercel project, add environment variable `DATABASE_URL` (the Postgres URL). If Neon gives you a pooled URL and a direct URL, put pooled in `DATABASE_URL` and direct in `DATABASE_URL_UNPOOLED`.
+4. Deploy. Your app is at something like `https://udg-basement.vercel.app`.
+5. Later, attach your own domain in Vercel.
+
+After that, people use your site, not GitHub and not Grok Build.
