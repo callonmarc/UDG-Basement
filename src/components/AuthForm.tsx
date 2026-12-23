@@ -43,6 +43,7 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
 
   return (
     <form onSubmit={onSubmit} className="card">
+      <p className="stamp">{mode === "join" ? "door list" : "back in"}</p>
       <h2 className="text-xl font-semibold">{mode === "join" ? "make an account" : "log in"}</h2>
       <p className="muted mt-1 text-sm">
         {mode === "join" ? "username + password. then you can post." : "use the username you signed up with."}

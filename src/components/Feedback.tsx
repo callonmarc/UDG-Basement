@@ -44,6 +44,7 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
 
   return (
     <form onSubmit={onSubmit} className="card mb-5">
+      <p className="stamp">20 seconds</p>
       <p className="text-sm font-semibold">your song</p>
       <p className="muted mt-1 text-sm">
         first one&apos;s free. then listen to 20 seconds someone else picked, react, then post again.

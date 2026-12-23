@@ -15,6 +15,7 @@ export function PostComposer({ me }: { me: Profile }) {
   const [clipUrl, setClipUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [body, setBody] = useState("");
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -40,11 +41,13 @@ export function PostComposer({ me }: { me: Profile }) {
     form.reset();
     setKind("talk");
     setClipUrl("");
+    setBody("");
     router.refresh();
   }
 
   return (
     <form onSubmit={onSubmit} className="card composer" aria-label="Create a post">
+      <p className="stamp">the wall</p>
       <div className="seg" role="tablist" aria-label="Post type">
         <button
           type="button"
@@ -71,12 +74,25 @@ export function PostComposer({ me }: { me: Profile }) {
           name="body"
           required
           rows={kind === "triller" ? 2 : 3}
-          placeholder={kind === "triller" ? "caption this clip" : "what's going on"}
+          maxLength={2000}
+          value={body}
+          placeholder={kind === "triller" ? "caption this clip" : "what's going on downstairs"}
           className="grow"
+          onChange={(event) => {
+            setBody(event.target.value);
+            event.target.style.height = "auto";
+            event.target.style.height = `${Math.min(event.target.scrollHeight, 220)}px`;
+          }}
+          onKeyDown={(event) => {
+            if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }}
         />
       </div>
-      {kind === "triller" && (
-        <div className="mt-3 space-y-2">
+      <div className={`clip-slot ${kind === "triller" ? "open" : ""}`} inert={kind !== "triller"}>
+        <div className="clip-slot-inner space-y-2">
           <FileDrop kind="video" label="drop a clip" value={clipUrl} onChange={setClipUrl} />
           <input
             name="clipUrl"
@@ -85,8 +101,9 @@ export function PostComposer({ me }: { me: Profile }) {
             onChange={(event) => setClipUrl(event.target.value)}
           />
         </div>
-      )}
-      <div className="mt-3 flex justify-end">
+      </div>
+      <div className="mt-3 flex items-center justify-between gap-3">
+        <span className="hint">{body.length}/2000 · ctrl/⌘ enter</span>
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "posting…" : "post"}
         </button>
@@ -156,27 +173,29 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
               reply {post.commentCount || ""}
             </button>
           </div>
-          {open && (
-            <div className="mt-3 space-y-3 border-t border-[var(--line)] pt-3">
-              {post.comments.map((row) => (
-                <div key={row.id} className="flex gap-2">
-                  <Avatar profile={row.author} size={26} />
-                  <div>
-                    <p className="muted text-xs">
-                      <NameLink profile={row.author} /> · {timeAgo(row.createdAt)}
-                    </p>
-                    <p className="text-sm">{row.body}</p>
+          <div className={`replies ${open ? "open" : ""}`}>
+            <div className="replies-inner">
+              <div className="mt-3 space-y-3 border-t border-[var(--line)] pt-3">
+                {post.comments.map((row) => (
+                  <div key={row.id} className="flex gap-2">
+                    <Avatar profile={row.author} size={26} />
+                    <div>
+                      <p className="muted text-xs">
+                        <NameLink profile={row.author} /> · {timeAgo(row.createdAt)}
+                      </p>
+                      <p className="text-sm">{row.body}</p>
+                    </div>
                   </div>
-                </div>
-              ))}
-              {me && (
-                <form onSubmit={comment} className="row">
-                  <input name="body" required placeholder="reply" />
-                  <button className="btn btn-blue">send</button>
-                </form>
-              )}
+                ))}
+                {me && (
+                  <form onSubmit={comment} className="row">
+                    <input name="body" required placeholder="reply" />
+                    <button className="btn btn-blue">send</button>
+                  </form>
+                )}
+              </div>
             </div>
-          )}
+          </div>
         </div>
       </div>
     </article>

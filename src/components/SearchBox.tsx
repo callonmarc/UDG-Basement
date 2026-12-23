@@ -28,12 +28,15 @@ export function SearchBox() {
 
   return (
     <section className="card mb-5">
-      <input
-        value={q}
-        onChange={(e) => setQ(e.target.value)}
-        aria-label="Search"
-        placeholder="search people, genres, listings"
-      />
+      <label>
+        find someone
+        <input
+          value={q}
+          onChange={(e) => setQ(e.target.value)}
+          aria-label="Search"
+          placeholder="people, genres, listings"
+        />
+      </label>
       {shown && (
         <div className="mt-3 space-y-2 text-sm">
           {shown.people.map((person) => (
@@ -58,7 +61,9 @@ export function SearchBox() {
             </Link>
           ))}
           {shown.people.length + shown.listings.length + shown.tracks.length === 0 && (
-            <p className="muted">nothing</p>
+            <p className="stamp" style={{ color: "var(--muted)", transform: "none" }}>
+              empty room
+            </p>
           )}
         </div>
       )}

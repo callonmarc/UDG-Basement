@@ -50,6 +50,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
 
   return (
     <form onSubmit={onSubmit} className="card mb-5">
+      <p className="stamp">{isBeat ? "from the booth" : "open verse"}</p>
       <p className="mb-3 text-sm font-semibold">{isBeat ? "drop a beat" : "post a feature / open"}</p>
       <div className="grid gap-2 sm:grid-cols-2">
         <input name="title" required placeholder="title" />
