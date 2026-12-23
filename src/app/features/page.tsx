@@ -1,4 +1,4 @@
-import { SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, SetupBanner, TopBar } from "@/components/AppShell";
 import { ListingCard, ListingComposer } from "@/components/Marketplace";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -9,14 +9,15 @@ export default async function FeaturesPage() {
   const items = await listListings(stage, "feature", viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="Features" subtitle="Sell a verse, post a free open, find someone who actually fits the record." />
+      <TopBar title="features" subtitle="sell a verse or post a free open." />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         {items.map((item) => (
           <ListingCard key={item.id} item={item} me={viewer.profile} />
         ))}
       </div>
+      {items.length === 0 && <Empty title="no features up" hint="post a paid feature or a free open." />}
     </>
   );
 }

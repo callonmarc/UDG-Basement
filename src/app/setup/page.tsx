@@ -7,21 +7,17 @@ export default async function SetupPage() {
   if (!viewer.signedIn) {
     return (
       <>
-        <TopBar title="Setup" subtitle="Sign in to Grok Build to enter the basement." />
-        <p className="text-sm text-zinc-400">This app uses Grok Build sign-in. There is no separate login page.</p>
+        <TopBar title="account" subtitle="sign in with grok build. no extra login." />
       </>
     );
   }
   return (
     <>
       <TopBar
-        title={viewer.profile ? "Settings" : "Make your account"}
-        subtitle="How you get paid is part of setup. Features and beats use this handle — we don't process cards."
+        title={viewer.profile ? "settings" : "account"}
+        subtitle="name, role, how you get paid."
       />
-      <SetupForm
-        profile={viewer.profile}
-        heading={viewer.profile ? "Update your page" : "Name, role, payout"}
-      />
+      <SetupForm profile={viewer.profile} heading={viewer.profile ? "your page" : "set it up"} />
     </>
   );
 }

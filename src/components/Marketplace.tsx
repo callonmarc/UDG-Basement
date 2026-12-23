@@ -49,69 +49,42 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   }
 
   return (
-    <form onSubmit={onSubmit} className="surface mb-6 p-5">
-      <p className="eyebrow text-neon">{isBeat ? "Drop a beat" : "Post a feature / open"}</p>
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <input name="title" required placeholder="Title" className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm" />
-        <input
-          name="project"
-          placeholder={isBeat ? "Pack / project" : "Song / project"}
-          className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-        />
-        <input name="genre" placeholder="Genre" className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm" />
-        <input
-          name="availability"
-          placeholder="Availability (this week, 2 slots…)"
-          className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-        />
+    <form onSubmit={onSubmit} className="card mb-5">
+      <p className="mb-3 text-sm font-semibold">{isBeat ? "drop a beat" : "post a feature / open"}</p>
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input name="title" required placeholder="title" />
+        <input name="project" placeholder={isBeat ? "pack" : "song / project"} />
+        <input name="genre" placeholder="genre" />
+        <input name="availability" placeholder="this week, 2 slots…" />
       </div>
-      <textarea
-        name="description"
-        rows={3}
-        placeholder="What you need, what they get, any rules."
-        className="mt-3 w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-      />
+      <textarea name="description" rows={3} placeholder="what they get" className="mt-2" />
       {isBeat && (
-        <div className="mt-3 grid gap-3 sm:grid-cols-3">
-          <input name="bpm" type="number" placeholder="BPM" className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm" />
-          <input name="musicalKey" placeholder="Key" className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm" />
-          <input
-            name="licenseType"
-            placeholder="Lease / exclusive / free"
-            className="border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-          />
+        <div className="mt-2 grid gap-2 sm:grid-cols-3">
+          <input name="bpm" type="number" placeholder="bpm" />
+          <input name="musicalKey" placeholder="key" />
+          <input name="licenseType" placeholder="lease / exclusive / free" />
         </div>
       )}
-      <input
-        name="previewUrl"
-        placeholder="Optional preview URL (mp3 or video)"
-        className="mt-3 w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-      />
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <button type="button" onClick={() => setPaid(true)} className={`action-button ${paid ? "border-neon text-neon" : ""}`}>
-          Paid
+      <input name="previewUrl" placeholder="preview url (optional)" className="mt-2" />
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button type="button" onClick={() => setPaid(true)} className={`btn btn-ghost ${paid ? "on-red" : ""}`}>
+          paid
         </button>
-        <button type="button" onClick={() => setPaid(false)} className={`action-button ${!paid ? "border-neon text-neon" : ""}`}>
-          Free
+        <button type="button" onClick={() => setPaid(false)} className={`btn btn-ghost ${!paid ? "on-green" : ""}`}>
+          free
         </button>
         {paid && (
-          <label className="flex items-center gap-2 text-sm text-zinc-400">
+          <label className="row muted text-sm" style={{ width: "auto" }}>
             $
-            <input
-              name="price"
-              type="number"
-              min={1}
-              defaultValue={50}
-              className="w-24 border border-[#3a3b35] bg-[#0c0d0c] px-2 py-1.5 text-sm text-zinc-100"
-            />
+            <input name="price" type="number" min={1} defaultValue={50} style={{ width: "5.5rem", flex: "none" }} />
           </label>
         )}
-        <p className="text-xs text-zinc-500">
-          Pays to your {payoutLabel(me.payoutMethod)}
+        <p className="muted text-xs">
+          {payoutLabel(me.payoutMethod)}
           {me.payoutHandle ? ` · ${me.payoutHandle}` : ""}
         </p>
-        <button disabled={busy} className="accent-button ml-auto min-h-10 px-4 text-sm font-black uppercase">
-          {busy ? "Posting…" : "Post listing"}
+        <button disabled={busy} className="btn btn-yellow ml-auto">
+          {busy ? "…" : "post"}
         </button>
       </div>
       <ErrorNote>{error}</ErrorNote>
@@ -126,6 +99,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const [error, setError] = useState("");
   const [done, setDone] = useState(item.inquired);
   const mine = me?.id === item.userId;
+  const free = item.priceCents === null;
 
   async function send() {
     if (!me) return;
@@ -140,60 +114,53 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
       return;
     }
     setDone(true);
-    setOpen(false);
     router.refresh();
   }
 
   return (
-    <article className="surface flex min-h-full flex-col p-5">
-      <p className="eyebrow text-neon">{item.availability || "Open"}</p>
-      <h3 className="mt-2 text-xl font-black tracking-tight">{item.title}</h3>
-      <p className="mt-1 text-sm text-zinc-500">
+    <article className="card card-live flex min-h-full flex-col">
+      <div className="flex items-center gap-2">
+        <span className={`tag ${free ? "tag-green" : "tag-red"}`}>{free ? "free" : "paid"}</span>
+        {item.availability && <span className="muted text-xs">{item.availability}</span>}
+      </div>
+      <h3 className="mt-2 text-lg font-semibold tracking-tight">{item.title}</h3>
+      <p className="muted mt-1 text-sm">
         {item.project ? `${item.project} · ` : ""}
         {item.genre}
-        {item.bpm ? ` · ${item.bpm} BPM` : ""}
+        {item.bpm ? ` · ${item.bpm} bpm` : ""}
         {item.musicalKey ? ` · ${item.musicalKey}` : ""}
       </p>
-      <p className="mt-4 text-sm leading-6 text-zinc-300">{item.description}</p>
+      <p className="mt-3 text-sm leading-6">{item.description}</p>
       {item.previewUrl && <ClipEmbed url={item.previewUrl} title={item.title} />}
-      <div className="mt-auto flex items-end justify-between gap-3 border-t border-[#282a30] pt-4">
+      <div className="mt-auto flex items-end justify-between gap-3 border-t border-[var(--line)] pt-4">
         <div>
-          <p className="text-lg font-black text-zinc-100">{money(item.priceCents)}</p>
-          <p className="mt-1 flex items-center gap-2 text-xs text-zinc-500">
-            <Avatar profile={item.author} size={20} />
+          <p className="text-lg font-semibold" style={{ color: free ? "var(--green)" : "var(--fg)" }}>
+            {money(item.priceCents)}
+          </p>
+          <p className="muted mt-1 flex items-center gap-2 text-xs">
+            <Avatar profile={item.author} size={18} />
             <NameLink profile={item.author} />
-            {item.licenseType ? ` · ${item.licenseType}` : ""}
           </p>
         </div>
         {!mine && me && (
-          <button onClick={() => setOpen((v) => !v)} className="action-button">
-            {done ? "How to pay" : item.priceCents ? "Book / pay" : "I want this"}
+          <button onClick={() => setOpen((v) => !v)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+            {done ? "how to pay" : free ? "i want this" : "book"}
           </button>
         )}
       </div>
       {open && (
-        <div className="mt-4 border border-[#3a3b35] bg-[#0c0d0c] p-3">
-          <p className="text-sm font-bold text-zinc-100">
-            Pay {item.author.displayName} via {payoutLabel(item.author.payoutMethod)}
+        <div className="mt-4 border border-[var(--line)] p-3">
+          <p className="text-sm font-semibold">
+            {payoutLabel(item.author.payoutMethod)}
+            {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : " · dms"}
           </p>
-          {item.author.payoutHandle ? (
-            <p className="mt-1 font-mono text-sm text-neon">{item.author.payoutHandle}</p>
-          ) : (
-            <p className="mt-1 text-sm text-zinc-400">They want you to hit them in DMs after you send this.</p>
-          )}
           {done ? (
-            <p className="mt-3 text-sm text-zinc-400">Request sent. Pay them with the handle above, then they&apos;ll see you in Requests.</p>
+            <p className="muted mt-2 text-sm">sent. pay them with that handle.</p>
           ) : (
             <>
-              <textarea
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                rows={2}
-                placeholder="Note to the artist (optional)"
-                className="mt-3 w-full border border-[#3a3b35] bg-[#121311] px-3 py-2 text-sm"
-              />
-              <button onClick={send} className="accent-button mt-3 min-h-10 px-4 text-sm font-black uppercase">
-                Send request
+              <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="note (optional)" className="mt-3" />
+              <button onClick={send} className="btn btn-yellow mt-3">
+                send
               </button>
             </>
           )}

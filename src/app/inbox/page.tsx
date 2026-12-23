@@ -1,4 +1,4 @@
-import { TopBar } from "@/components/AppShell";
+import { Empty, TopBar } from "@/components/AppShell";
 import { Avatar, NameLink } from "@/components/ui";
 import { listInquiries } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -10,9 +10,9 @@ export default async function InboxPage() {
   if (!viewer.profile) {
     return (
       <>
-        <TopBar title="Requests" subtitle="People hitting you for features and beats land here." />
-        <Link href="/setup" className="text-sm font-bold text-neon">
-          Finish setup first.
+        <TopBar title="requests" subtitle="people hitting you for features and beats." />
+        <Link href="/setup" className="text-sm" style={{ color: "var(--yellow)" }}>
+          finish setup first
         </Link>
       </>
     );
@@ -20,21 +20,21 @@ export default async function InboxPage() {
   const items = await listInquiries(viewer.profile.id);
   return (
     <>
-      <TopBar title="Requests" subtitle="When someone books a feature or grabs a beat, it shows up here with their note." />
+      <TopBar title="requests" subtitle="bookings land here." />
       <div className="space-y-3">
-        {items.length === 0 && <p className="text-sm text-zinc-500">No requests yet.</p>}
+        {items.length === 0 && <Empty title="no requests" hint="when someone books, it shows up here." />}
         {items.map((item) => (
-          <article key={item.id} className="surface p-4">
+          <article key={item.id} className="card">
             <div className="flex items-center gap-3">
               <Avatar profile={item.buyer} />
               <div>
                 <NameLink profile={item.buyer} />
-                <p className="text-xs text-zinc-500">
+                <p className="muted text-xs">
                   {item.listingKind} · {item.listingTitle} · {timeAgo(item.createdAt)}
                 </p>
               </div>
             </div>
-            {item.note && <p className="mt-3 text-sm leading-6 text-zinc-200">{item.note}</p>}
+            {item.note && <p className="mt-3 text-sm leading-6">{item.note}</p>}
           </article>
         ))}
       </div>

@@ -475,9 +475,18 @@ export async function feedbackCredit(userId: string): Promise<FeedbackCredit> {
     `select count(*) as n from feedback_reviews where reviewer_id = $1`,
     [userId],
   );
+  const others = await sql<{ n: string | number }>(
+    `select count(*) as n from feedback_tracks where user_id <> $1`,
+    [userId],
+  );
   const submissions = Number(submitted[0]?.n ?? 0);
   const reviews = Number(reviewed[0]?.n ?? 0);
-  return { submissions, reviews, canSubmit: submissions < reviews + 1 };
+  const otherCount = Number(others[0]?.n ?? 0);
+  return {
+    submissions,
+    reviews,
+    canSubmit: submissions < reviews + 1 || otherCount === 0,
+  };
 }
 
 type TrackRow = ProfileRow & {

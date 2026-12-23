@@ -1,4 +1,4 @@
-import { TopBar } from "@/components/AppShell";
+import { Empty, TopBar } from "@/components/AppShell";
 import { SearchBox } from "@/components/SearchBox";
 import { UserCard } from "@/components/Social";
 import { listProfiles } from "@/lib/queries";
@@ -10,14 +10,14 @@ export default async function DiscoverPage() {
   const people = await listProfiles(stage);
   return (
     <>
-      <TopBar title="Discover" subtitle="Find artists, producers, writers, DJs, and engineers in the room." />
+      <TopBar title="discover" subtitle="people who actually signed up." />
       <SearchBox />
-      <h2 className="mb-3 text-xl font-black">People in the room</h2>
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         {people.map((user) => (
           <UserCard key={user.id} user={user} />
         ))}
       </div>
+      {people.length === 0 && <Empty title="nobody here yet" hint="set up an account and you're first." />}
     </>
   );
 }

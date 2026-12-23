@@ -10,13 +10,14 @@ export default function Icon() {
         style={{
           width: "100%",
           height: "100%",
-          background: "#d6f24a",
-          color: "#111408",
+          background: "#000",
+          color: "#fff",
           display: "flex",
           alignItems: "center",
           justifyContent: "center",
-          fontSize: 18,
-          fontWeight: 900,
+          fontSize: 16,
+          fontWeight: 700,
+          border: "2px solid #ff3b30",
         }}
       >
         U

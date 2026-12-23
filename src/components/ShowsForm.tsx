@@ -12,7 +12,7 @@ export function ShowsForm({ interested, signedIn }: { interested: boolean; signe
   async function submit(event: React.FormEvent) {
     event.preventDefault();
     if (!signedIn) {
-      setError("Finish setup first so we know who to ping.");
+      setError("finish setup first.");
       return;
     }
     const res = await fetch("/api/shows", {
@@ -29,32 +29,21 @@ export function ShowsForm({ interested, signedIn }: { interested: boolean; signe
   }
 
   return (
-    <div className="surface p-6">
-      <p className="eyebrow text-neon">Not live yet</p>
-      <h2 className="display-heading mt-2 text-3xl text-white">The flyer wall is locked</h2>
-      <p className="mt-3 max-w-xl text-sm leading-6 text-zinc-400">
-        When the feed, feedback, and marketplace have a real scene, this is where you post shows, openers, and rooms
-        looking for a bill. No fake venues until then.
+    <div className="card">
+      <p className="tag tag-blue">not live</p>
+      <h2 className="mt-3 text-xl font-semibold">shows later</h2>
+      <p className="muted mt-2 max-w-xl text-sm leading-6">
+        once the room is moving, this is flyers and openers. leave your city.
       </p>
       {done ? (
-        <p className="mt-6 text-sm font-bold text-neon">You&apos;re on the list for your city.</p>
+        <p className="mt-5 text-sm font-semibold" style={{ color: "var(--green)" }}>
+          you&apos;re on the list.
+        </p>
       ) : (
-        <form onSubmit={submit} className="mt-6 space-y-3">
-          <input
-            value={city}
-            onChange={(e) => setCity(e.target.value)}
-            required
-            placeholder="City"
-            className="w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-          />
-          <textarea
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            rows={2}
-            placeholder="I throw / I play / I book…"
-            className="w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-          />
-          <button className="accent-button min-h-11 px-5 text-sm font-black uppercase">Ping me when it opens</button>
+        <form onSubmit={submit} className="mt-5 space-y-3">
+          <input value={city} onChange={(e) => setCity(e.target.value)} required placeholder="city" />
+          <textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} placeholder="i throw / i play / i book" />
+          <button className="btn btn-blue">ping me</button>
           <ErrorNote>{error}</ErrorNote>
         </form>
       )}

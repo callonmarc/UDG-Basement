@@ -8,10 +8,7 @@ export default async function ShowsPage() {
   const interested = viewer.profile ? await hasShowInterest(viewer.profile.id) : false;
   return (
     <>
-      <TopBar
-        title="Shows"
-        subtitle="Venue promos come on after the room is actually moving. Leave your city so we know where to start."
-      />
+      <TopBar title="shows" subtitle="later. leave your city so we know where to start." />
       <ShowsForm interested={interested} signedIn={Boolean(viewer.profile)} />
     </>
   );

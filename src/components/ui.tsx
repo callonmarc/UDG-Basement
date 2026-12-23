@@ -4,23 +4,31 @@ import Link from "next/link";
 import { initials } from "@/lib/format";
 import type { Profile } from "@/lib/types";
 
+const ACCENTS = ["#ff3b30", "#0a84ff", "#ff9f0a", "#32d74b", "#ffd60a"];
+
+export function accentOf(hue: number) {
+  return ACCENTS[Math.abs(hue) % ACCENTS.length];
+}
+
 export function Avatar({
   profile,
-  size = 44,
+  size = 40,
 }: {
   profile: Pick<Profile, "displayName" | "avatarHue">;
   size?: number;
 }) {
+  const accent = accentOf(profile.avatarHue);
   return (
     <span
-      className="grid shrink-0 place-items-center font-black uppercase"
+      className="grid shrink-0 place-items-center font-semibold uppercase"
       style={{
         width: size,
         height: size,
-        fontSize: size * 0.34,
-        background: `hsl(${profile.avatarHue} 55% 16%)`,
-        color: `hsl(${profile.avatarHue} 80% 72%)`,
-        border: `1px solid hsl(${profile.avatarHue} 40% 32%)`,
+        fontSize: size * 0.32,
+        background: "#000",
+        color: "#fff",
+        border: "1px solid #fff",
+        boxShadow: `inset 0 -3px 0 ${accent}`,
       }}
       aria-hidden
     >
@@ -31,7 +39,7 @@ export function Avatar({
 
 export function NameLink({ profile }: { profile: Pick<Profile, "username" | "displayName"> }) {
   return (
-    <Link href={`/profile/${profile.username}`} className="truncate font-bold text-zinc-100 hover:text-neon">
+    <Link href={`/profile/${profile.username}`} className="hit truncate font-semibold">
       {profile.displayName}
     </Link>
   );
@@ -39,5 +47,9 @@ export function NameLink({ profile }: { profile: Pick<Profile, "username" | "dis
 
 export function ErrorNote({ children }: { children: React.ReactNode }) {
   if (!children) return null;
-  return <p className="mt-3 text-sm font-semibold text-red-300">{children}</p>;
+  return (
+    <p className="mt-3 text-sm font-medium" style={{ color: "var(--red)" }}>
+      {children}
+    </p>
+  );
 }

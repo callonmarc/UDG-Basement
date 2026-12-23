@@ -27,43 +27,38 @@ export function SearchBox() {
   const shown = q.trim().length < 2 ? null : result;
 
   return (
-    <section className="surface mb-6 p-4">
+    <section className="card mb-5">
       <input
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        aria-label="Search the basement"
-        className="w-full border border-[#30323a] bg-[#0c0d10] px-4 py-3 text-sm text-zinc-100 outline-none placeholder:text-zinc-600"
-        placeholder="Search people, genres, features, beats…"
+        aria-label="Search"
+        placeholder="search people, genres, listings"
       />
       {shown && (
-        <div className="mt-4 space-y-3 text-sm">
+        <div className="mt-3 space-y-2 text-sm">
           {shown.people.map((person) => (
-            <Link key={person.id} href={`/profile/${person.username}`} className="block text-zinc-200 hover:text-neon">
+            <Link key={person.id} href={`/profile/${person.username}`} className="hit block">
               {person.displayName}{" "}
-              <span className="text-zinc-500">
+              <span className="muted">
                 @{person.username} · {person.role}
               </span>
             </Link>
           ))}
           {shown.listings.map((listing) => (
-            <Link
-              key={listing.id}
-              href={listing.kind === "beat" ? "/beats" : "/features"}
-              className="block text-zinc-200 hover:text-neon"
-            >
+            <Link key={listing.id} href={listing.kind === "beat" ? "/beats" : "/features"} className="hit block">
               {listing.title}{" "}
-              <span className="text-zinc-500">
+              <span className="muted">
                 {listing.kind} · {listing.genre}
               </span>
             </Link>
           ))}
           {shown.tracks.map((track) => (
-            <Link key={track.id} href="/feedback" className="block text-zinc-200 hover:text-neon">
-              {track.title} <span className="text-zinc-500">feedback</span>
+            <Link key={track.id} href="/feedback" className="hit block">
+              {track.title} <span className="muted">feedback</span>
             </Link>
           ))}
           {shown.people.length + shown.listings.length + shown.tracks.length === 0 && (
-            <p className="text-zinc-500">Nothing with that name yet.</p>
+            <p className="muted">nothing</p>
           )}
         </div>
       )}

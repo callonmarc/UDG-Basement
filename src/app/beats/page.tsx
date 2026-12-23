@@ -1,4 +1,4 @@
-import { SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, SetupBanner, TopBar } from "@/components/AppShell";
 import { ListingCard, ListingComposer } from "@/components/Marketplace";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -9,14 +9,15 @@ export default async function BeatsPage() {
   const items = await listListings(stage, "beat", viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="Beats" subtitle="Lease it, give it away, or drop a free pack. Same payout setup as features." />
+      <TopBar title="beats" subtitle="lease it or give it away." />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}
-      <div className="grid gap-4 lg:grid-cols-2">
+      <div className="grid gap-3 lg:grid-cols-2">
         {items.map((item) => (
           <ListingCard key={item.id} item={item} me={viewer.profile} />
         ))}
       </div>
+      {items.length === 0 && <Empty title="no beats up" hint="drop a paid lease or a free pack." />}
     </>
   );
 }

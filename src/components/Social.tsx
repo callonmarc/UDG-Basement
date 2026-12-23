@@ -1,6 +1,6 @@
 "use client";
 
-import { Heart, MessageCircle, Repeat2, Send, Video } from "lucide-react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ClipEmbed } from "./ClipEmbed";
@@ -41,47 +41,33 @@ export function PostComposer({ me }: { me: Profile }) {
   }
 
   return (
-    <form onSubmit={onSubmit} className="surface border-l-2 border-l-neon p-4 sm:p-5" aria-label="Create a post">
-      <p className="eyebrow mb-3 text-neon">Pin something to the wall</p>
+    <form onSubmit={onSubmit} className="card" aria-label="Create a post">
       <div className="flex gap-3">
         <Avatar profile={me} />
-        <textarea
-          name="body"
-          required
-          rows={3}
-          placeholder="What are you working on? Drop a snippet, a thought, or a collab call."
-          className="min-h-20 flex-1 border border-[#3a3b35] bg-[#0c0d0c] px-4 py-3 text-sm leading-5 text-zinc-100 placeholder:text-zinc-500"
-        />
+        <textarea name="body" required rows={3} placeholder="what's going on" className="grow" />
       </div>
-      <div className="mt-3 flex flex-wrap gap-2">
+      <div className="mt-3 flex flex-wrap items-center gap-2">
         <button
           type="button"
           onClick={() => setKind("talk")}
-          className={`action-button ${kind === "talk" ? "border-neon text-neon" : ""}`}
+          className={`btn btn-ghost ${kind === "talk" ? "on-blue" : ""}`}
         >
-          Just talk
+          talk
         </button>
         <button
           type="button"
           onClick={() => setKind("triller")}
-          className={`action-button ${kind === "triller" ? "border-neon text-neon" : ""}`}
+          className={`btn btn-ghost ${kind === "triller" ? "on-orange" : ""}`}
         >
-          <Video size={16} /> Triller clip
+          triller
+        </button>
+        <button disabled={busy} className="btn btn-yellow ml-auto">
+          {busy ? "…" : "post"}
         </button>
       </div>
       {kind === "triller" && (
-        <input
-          name="clipUrl"
-          required
-          placeholder="Paste a YouTube, Shorts, or direct video/audio URL"
-          className="mt-3 w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm text-zinc-100"
-        />
+        <input name="clipUrl" required placeholder="youtube / video / audio url" className="mt-3" />
       )}
-      <div className="mt-4 flex items-center justify-end border-t border-[#34352f] pt-3">
-        <button disabled={busy} className="accent-button min-h-11 px-5 text-sm font-black uppercase tracking-wide">
-          {busy ? "Posting…" : "Post"}
-        </button>
-      </div>
       <ErrorNote>{error}</ErrorNote>
     </form>
   );
@@ -119,70 +105,49 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
   }
 
   return (
-    <article className="surface p-4 sm:p-5">
+    <article className="card card-live">
       <div className="flex gap-3">
         <Avatar profile={post.author} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-start gap-2">
             <div className="min-w-0">
               <NameLink profile={post.author} />
-              <p className="truncate text-xs text-zinc-500">
+              <p className="muted truncate text-xs">
                 @{post.author.username} · {post.author.role} · {timeAgo(post.createdAt)}
               </p>
             </div>
-            {post.kind === "triller" && (
-              <span className="ml-auto shrink-0 border border-neon/40 px-2 py-0.5 text-[10px] font-black uppercase tracking-wide text-neon">
-                Triller
-              </span>
-            )}
+            {post.kind === "triller" && <span className="tag tag-orange ml-auto">triller</span>}
           </div>
-          <p className="mt-3 whitespace-pre-line text-[15px] leading-6 text-zinc-200">{post.body}</p>
+          <p className="mt-3 whitespace-pre-line text-[15px] leading-6">{post.body}</p>
           {post.clipUrl && <ClipEmbed url={post.clipUrl} title={post.body} />}
-          <div className="mt-4 flex items-center justify-between border-t border-[#34352f] pt-3">
-            <button
-              onClick={like}
-              className={`flex items-center gap-1.5 px-1 py-1 text-xs transition hover:text-neon ${liked ? "text-neon" : "text-zinc-500"}`}
-              aria-label={`${likes} likes`}
-            >
-              <Heart size={17} fill={liked ? "currentColor" : "none"} />
-              <span>{likes}</span>
+          <div className="mt-4 flex items-center gap-5 text-sm">
+            <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`}>
+              ♥ {likes}
             </button>
             <button
               onClick={() => setOpen((v) => !v)}
-              className="flex items-center gap-1.5 px-1 py-1 text-xs text-zinc-500 hover:text-neon"
+              className={`comment-btn ${open ? "on" : ""}`}
             >
-              <MessageCircle size={17} />
-              <span>{post.commentCount}</span>
+              reply {post.commentCount || ""}
             </button>
-            <span className="flex items-center gap-1.5 px-1 py-1 text-xs text-zinc-600">
-              <Repeat2 size={17} />
-            </span>
-            <span className="flex items-center gap-1.5 px-1 py-1 text-xs text-zinc-600">
-              <Send size={17} />
-            </span>
           </div>
           {open && (
-            <div className="mt-3 space-y-3 border-t border-[#34352f] pt-3">
-              {post.comments.map((commentRow) => (
-                <div key={commentRow.id} className="flex gap-2">
-                  <Avatar profile={commentRow.author} size={28} />
+            <div className="mt-3 space-y-3 border-t border-[var(--line)] pt-3">
+              {post.comments.map((row) => (
+                <div key={row.id} className="flex gap-2">
+                  <Avatar profile={row.author} size={26} />
                   <div>
-                    <p className="text-xs text-zinc-500">
-                      <NameLink profile={commentRow.author} /> · {timeAgo(commentRow.createdAt)}
+                    <p className="muted text-xs">
+                      <NameLink profile={row.author} /> · {timeAgo(row.createdAt)}
                     </p>
-                    <p className="text-sm text-zinc-200">{commentRow.body}</p>
+                    <p className="text-sm">{row.body}</p>
                   </div>
                 </div>
               ))}
               {me && (
-                <form onSubmit={comment} className="flex gap-2">
-                  <input
-                    name="body"
-                    required
-                    placeholder="Reply…"
-                    className="flex-1 border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2 text-sm"
-                  />
-                  <button className="action-button">Send</button>
+                <form onSubmit={comment} className="row">
+                  <input name="body" required placeholder="reply" />
+                  <button className="btn btn-blue">send</button>
                 </form>
               )}
             </div>
@@ -195,24 +160,24 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
 
 export function UserCard({ user }: { user: Profile }) {
   return (
-    <div className="surface p-4">
+    <Link href={`/profile/${user.username}`} className="card card-live block">
       <div className="flex items-center gap-3">
         <Avatar profile={user} />
         <div className="min-w-0">
-          <NameLink profile={user} />
-          <p className="truncate text-xs text-zinc-500">
+          <p className="truncate font-semibold">{user.displayName}</p>
+          <p className="muted truncate text-xs">
             @{user.username} · {user.role}
           </p>
         </div>
       </div>
-      <p className="mt-3 text-sm leading-5 text-zinc-400">{user.bio}</p>
+      {user.bio && <p className="muted mt-3 text-sm leading-5">{user.bio}</p>}
       <div className="mt-3 flex flex-wrap gap-1.5">
         {user.genres.map((g) => (
-          <span className="bg-[#202126] px-2 py-1 text-[11px] text-zinc-400" key={g}>
+          <span className="muted text-xs" key={g}>
             {g}
           </span>
         ))}
       </div>
-    </div>
+    </Link>
   );
 }

@@ -8,13 +8,7 @@ import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile 
 
 const CLIP = 20;
 
-export function FeedbackComposer({
-  me,
-  credit,
-}: {
-  me: Profile;
-  credit: FeedbackCredit;
-}) {
+export function FeedbackComposer({ me, credit }: { me: Profile; credit: FeedbackCredit }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -46,42 +40,25 @@ export function FeedbackComposer({
   }
 
   return (
-    <form onSubmit={onSubmit} className={`surface mb-6 p-5 ${credit.canSubmit ? "" : "opacity-70"}`}>
-      <p className="eyebrow text-neon">Put a song in the pile</p>
-      <p className="mt-2 text-sm leading-6 text-zinc-400">
-        First song is free. After that you listen to 20 seconds someone else picked, then leave a comment or emoji
-        before you can drop another.
+    <form onSubmit={onSubmit} className="card mb-5">
+      <p className="text-sm font-semibold">your song</p>
+      <p className="muted mt-1 text-sm">
+        first one&apos;s free. then listen to 20 seconds someone else picked, react, then post again.
       </p>
-      <p className="mt-2 text-xs font-bold uppercase tracking-wide text-zinc-500">
-        Posted {credit.submissions} · reviews given {credit.reviews} ·{" "}
-        {credit.canSubmit ? "you can post" : "give a review to unlock the next one"}
+      <p className="muted mt-2 font-mono text-xs">
+        posted {credit.submissions} · reviews {credit.reviews} ·{" "}
+        {credit.canSubmit ? "open" : "listen to someone else first"}
       </p>
-      <fieldset disabled={!credit.canSubmit} className="mt-4 space-y-3">
-        <input name="title" required placeholder="Song title" className="w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm" />
-        <input
-          name="audioUrl"
-          required
-          placeholder="Direct audio URL (mp3 / wav)"
-          className="w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-        />
-        <label className="block text-xs font-bold uppercase tracking-wide text-zinc-500">
-          Start of the 20 seconds you want people to hear
-          <input
-            name="startSecond"
-            type="number"
-            min={0}
-            defaultValue={0}
-            className="mt-1 w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-          />
+      <fieldset disabled={!credit.canSubmit} className="mt-3 space-y-2">
+        <input name="title" required placeholder="song title" />
+        <input name="audioUrl" required placeholder="audio url (mp3 / wav)" />
+        <label className="muted block text-xs">
+          start of the 20 seconds they hear
+          <input name="startSecond" type="number" min={0} defaultValue={0} className="mt-1" />
         </label>
-        <textarea
-          name="prompt"
-          rows={2}
-          placeholder="What do you want to know? Be specific."
-          className="w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-        />
-        <button disabled={busy} className="accent-button min-h-11 px-5 text-sm font-black uppercase">
-          {busy ? "Posting…" : "Post to feedback"}
+        <textarea name="prompt" rows={2} placeholder="what do you want to know" />
+        <button disabled={busy} className={`btn ${credit.canSubmit ? "btn-yellow" : "btn-ghost"}`}>
+          {busy ? "…" : credit.canSubmit ? "post" : "give a review first"}
         </button>
       </fieldset>
       <ErrorNote>{error}</ErrorNote>
@@ -101,6 +78,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
   const mine = me?.id === item.userId;
   const start = item.startSecond;
   const maxHeard = useRef(0);
+  const done = heard >= CLIP - 0.25;
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -153,92 +131,84 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
   }
 
   return (
-    <article className="surface p-5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="eyebrow text-neon">
-            Listen {CLIP}s from {start}s
-          </p>
-          <h3 className="mt-1 truncate text-xl font-black">{item.title}</h3>
-          <p className="mt-1 flex items-center gap-2 text-sm text-zinc-500">
-            <Avatar profile={item.author} size={22} />
-            <NameLink profile={item.author} /> · {timeAgo(item.createdAt)} · {item.responseCount} takes
-          </p>
-        </div>
-      </div>
-      <p className="mt-4 text-sm leading-6 text-zinc-200">{item.prompt}</p>
+    <article className="card">
+      <p className="font-mono text-xs" style={{ color: "var(--yellow)" }}>
+        {CLIP}s from {start}s
+      </p>
+      <h3 className="mt-1 truncate text-lg font-semibold">{item.title}</h3>
+      <p className="muted mt-1 flex items-center gap-2 text-sm">
+        <Avatar profile={item.author} size={20} />
+        <NameLink profile={item.author} /> · {timeAgo(item.createdAt)} · {item.responseCount} takes
+      </p>
+      {item.prompt && <p className="mt-3 text-sm leading-6">{item.prompt}</p>}
       <audio ref={audioRef} src={item.audioUrl} preload="metadata" className="hidden" />
-      <div className="mt-4 muted-surface border-l-2 border-l-neon p-3">
-        <div className="flex items-center gap-3">
-          <button onClick={play} className="grid h-10 w-10 place-items-center bg-neon text-black" aria-label="Play clip">
+      {mine && <audio src={item.audioUrl} controls preload="metadata" className="mt-4 w-full" />}
+      {!mine && (
+        <div className="mt-4 flex items-center gap-3">
+          <button
+            onClick={play}
+            className={`grid h-10 w-10 place-items-center text-black ${done ? "btn-green" : "btn-yellow"}`}
+            style={{ background: done ? "var(--green)" : "var(--yellow)" }}
+            aria-label="Play clip"
+          >
             ▶
           </button>
           <div className="min-w-0 flex-1">
-            <div className="h-1.5 overflow-hidden bg-[#303239]">
-              <div className="h-full bg-neon" style={{ width: `${(heard / CLIP) * 100}%` }} />
+            <div className={`progress ${done ? "done" : ""}`}>
+              <span style={{ width: `${(heard / CLIP) * 100}%` }} />
             </div>
-            <p className="mt-1 text-[11px] tabular-nums text-zinc-500">
-              {heard.toFixed(0)}s / {CLIP}s they picked
+            <p className="muted mt-1 font-mono text-[11px]">
+              {heard.toFixed(0)}s / {CLIP}s
             </p>
           </div>
         </div>
-      </div>
+      )}
       {mine ? (
         <div className="mt-4 space-y-2">
-          <p className="text-xs font-bold uppercase tracking-wide text-zinc-500">Takes on your clip</p>
-          {item.reviews.length === 0 && <p className="text-sm text-zinc-500">Nothing yet. Sit tight.</p>}
+          {item.reviews.length === 0 && <p className="muted text-sm">no takes yet</p>}
           {item.reviews.map((review) => (
-            <div key={review.id} className="border border-[#34352f] p-3">
-              <p className="text-xs text-zinc-500">
+            <div key={review.id} className="border border-[var(--line)] p-3">
+              <p className="muted text-xs">
                 {review.reaction ?? ""} <NameLink profile={review.author} /> · {timeAgo(review.createdAt)}
               </p>
-              {review.body && <p className="mt-1 text-sm text-zinc-200">{review.body}</p>}
+              {review.body && <p className="mt-1 text-sm">{review.body}</p>}
             </div>
           ))}
         </div>
       ) : item.reviewed ? (
-        <p className="mt-4 text-sm text-zinc-400">You already left something on this one.</p>
-      ) : (
+        <p className="muted mt-4 text-sm">you already left something</p>
+      ) : unlocked ? (
         <div className="mt-4">
-          {!unlocked && (
-            <p className="rounded-none border border-dashed border-[#3b3d45] bg-[#0e0f12] p-3.5 text-sm text-zinc-500">
-              Hit play. Feedback unlocks after the 20 seconds they selected.
-            </p>
-          )}
-          {unlocked && (
-            <>
-              <div className="flex flex-wrap gap-2">
-                {FEEDBACK_EMOJIS.map((emoji) => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    onClick={() => setReaction(emoji)}
-                    className={`grid h-10 w-10 place-items-center border text-lg ${
-                      reaction === emoji ? "border-neon bg-[#1b1d16]" : "border-[#3a3b35]"
-                    }`}
-                  >
-                    {emoji}
-                  </button>
-                ))}
-              </div>
-              <textarea
-                value={comment}
-                onChange={(e) => setComment(e.target.value)}
-                rows={2}
-                placeholder="Or write it. Honest is the point."
-                className="mt-3 w-full border border-[#3a3b35] bg-[#0c0d0c] px-3 py-2.5 text-sm"
-              />
+          <div className="flex flex-wrap gap-2">
+            {FEEDBACK_EMOJIS.map((emoji) => (
               <button
-                disabled={busy}
-                onClick={send}
-                className="accent-button mt-3 min-h-10 px-4 text-sm font-black uppercase"
+                key={emoji}
+                type="button"
+                onClick={() => setReaction(emoji)}
+                className="grid h-10 w-10 place-items-center border text-lg"
+                style={{
+                  borderColor: reaction === emoji ? "var(--yellow)" : "var(--line)",
+                  background: reaction === emoji ? "#161200" : "transparent",
+                }}
               >
-                {busy ? "Sending…" : "Leave it"}
+                {emoji}
               </button>
-              <ErrorNote>{error}</ErrorNote>
-            </>
-          )}
+            ))}
+          </div>
+          <textarea
+            value={comment}
+            onChange={(e) => setComment(e.target.value)}
+            rows={2}
+            placeholder="or write it"
+            className="mt-3"
+          />
+          <button disabled={busy} onClick={send} className="btn btn-green mt-3">
+            {busy ? "…" : "leave it"}
+          </button>
+          <ErrorNote>{error}</ErrorNote>
         </div>
+      ) : (
+        <p className="muted mt-4 text-sm">play the 20s they picked. then you can talk.</p>
       )}
     </article>
   );
