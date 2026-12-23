@@ -59,6 +59,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
 
   return (
     <form onSubmit={onSubmit} className="card">
+      <p className="stamp">who you are</p>
       <h2 className="text-xl font-semibold">{heading}</h2>
       <p className="muted mt-1 text-sm">pic, socials, how you get paid. we don&apos;t take cards.</p>
       <div className="mt-4">
