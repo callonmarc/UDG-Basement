@@ -3,11 +3,15 @@ import { actorFromRequest } from "../../../lib/auth";
 import { csrfOk } from "../../../lib/csrf";
 import { json } from "../../../lib/http";
 import { LIMITS, typesFor, type UploadKind } from "../../../lib/media";
+import { rateLimitStore } from "../../../lib/rate-limit";
 
 export async function POST(request: Request) {
   if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
   const actor = await actorFromRequest(request);
   if (!actor) return json({ error: "Sign in first." }, 401);
+  if (!(await rateLimitStore(`upload:${actor.sub}`, 30, 60 * 60 * 1000))) {
+    return json({ error: "Too many uploads. Try later." }, 429);
+  }
   const body = (await request.json()) as HandleUploadBody;
   try {
     const result = await handleUpload({
@@ -24,7 +28,7 @@ export async function POST(request: Request) {
     });
     return Response.json(result);
   } catch (error) {
-    return json({ error: error instanceof Error ? error.message : "Upload failed." }, 400);
+    return json({ error: "Upload failed." }, 400);
   }
 }
 

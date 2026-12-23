@@ -103,7 +103,7 @@ function SocialLinks({ profile }: { profile: Profile }) {
   return (
     <div className="mt-4 flex flex-wrap gap-2">
       {items.map((item) => (
-        <a key={item.id} href={item.href} target="_blank" rel="noreferrer" className="social-chip">
+        <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" className="social-chip">
           {item.label}
         </a>
       ))}

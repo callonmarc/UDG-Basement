@@ -1,6 +1,7 @@
 import { actorFromRequest, profileForActor } from "./auth";
 import { csrfOk } from "./csrf";
 import { json } from "./http";
+import { rateLimitStore } from "./rate-limit";
 import type { Actor } from "./auth";
 import type { Profile } from "./types";
 
@@ -12,6 +13,11 @@ export async function requireProfile(
   }
   const actor = await actorFromRequest(request);
   if (!actor) return json({ error: "Sign in first." }, 401);
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    if (!(await rateLimitStore(`write:${actor.sub}`, 80, 10 * 60 * 1000))) {
+      return json({ error: "Too many actions. Wait a few minutes." }, 429);
+    }
+  }
   const profile = await profileForActor(actor);
   if (!profile) return json({ error: "Finish setting up your account first.", needsSetup: true }, 403);
   return { actor, profile };

@@ -1,13 +1,24 @@
-import { headers } from "next/headers";
-import { getIdentity } from "../../../../cursor/identity";
+import { actorFromRequest } from "../../../lib/auth";
 import { json } from "../../../lib/http";
 import { searchAll } from "../../../lib/queries";
-import { stageOf } from "../../../lib/session";
+import { clientKey, rateLimit } from "../../../lib/rate-limit";
 
 export async function GET(request: Request) {
-  const identity = await getIdentity(await headers());
-  const stage = identity.verified ? stageOf(identity) : "production";
+  if (!rateLimit(`search:${clientKey(request)}`, 40, 60 * 1000)) {
+    return json({ error: "Slow down." }, 429);
+  }
+  const actor = await actorFromRequest(request);
+  const stage = actor?.stage ?? "production";
   const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return json({ people: [], listings: [], tracks: [] });
-  return json(await searchAll(stage, q.slice(0, 60)));
+  const result = await searchAll(stage, q.slice(0, 60));
+  return json({
+    people: result.people.map((person) => ({
+      ...person,
+      payoutHandle: "",
+      payoutMethod: "dm",
+    })),
+    listings: result.listings,
+    tracks: result.tracks,
+  });
 }

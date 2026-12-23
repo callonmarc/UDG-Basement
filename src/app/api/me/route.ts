@@ -9,7 +9,7 @@ import { PAYOUT_METHODS, ROLES, type CreatorRole, type PayoutMethod } from "../.
 export async function GET(request: Request) {
   const actor = await actorFromRequest(request);
   if (!actor) {
-    return json({ signedIn: false, simulated: false, name: "", needsSetup: false, profile: null });
+    return json({ signedIn: false, simulated: false, name: "", needsSetup: false, isAdmin: false, profile: null });
   }
   const profile = await profileForActor(actor);
   return json(toViewer(actor, profile));

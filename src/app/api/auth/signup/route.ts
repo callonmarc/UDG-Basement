@@ -9,12 +9,12 @@ import {
   upsertProfile,
   usernameTaken,
 } from "../../../../lib/queries";
-import { clientKey, rateLimit } from "../../../../lib/rate-limit";
+import { clientKey, rateLimitStore } from "../../../../lib/rate-limit";
 import { slugifyUsername } from "../../../../lib/format";
 
 export async function POST(request: Request) {
   if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
-  if (!rateLimit(`signup:${clientKey(request)}`, 8, 60 * 60 * 1000)) {
+  if (!(await rateLimitStore(`signup:${clientKey(request)}`, 8, 60 * 60 * 1000))) {
     return json({ error: "Too many signups from here. Try later." }, 429);
   }
   const body = await readBody(request);

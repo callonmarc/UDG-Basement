@@ -48,6 +48,8 @@ export async function GET(request: Request, context: { params: Promise<{ name: s
           "content-range": `bytes ${range.start}-${range.end}/${size}`,
           "accept-ranges": "bytes",
           "cache-control": "public, max-age=31536000, immutable",
+          "x-content-type-options": "nosniff",
+          "content-security-policy": "default-src 'none'; media-src 'self'; img-src 'self'",
         },
       });
     }
@@ -57,6 +59,8 @@ export async function GET(request: Request, context: { params: Promise<{ name: s
         "content-length": String(size),
         "accept-ranges": "bytes",
         "cache-control": "public, max-age=31536000, immutable",
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; media-src 'self'; img-src 'self'",
       },
     });
   } catch {
