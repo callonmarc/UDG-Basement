@@ -2,7 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { FileDrop } from "./FileDrop";
 import { ErrorNote } from "./ui";
+import { SOCIALS } from "@/lib/media";
 import { PAYOUT_METHODS, ROLES, type Profile } from "@/lib/types";
 
 export function SetupForm({ profile, heading }: { profile: Profile | null; heading: string }) {
@@ -10,6 +12,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState(profile?.payoutMethod ?? "cashapp");
+  const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl ?? "");
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,6 +31,12 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
         genres: String(form.get("genres") ?? ""),
         payoutMethod: form.get("payoutMethod"),
         payoutHandle: form.get("payoutHandle"),
+        avatarUrl,
+        instagram: form.get("instagram"),
+        tiktok: form.get("tiktok"),
+        youtube: form.get("youtube"),
+        soundcloud: form.get("soundcloud"),
+        xUrl: form.get("xUrl"),
       }),
     });
     const data = await res.json();
@@ -40,10 +49,21 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
     router.refresh();
   }
 
+  const socialDefaults: Record<string, string> = {
+    instagram: profile?.instagram ?? "",
+    tiktok: profile?.tiktok ?? "",
+    youtube: profile?.youtube ?? "",
+    soundcloud: profile?.soundcloud ?? "",
+    x_url: profile?.xUrl ?? "",
+  };
+
   return (
     <form onSubmit={onSubmit} className="card">
       <h2 className="text-xl font-semibold">{heading}</h2>
-      <p className="muted mt-1 text-sm">how people pay you for features and beats. we don&apos;t take cards.</p>
+      <p className="muted mt-1 text-sm">pic, socials, how you get paid. we don&apos;t take cards.</p>
+      <div className="mt-4">
+        <FileDrop kind="image" label="profile picture" value={avatarUrl} onChange={setAvatarUrl} />
+      </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="muted text-xs">
           name
@@ -74,6 +94,22 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
         genres
         <input name="genres" defaultValue={profile?.genres.join(", ") ?? ""} className="mt-1" />
       </label>
+      <fieldset className="mt-4">
+        <legend className="muted text-xs">socials</legend>
+        <div className="mt-2 grid gap-2 sm:grid-cols-2">
+          {SOCIALS.map((item) => (
+            <label key={item.id} className="muted text-xs">
+              {item.label}
+              <input
+                name={item.id === "x_url" ? "xUrl" : item.id}
+                defaultValue={socialDefaults[item.id]}
+                placeholder={`@handle or ${item.host} link`}
+                className="mt-1"
+              />
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <fieldset className="mt-4">
         <legend className="muted text-xs">how you get paid</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">

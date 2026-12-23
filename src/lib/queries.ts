@@ -26,8 +26,14 @@ type ProfileRow = {
   location: string;
   genres: string[] | string;
   avatar_hue: number;
+  avatar_url?: string;
   payout_method: string;
   payout_handle: string;
+  instagram?: string;
+  tiktok?: string;
+  youtube?: string;
+  soundcloud?: string;
+  x_url?: string;
   created_at: Date | string;
   followers?: string | number;
   following?: string | number;
@@ -59,17 +65,23 @@ function mapProfile(row: ProfileRow): Profile {
     location: row.location,
     genres: genresOf(row.genres),
     avatarHue: Number(row.avatar_hue) || 140,
+    avatarUrl: row.avatar_url ?? "",
     payoutMethod: (PAYOUT_METHODS.some((item) => item.id === row.payout_method)
       ? row.payout_method
       : "dm") as PayoutMethod,
     payoutHandle: row.payout_handle,
+    instagram: row.instagram ?? "",
+    tiktok: row.tiktok ?? "",
+    youtube: row.youtube ?? "",
+    soundcloud: row.soundcloud ?? "",
+    xUrl: row.x_url ?? "",
     createdAt: iso(row.created_at),
     followers: row.followers === undefined ? undefined : Number(row.followers),
     following: row.following === undefined ? undefined : Number(row.following),
   };
 }
 
-const PROFILE_SELECT = `id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle, created_at`;
+const PROFILE_SELECT = `id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, avatar_url, payout_method, payout_handle, instagram, tiktok, youtube, soundcloud, x_url, created_at`;
 
 export async function findProfileByIdentity(sub: string, stage: string): Promise<Profile | null> {
   const rows = await sql<ProfileRow>(
@@ -135,6 +147,12 @@ export async function upsertProfile(input: {
   genres: string[];
   payoutMethod: PayoutMethod;
   payoutHandle: string;
+  avatarUrl?: string;
+  instagram?: string;
+  tiktok?: string;
+  youtube?: string;
+  soundcloud?: string;
+  xUrl?: string;
   existing?: Profile | null;
 }): Promise<Profile> {
   const username = slugifyUsername(input.username);
@@ -146,11 +164,18 @@ export async function upsertProfile(input: {
     throw new Error("That username is taken.");
   }
   const hue = input.existing?.avatarHue ?? 20 + Math.abs(hash(input.identitySub)) % 320;
+  const avatarUrl = (input.avatarUrl ?? input.existing?.avatarUrl ?? "").slice(0, 800);
+  const instagram = (input.instagram ?? input.existing?.instagram ?? "").slice(0, 200);
+  const tiktok = (input.tiktok ?? input.existing?.tiktok ?? "").slice(0, 200);
+  const youtube = (input.youtube ?? input.existing?.youtube ?? "").slice(0, 200);
+  const soundcloud = (input.soundcloud ?? input.existing?.soundcloud ?? "").slice(0, 200);
+  const xUrl = (input.xUrl ?? input.existing?.xUrl ?? "").slice(0, 200);
   if (input.existing) {
     const rows = await sql<ProfileRow>(
       `update profiles set username = $1, display_name = $2, role = $3, bio = $4, location = $5,
-        genres = $6, payout_method = $7, payout_handle = $8
-       where id = $9
+        genres = $6, payout_method = $7, payout_handle = $8, avatar_url = $9, instagram = $10,
+        tiktok = $11, youtube = $12, soundcloud = $13, x_url = $14
+       where id = $15
        returning ${PROFILE_SELECT}`,
       [
         username,
@@ -161,6 +186,12 @@ export async function upsertProfile(input: {
         input.genres.slice(0, 8),
         input.payoutMethod,
         input.payoutHandle.slice(0, 80),
+        avatarUrl,
+        instagram,
+        tiktok,
+        youtube,
+        soundcloud,
+        xUrl,
         input.existing.id,
       ],
     );
@@ -174,8 +205,8 @@ export async function upsertProfile(input: {
   }
   const id = randomUUID();
   const rows = await sql<ProfileRow>(
-    `insert into profiles (id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+    `insert into profiles (id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle, avatar_url, instagram, tiktok, youtube, soundcloud, x_url)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
      returning ${PROFILE_SELECT}`,
     [
       id,
@@ -190,6 +221,12 @@ export async function upsertProfile(input: {
       hue,
       input.payoutMethod,
       input.payoutHandle.slice(0, 80),
+      avatarUrl,
+      instagram,
+      tiktok,
+      youtube,
+      soundcloud,
+      xUrl,
     ],
   );
   return mapProfile(rows[0]);
@@ -217,7 +254,7 @@ export async function listPosts(stage: string, viewerId: string | null, username
   const rows = await sql<PostRow>(
     `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.created_at as post_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       (select count(*) from post_likes l where l.post_id = p.id) as like_count,
       (select count(*) from post_comments c where c.post_id = p.id) as comment_count,
       exists(select 1 from post_likes l where l.post_id = p.id and l.user_id = $2) as liked
@@ -248,7 +285,7 @@ export async function listPosts(stage: string, viewerId: string | null, username
   >(
     `select c.id as comment_id, c.post_id, c.user_id, c.body, c.created_at as comment_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
      from post_comments c
      join profiles pr on pr.id = c.user_id
      where c.post_id = any($1::text[])
@@ -377,7 +414,7 @@ export async function listListings(
       l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       exists(select 1 from inquiries i where i.listing_id = l.id and i.buyer_id = $3) as inquired
      from listings l
      join profiles pr on pr.id = l.user_id
@@ -394,7 +431,7 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
       l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       exists(select 1 from inquiries i where i.listing_id = l.id and i.buyer_id = $2) as inquired
      from listings l
      join profiles pr on pr.id = l.user_id
@@ -466,7 +503,7 @@ export async function listInquiries(sellerId: string): Promise<Inquiry[]> {
     `select i.id as inquiry_id, i.listing_id, i.note, i.created_at as inquiry_created,
       l.title as listing_title, l.kind as listing_kind,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
      from inquiries i
      join listings l on l.id = i.listing_id
      join profiles pr on pr.id = i.buyer_id
@@ -526,7 +563,7 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
     `select t.id as track_id, t.user_id, t.title, t.audio_url, t.start_second, t.prompt,
       t.created_at as track_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       (select count(*) from feedback_reviews r where r.track_id = t.id) as response_count,
       exists(select 1 from feedback_reviews r where r.track_id = t.id and r.reviewer_id = $2) as reviewed,
       exists(select 1 from feedback_listens l where l.track_id = t.id and l.listener_id = $2) as listening
@@ -563,7 +600,7 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
   >(
     `select r.id as review_id, r.track_id, r.reviewer_id, r.body, r.reaction, r.created_at as review_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
-      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at
+      pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
      from feedback_reviews r
      join profiles pr on pr.id = r.reviewer_id
      where r.track_id = any($1::text[])

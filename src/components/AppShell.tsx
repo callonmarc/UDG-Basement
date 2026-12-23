@@ -2,28 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { AudioLines, CalendarDays, Compass, Drum, House, Mic, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
+import { BrandLockup } from "./Logo";
 import { InstallApp } from "./InstallApp";
 import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
 
 const nav = [
-  ["/", "home", "var(--red)"],
-  ["/feedback", "feedback", "var(--yellow)"],
-  ["/features", "features", "var(--orange)"],
-  ["/beats", "beats", "var(--green)"],
-  ["/shows", "shows", "var(--blue)"],
-  ["/discover", "discover", "var(--orange)"],
+  ["/", "home", "var(--red)", House],
+  ["/feedback", "feedback", "var(--yellow)", AudioLines],
+  ["/features", "features", "var(--orange)", Mic],
+  ["/beats", "beats", "var(--green)", Drum],
+  ["/shows", "shows", "var(--blue)", CalendarDays],
+  ["/discover", "discover", "var(--orange)", Compass],
 ] as const;
 
 function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer }) {
   const pathname = usePathname();
   const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
-  const extra = [[profileHref, "you", "var(--red)"]] as const;
+  const extra = [[profileHref, "you", "var(--red)", UserRound] as const];
   const items = mobile ? ([nav[0], nav[1], nav[2], nav[3], extra[0]] as const) : ([...nav, extra[0]] as const);
   return (
     <>
-      {items.map(([href, label, color]) => {
+      {items.map(([href, label, color, Icon]) => {
         const active =
           href === "/"
             ? pathname === "/"
@@ -41,7 +43,7 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
                 : `nav-link ${active ? "nav-link-active" : ""}`
             }
           >
-            <span className="nav-dot" style={{ background: color, opacity: active ? 1 : 0.35 }} />
+            <Icon size={mobile ? 16 : 18} strokeWidth={active ? 2.4 : 1.8} style={{ color, opacity: active ? 1 : 0.55 }} />
             <span className="truncate">{label}</span>
           </Link>
         );
@@ -55,9 +57,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
     <div className="mobile-safe-bottom min-h-screen">
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
-          <Link href="/" className="brand mb-8" aria-label="UDG Basement home">
-            <span className="brand-udg">udg</span>
-            <span className="brand-sub">basement</span>
+          <Link href="/" className="mb-8" aria-label="UDG Basement home">
+            <BrandLockup />
           </Link>
           <nav className="flex flex-col" aria-label="Primary navigation">
             <NavLinks viewer={viewer} />
@@ -86,6 +87,20 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           )}
         </aside>
         <main className="main-column min-w-0 py-5 md:py-7">
+          <div className="mobile-brand md:hidden">
+            <Link href="/" aria-label="UDG Basement home">
+              <BrandLockup />
+            </Link>
+            {viewer.profile ? (
+              <Link href={`/profile/${viewer.profile.username}`} aria-label="Your profile">
+                <Avatar profile={viewer.profile} size={32} />
+              </Link>
+            ) : (
+              <Link href="/join" className="btn btn-yellow">
+                join
+              </Link>
+            )}
+          </div>
           <InstallApp />
           <div className="mb-4 flex flex-wrap gap-4 text-[12px] md:hidden">
             <Link href="/discover" className="muted hit">

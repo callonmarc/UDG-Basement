@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ClipEmbed } from "./ClipEmbed";
+import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink } from "./ui";
 import { timeAgo } from "@/lib/format";
 import type { Post, Profile } from "@/lib/types";
@@ -11,6 +12,7 @@ import type { Post, Profile } from "@/lib/types";
 export function PostComposer({ me }: { me: Profile }) {
   const router = useRouter();
   const [kind, setKind] = useState<"talk" | "triller">("talk");
+  const [clipUrl, setClipUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -26,7 +28,7 @@ export function PostComposer({ me }: { me: Profile }) {
       body: JSON.stringify({
         body: data.get("body"),
         kind,
-        clipUrl: data.get("clipUrl"),
+        clipUrl: clipUrl || data.get("clipUrl"),
       }),
     });
     const payload = await res.json();
@@ -37,37 +39,58 @@ export function PostComposer({ me }: { me: Profile }) {
     }
     form.reset();
     setKind("talk");
+    setClipUrl("");
     router.refresh();
   }
 
   return (
-    <form onSubmit={onSubmit} className="card" aria-label="Create a post">
-      <div className="flex gap-3">
-        <Avatar profile={me} />
-        <textarea name="body" required rows={3} placeholder="what's going on" className="grow" />
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-2">
+    <form onSubmit={onSubmit} className="card composer" aria-label="Create a post">
+      <div className="seg" role="tablist" aria-label="Post type">
         <button
           type="button"
+          role="tab"
+          aria-selected={kind === "talk"}
           onClick={() => setKind("talk")}
-          className={`btn btn-ghost ${kind === "talk" ? "on-blue" : ""}`}
+          className={kind === "talk" ? "on on-blue" : ""}
         >
           talk
         </button>
         <button
           type="button"
+          role="tab"
+          aria-selected={kind === "triller"}
           onClick={() => setKind("triller")}
-          className={`btn btn-ghost ${kind === "triller" ? "on-orange" : ""}`}
+          className={kind === "triller" ? "on on-orange" : ""}
         >
           triller
         </button>
-        <button disabled={busy} className="btn btn-yellow ml-auto">
-          {busy ? "…" : "post"}
-        </button>
+      </div>
+      <div className="mt-4 flex gap-3">
+        <Avatar profile={me} />
+        <textarea
+          name="body"
+          required
+          rows={kind === "triller" ? 2 : 3}
+          placeholder={kind === "triller" ? "caption this clip" : "what's going on"}
+          className="grow"
+        />
       </div>
       {kind === "triller" && (
-        <input name="clipUrl" required placeholder="youtube / video / audio url" className="mt-3" />
+        <div className="mt-3 space-y-2">
+          <FileDrop kind="video" label="drop a clip" value={clipUrl} onChange={setClipUrl} />
+          <input
+            name="clipUrl"
+            placeholder="or paste youtube / video url"
+            value={clipUrl}
+            onChange={(event) => setClipUrl(event.target.value)}
+          />
+        </div>
       )}
+      <div className="mt-3 flex justify-end">
+        <button disabled={busy} className="btn btn-yellow">
+          {busy ? "posting…" : "post"}
+        </button>
+      </div>
       <ErrorNote>{error}</ErrorNote>
     </form>
   );
@@ -119,7 +142,9 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
             {post.kind === "triller" && <span className="tag tag-orange ml-auto">triller</span>}
           </div>
           <p className="mt-3 whitespace-pre-line text-[15px] leading-6">{post.body}</p>
-          {post.clipUrl && <ClipEmbed url={post.clipUrl} title={post.body} />}
+          {post.clipUrl && (
+            <ClipEmbed url={post.clipUrl} title={post.body} as={post.kind === "triller" ? "video" : undefined} />
+          )}
           <div className="mt-4 flex items-center gap-5 text-sm">
             <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`}>
               ♥ {likes}

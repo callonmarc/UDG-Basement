@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink } from "./ui";
 import { timeAgo } from "@/lib/format";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
@@ -12,6 +13,7 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [audioUrl, setAudioUrl] = useState("");
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -24,7 +26,7 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         title: data.get("title"),
-        audioUrl: data.get("audioUrl"),
+        audioUrl: audioUrl || data.get("audioUrl"),
         startSecond: data.get("startSecond"),
         prompt: data.get("prompt"),
       }),
@@ -36,6 +38,7 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
       return;
     }
     form.reset();
+    setAudioUrl("");
     router.refresh();
   }
 
@@ -51,7 +54,13 @@ export function FeedbackComposer({ me, credit }: { me: Profile; credit: Feedback
       </p>
       <fieldset disabled={!credit.canSubmit} className="mt-3 space-y-2">
         <input name="title" required placeholder="song title" />
-        <input name="audioUrl" required placeholder="audio url (mp3 / wav)" />
+        <FileDrop kind="audio" label="upload mp3 / wav / m4a" value={audioUrl} onChange={setAudioUrl} />
+        <input
+          name="audioUrl"
+          placeholder="or paste a direct audio url"
+          value={audioUrl}
+          onChange={(event) => setAudioUrl(event.target.value)}
+        />
         <label className="muted block text-xs">
           start of the 20 seconds they hear
           <input name="startSecond" type="number" min={0} defaultValue={0} className="mt-1" />

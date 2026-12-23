@@ -25,8 +25,14 @@ export type Profile = {
   location: string;
   genres: string[];
   avatarHue: number;
+  avatarUrl: string;
   payoutMethod: PayoutMethod;
   payoutHandle: string;
+  instagram: string;
+  tiktok: string;
+  youtube: string;
+  soundcloud: string;
+  xUrl: string;
   createdAt: string;
   followers?: number;
   following?: number;

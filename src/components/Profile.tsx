@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Avatar, accentOf } from "./ui";
 import { payoutLabel } from "@/lib/format";
+import { SOCIALS } from "@/lib/media";
 import type { Profile } from "@/lib/types";
 
 export function ProfileHeader({
@@ -70,7 +71,34 @@ export function ProfileHeader({
             </span>
           ))}
         </div>
+        <SocialLinks profile={user} />
       </div>
     </section>
+  );
+}
+
+function SocialLinks({ profile }: { profile: Profile }) {
+  const items = SOCIALS.map((item) => {
+    const href =
+      item.id === "instagram"
+        ? profile.instagram
+        : item.id === "tiktok"
+          ? profile.tiktok
+          : item.id === "youtube"
+            ? profile.youtube
+            : item.id === "soundcloud"
+              ? profile.soundcloud
+              : profile.xUrl;
+    return { ...item, href };
+  }).filter((item) => item.href);
+  if (!items.length) return null;
+  return (
+    <div className="mt-4 flex flex-wrap gap-2">
+      {items.map((item) => (
+        <a key={item.id} href={item.href} target="_blank" rel="noreferrer" className="social-chip">
+          {item.label}
+        </a>
+      ))}
+    </div>
   );
 }
