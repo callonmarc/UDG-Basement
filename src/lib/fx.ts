@@ -43,6 +43,7 @@ export type FrameOpts = {
   textColor?: string;
   time?: number;
   edit?: EditFx;
+  instant?: boolean;
 };
 
 const VERT = `
@@ -142,8 +143,16 @@ void main() {
     uv.x += band * (0.02 + 0.07 * gseed) * u_glitch * sin(u_time * 28.0 + row);
     float block = step(0.93, fract(sin(floor(uv.x * 10.0) + floor(uv.y * 14.0) + floor(u_time * 8.0)) * 23421.63));
     uv += block * vec2(0.03, -0.01) * u_glitch;
+    float slice = step(0.86, fract(sin(floor(uv.y * 18.0) + floor(u_time * 6.0)) * 19341.7));
+    uv.x += slice * 0.045 * u_glitch * sin(u_time * 17.0);
   }
   vec3 color = sampleLook(uv, u_fx);
+  if (u_glitch > 0.0) {
+    float tear = step(0.78, fract(sin(floor(uv.y * 28.0) + floor(u_time * 9.0)) * 43758.5453));
+    color.r = mix(color.r, texture2D(u_tex, uv + vec2(0.022 * u_glitch, 0.0)).r, tear);
+    color.b = mix(color.b, texture2D(u_tex, uv - vec2(0.018 * u_glitch, 0.004 * u_glitch)).b, tear);
+    color *= 1.0 - tear * 0.08 * u_glitch;
+  }
   if (u_rgb > 0.0) {
     float split = (0.004 + u_rgb * 0.028) * (0.75 + 0.25 * sin(u_time * 3.2));
     vec3 shifted = color;
@@ -166,6 +175,9 @@ void main() {
     tape = mix(tape, vec3(0.85), dropout * u_vhs);
     float head = smoothstep(0.04, 0.0, uv.y);
     tape = mix(tape, tape.brg, head * u_vhs);
+    float chromaBleed = 0.5 + 0.5 * sin(uv.y * 220.0 + u_time * 4.0);
+    tape.r = mix(tape.r, tape.g, 0.08 * u_vhs * chromaBleed);
+    tape *= 0.94 + 0.06 * sin(u_time * 48.0);
     color = mix(color, tape, u_vhs);
   }
   vec3 graded = applyLook(color, u_fx);
@@ -176,6 +188,7 @@ void main() {
     vec3 night = vec3(luma * 0.18, min(1.0, luma * 1.55 + 0.05), luma * 0.22);
     night += (n - 0.5) * 0.12;
     night *= 1.0 - smoothstep(0.35, 0.85, distance(uv, vec2(0.5)));
+    night *= 0.92 + 0.08 * sin(uv.y * 520.0 + u_time * 10.0);
     color = mix(color, night, u_night);
   }
   float fine = fract(sin(dot(uv * vec2(u_time * 1.7 + 2.1, 1.7), vec2(12.9898, 78.233))) * 43758.5453);
@@ -228,6 +241,7 @@ export class FxStage {
   private texture: WebGLTexture | null = null;
   private prev: HTMLCanvasElement | null = null;
   private shown: EditFx = { ...NO_EDIT_FX };
+  private shownIntensity = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.target = canvas;
@@ -274,8 +288,14 @@ export class FxStage {
       this.glCanvas.height = this.target.height;
       this.initGl();
     }
-    const eased = this.ease(opts.edit);
-    const framed = eased ? { ...opts, edit: eased } : opts;
+    const eased = this.ease(opts.edit, opts.instant);
+    const targetIntensity = opts.look.id === "none" ? 0 : opts.intensity;
+    if (opts.instant) this.shownIntensity = targetIntensity;
+    else {
+      this.shownIntensity += (targetIntensity - this.shownIntensity) * 0.18;
+      if (Math.abs(targetIntensity - this.shownIntensity) < 0.004) this.shownIntensity = targetIntensity;
+    }
+    const framed = { ...opts, intensity: this.shownIntensity, edit: eased ?? opts.edit };
     if (this.gl && this.program && this.texture && this.out) {
       this.drawGl(video, framed);
       this.out.drawImage(this.glCanvas, 0, 0, this.target.width, this.target.height);
@@ -286,10 +306,14 @@ export class FxStage {
     if (opts.text?.trim()) this.drawText(opts);
   }
 
-  private ease(target?: EditFx) {
+  private ease(target?: EditFx, instant?: boolean) {
     if (!target) {
       this.shown = { ...NO_EDIT_FX };
       return undefined;
+    }
+    if (instant) {
+      this.shown = { ...target };
+      return this.shown;
     }
     const next = { ...this.shown };
     (Object.keys(NO_EDIT_FX) as (keyof EditFx)[]).forEach((key) => {

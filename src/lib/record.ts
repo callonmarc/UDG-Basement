@@ -209,6 +209,7 @@ export async function bakeClip(input: {
       textPos: input.textPos,
       textColor: input.textColor,
       edit: input.edit,
+      instant: true,
     });
   };
 
