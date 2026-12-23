@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { initials } from "@/lib/format";
 import type { Profile } from "@/lib/types";
@@ -69,5 +70,42 @@ export function ErrorNote({ children }: { children: React.ReactNode }) {
     <p className="mt-3 text-sm font-medium" style={{ color: "var(--red)" }}>
       {children}
     </p>
+  );
+}
+
+export function OwnerDelete({ href }: { href: string }) {
+  const router = useRouter();
+  const [ask, setAsk] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  async function go() {
+    if (busy) return;
+    setBusy(true);
+    const res = await fetch(href, { method: "DELETE" });
+    setBusy(false);
+    if (!res.ok) {
+      setAsk(false);
+      return;
+    }
+    router.refresh();
+  }
+
+  if (!ask) {
+    return (
+      <button type="button" className="owner-del" onClick={() => setAsk(true)} aria-label="Delete">
+        delete
+      </button>
+    );
+  }
+
+  return (
+    <span className="owner-del-ask">
+      <button type="button" onClick={go} disabled={busy}>
+        {busy ? "…" : "yes, delete"}
+      </button>
+      <button type="button" onClick={() => setAsk(false)}>
+        no
+      </button>
+    </span>
   );
 }

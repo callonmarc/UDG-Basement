@@ -307,6 +307,13 @@ export async function listPosts(stage: string, viewerId: string | null, username
   return posts.map((post) => ({ ...post, comments: byPost.get(post.id) ?? [] }));
 }
 
+export async function deletePost(id: string, userId: string): Promise<void> {
+  const row = await sql<{ user_id: string }>(`select user_id from posts where id = $1`, [id]);
+  if (!row[0]) throw new Error("That's gone.");
+  if (row[0].user_id !== userId) throw new Error("That's not yours.");
+  await sql(`delete from posts where id = $1`, [id]);
+}
+
 export async function createPost(input: {
   userId: string;
   stage: string;
@@ -379,6 +386,8 @@ type ListingRow = ProfileRow & {
   license_type: string | null;
   preview_url: string | null;
   file_url: string | null;
+  preview_start?: number | null;
+  clip_seconds?: number | null;
   availability: string;
   listing_created: Date | string;
   inquired: boolean;
@@ -399,6 +408,8 @@ function mapListing(row: ListingRow): Listing {
     licenseType: row.license_type,
     previewUrl: row.preview_url,
     fileUrl: row.file_url,
+    previewStart: Number(row.preview_start) || 0,
+    clipSeconds: Number(row.clip_seconds) || 20,
     availability: row.availability,
     createdAt: iso(row.listing_created),
     author: mapProfile(row),
@@ -413,7 +424,8 @@ export async function listListings(
 ): Promise<Listing[]> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
-      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url, l.availability,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url,
+      l.preview_start, l.clip_seconds, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -430,7 +442,8 @@ export async function listListings(
 export async function getListing(id: string, viewerId: string | null): Promise<Listing | null> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
-      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url, l.availability,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url,
+      l.preview_start, l.clip_seconds, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -457,11 +470,13 @@ export async function createListing(input: {
   licenseType: string | null;
   previewUrl: string | null;
   fileUrl: string | null;
+  previewStart: number;
+  clipSeconds: number;
   availability: string;
 }): Promise<void> {
   await sql(
-    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, preview_url, availability, file_url)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)`,
+    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, preview_url, availability, file_url, preview_start, clip_seconds)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
     [
       randomUUID(),
       input.userId,
@@ -478,8 +493,17 @@ export async function createListing(input: {
       input.previewUrl,
       input.availability,
       input.fileUrl,
+      Math.max(0, input.previewStart),
+      input.clipSeconds === 30 ? 30 : 20,
     ],
   );
+}
+
+export async function deleteListing(id: string, userId: string): Promise<void> {
+  const row = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [id]);
+  if (!row[0]) throw new Error("That's gone.");
+  if (row[0].user_id !== userId) throw new Error("That's not yours.");
+  await sql(`delete from listings where id = $1`, [id]);
 }
 
 export async function createInquiry(listingId: string, buyerId: string, note: string): Promise<void> {
@@ -555,6 +579,7 @@ type TrackRow = ProfileRow & {
   title: string;
   audio_url: string;
   start_second: number;
+  clip_seconds?: number | null;
   prompt: string;
   track_created: Date | string;
   response_count: string | number;
@@ -564,7 +589,7 @@ type TrackRow = ProfileRow & {
 
 export async function listFeedback(stage: string, viewerId: string | null): Promise<FeedbackTrack[]> {
   const rows = await sql<TrackRow>(
-    `select t.id as track_id, t.user_id, t.title, t.audio_url, t.start_second, t.prompt,
+    `select t.id as track_id, t.user_id, t.title, t.audio_url, t.start_second, t.clip_seconds, t.prompt,
       t.created_at as track_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -583,6 +608,7 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
     title: row.title,
     audioUrl: row.audio_url,
     startSecond: Number(row.start_second) || 0,
+    clipSeconds: Number(row.clip_seconds) || 20,
     prompt: row.prompt,
     createdAt: iso(row.track_created),
     author: mapProfile(row),
@@ -633,15 +659,16 @@ export async function createFeedbackTrack(input: {
   title: string;
   audioUrl: string;
   startSecond: number;
+  clipSeconds: number;
   prompt: string;
 }): Promise<void> {
   const credit = await feedbackCredit(input.userId);
   if (!credit.canSubmit) {
-    throw new Error("Listen to 20 seconds of someone else's song and leave a reaction or comment first.");
+    throw new Error("Listen to someone else's clip and leave a reaction first.");
   }
   await sql(
-    `insert into feedback_tracks (id, user_id, stage, title, audio_url, start_second, prompt)
-     values ($1,$2,$3,$4,$5,$6,$7)`,
+    `insert into feedback_tracks (id, user_id, stage, title, audio_url, start_second, prompt, clip_seconds)
+     values ($1,$2,$3,$4,$5,$6,$7,$8)`,
     [
       randomUUID(),
       input.userId,
@@ -650,8 +677,16 @@ export async function createFeedbackTrack(input: {
       input.audioUrl,
       Math.max(0, input.startSecond),
       input.prompt,
+      input.clipSeconds === 30 ? 30 : 20,
     ],
   );
+}
+
+export async function deleteFeedbackTrack(id: string, userId: string): Promise<void> {
+  const row = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [id]);
+  if (!row[0]) throw new Error("That's gone.");
+  if (row[0].user_id !== userId) throw new Error("That's not yours.");
+  await sql(`delete from feedback_tracks where id = $1`, [id]);
 }
 
 export async function startFeedbackListen(trackId: string, listenerId: string): Promise<void> {
@@ -681,10 +716,15 @@ export async function submitFeedbackReview(input: {
     `select started_at from feedback_listens where track_id = $1 and listener_id = $2`,
     [input.trackId, input.reviewerId],
   );
-  if (!listen[0]) throw new Error("Hit play and listen to the 20 seconds they picked first.");
+  if (!listen[0]) throw new Error("Hit play and listen to the clip they picked first.");
+  const clip = await sql<{ clip_seconds: number | null }>(
+    `select clip_seconds from feedback_tracks where id = $1`,
+    [input.trackId],
+  );
+  const need = Math.max(8, (Number(clip[0]?.clip_seconds) || 20) - 2) * 1000;
   const started = new Date(listen[0].started_at).getTime();
-  if (Date.now() - started < 18_000) {
-    throw new Error("Finish the 20 seconds they picked before you react.");
+  if (Date.now() - started < need) {
+    throw new Error("Finish the clip they picked before you react.");
   }
   await sql(
     `insert into feedback_reviews (id, track_id, reviewer_id, body, reaction) values ($1,$2,$3,$4,$5)`,

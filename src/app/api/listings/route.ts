@@ -2,32 +2,52 @@ import { requireProfile } from "../../../lib/api";
 import { bad, int, json, readBody, str } from "../../../lib/http";
 import { mediaUrl } from "../../../lib/media";
 import { createListing } from "../../../lib/queries";
+import { FEATURE_SLOTS, type FeatureSlot } from "../../../lib/types";
+
+function slotOf(value: unknown): FeatureSlot {
+  return FEATURE_SLOTS.includes(value as FeatureSlot) ? (value as FeatureSlot) : "verse";
+}
 
 export async function POST(request: Request) {
   const ctx = await requireProfile(request);
   if (ctx instanceof Response) return ctx;
   const body = await readBody(request);
   const kind = body.kind === "beat" ? "beat" : "feature";
-  const title = str(body.title, 80);
-  if (!title) return bad("Give it a title.");
   const fileUrl = mediaUrl(body.fileUrl);
   const previewUrl = mediaUrl(body.previewUrl);
-  if (kind === "beat" && !fileUrl) return bad("Upload the beat.");
+  const clipSeconds = int(body.clipSeconds, 20) >= 30 ? 30 : 20;
+  const previewStart = Math.max(0, int(body.previewStart, 0));
+  let title = str(body.title, 80);
+  let project = "";
+  let genre = "";
+  if (kind === "beat") {
+    if (!fileUrl) return bad("Upload the beat.");
+    if (!title) return bad("Name the beat.");
+  } else {
+    const side = body.side === "offer" ? "offer" : "need";
+    const slot = slotOf(body.slot);
+    project = side;
+    genre = slot;
+    const who = side === "need" ? "Need" : "Offering";
+    title = title || (slot === "adlibs" ? `${who} adlibs` : `${who} a ${slot}`);
+  }
   const dollars = int(body.price, 0);
   await createListing({
     userId: ctx.profile.id,
     stage: ctx.profile.stage,
     kind,
     title,
-    project: "",
+    project,
     description: str(body.description, 800),
-    genre: "",
+    genre,
     priceCents: dollars > 0 ? Math.max(100, dollars * 100) : null,
     bpm: null,
     musicalKey: null,
     licenseType: null,
     previewUrl,
     fileUrl,
+    previewStart,
+    clipSeconds,
     availability: "Open",
   });
   return json({ ok: true });

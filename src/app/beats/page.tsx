@@ -9,7 +9,7 @@ export default async function BeatsPage() {
   const items = await listListings(stage, "beat", viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="beats" subtitle="drop the file. they hear a snippet." />
+      <TopBar title="beats" subtitle="upload the file. drag the 20 or 30 seconds they hear." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}

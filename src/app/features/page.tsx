@@ -9,7 +9,7 @@ export default async function FeaturesPage() {
   const items = await listListings(stage, "feature", viewer.profile?.id ?? null);
   return (
     <>
-      <TopBar title="features" subtitle="verse, hook, or an open." />
+      <TopBar title="features" subtitle="say what you need or what you're offering." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}

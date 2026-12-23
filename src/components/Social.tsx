@@ -2,34 +2,37 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { ImagePlus } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
-import { Avatar, ErrorNote, NameLink } from "./ui";
+import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { timeAgo } from "@/lib/format";
 import type { Post, Profile } from "@/lib/types";
 
 export function PostComposer({ me }: { me: Profile }) {
   const router = useRouter();
+  const textRef = useRef<HTMLTextAreaElement>(null);
   const [kind, setKind] = useState<"talk" | "triller">("talk");
   const [clipUrl, setClipUrl] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [body, setBody] = useState("");
+  const [focus, setFocus] = useState(false);
+  const canPost = body.trim().length > 0 && (kind === "talk" || Boolean(clipUrl));
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (!canPost || busy) return;
     setBusy(true);
     setError("");
-    const form = event.currentTarget;
-    const data = new FormData(form);
     const res = await fetch("/api/posts", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        body: data.get("body"),
+        body,
         kind,
-        clipUrl: clipUrl || data.get("clipUrl"),
+        clipUrl,
       }),
     });
     const payload = await res.json();
@@ -38,49 +41,41 @@ export function PostComposer({ me }: { me: Profile }) {
       setError(payload.error ?? "Could not post.");
       return;
     }
-    form.reset();
     setKind("talk");
     setClipUrl("");
     setBody("");
+    if (textRef.current) {
+      textRef.current.style.height = "auto";
+    }
     router.refresh();
   }
 
+  function grow(el: HTMLTextAreaElement) {
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+  }
+
   return (
-    <form onSubmit={onSubmit} className="card composer" aria-label="Create a post">
-      <div className="seg" role="tablist" aria-label="Post type">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={kind === "talk"}
-          onClick={() => setKind("talk")}
-          className={kind === "talk" ? "on on-blue" : ""}
-        >
-          talk
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={kind === "triller"}
-          onClick={() => setKind("triller")}
-          className={kind === "triller" ? "on on-orange" : ""}
-        >
-          triller
-        </button>
-      </div>
-      <div className="mt-4 flex gap-3">
-        <Avatar profile={me} />
+    <form
+      onSubmit={onSubmit}
+      className={`composer-home ${focus ? "focus" : ""}`}
+      aria-label="Create a post"
+    >
+      <div className="composer-row">
+        <Avatar profile={me} size={44} />
         <textarea
+          ref={textRef}
           name="body"
           required
-          rows={kind === "triller" ? 2 : 3}
+          rows={2}
           maxLength={2000}
           value={body}
-          placeholder={kind === "triller" ? "caption this clip" : "what's going on"}
-          className="grow"
+          placeholder="What's happening"
+          onFocus={() => setFocus(true)}
+          onBlur={() => setFocus(false)}
           onChange={(event) => {
             setBody(event.target.value);
-            event.target.style.height = "auto";
-            event.target.style.height = `${Math.min(event.target.scrollHeight, 220)}px`;
+            grow(event.target);
           }}
           onKeyDown={(event) => {
             if ((event.metaKey || event.ctrlKey) && event.key === "Enter") {
@@ -101,13 +96,28 @@ export function PostComposer({ me }: { me: Profile }) {
           />
         </div>
       </div>
-      <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="hint">
-          {body.length}/2000
-          <span className="kbd-hint"> · ctrl/⌘ enter</span>
-        </span>
-        <button disabled={busy} className="btn btn-yellow">
-          {busy ? "posting…" : "post"}
+      <div className="composer-tools">
+        <button
+          type="button"
+          className={`composer-tool ${kind === "talk" ? "on" : ""}`}
+          onClick={() => setKind("talk")}
+        >
+          talk
+        </button>
+        <button
+          type="button"
+          className={`composer-tool ${kind === "triller" ? "on orange" : ""}`}
+          onClick={() => {
+            setKind("triller");
+            setFocus(true);
+          }}
+        >
+          <ImagePlus size={16} strokeWidth={2} />
+          clip
+        </button>
+        <span className="composer-count">{body.length ? `${body.length}` : ""}</span>
+        <button disabled={busy || !canPost} className="btn btn-yellow composer-post">
+          {busy ? "…" : "Post"}
         </button>
       </div>
       <ErrorNote>{error}</ErrorNote>
@@ -120,6 +130,7 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
   const [open, setOpen] = useState(false);
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likeCount);
+  const mine = me?.id === post.userId;
 
   async function like() {
     if (!me) return;
@@ -159,6 +170,7 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
               </p>
             </div>
             {post.kind === "triller" && <span className="tag tag-orange ml-auto">triller</span>}
+            {mine ? <OwnerDelete href={`/api/posts/${post.id}`} /> : null}
           </div>
           <p className="mt-3 whitespace-pre-line text-[15px] leading-6">{post.body}</p>
           {post.clipUrl && (

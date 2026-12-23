@@ -12,8 +12,8 @@ export default async function Home() {
       <TopBar title="home" subtitle="talk or drop a clip." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
+      {viewer.profile && <PostComposer me={viewer.profile} />}
       <div className="feed space-y-3">
-        {viewer.profile && <PostComposer me={viewer.profile} />}
         {posts.map((post) => (
           <PostCard key={post.id} post={post} me={viewer.profile} />
         ))}
