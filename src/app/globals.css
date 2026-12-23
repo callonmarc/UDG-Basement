@@ -551,12 +551,27 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   font-weight: 600;
   color: var(--muted);
 }
+.owner-del {
+  padding: .2rem .45rem;
+}
 .owner-del:hover { color: var(--red); }
 .owner-del-ask {
   display: inline-flex;
-  gap: .55rem;
+  align-items: center;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  overflow: hidden;
+  background: #111;
+  gap: 0;
 }
-.owner-del-ask button:first-child { color: var(--red); }
+.owner-del-ask button {
+  min-height: 1.7rem;
+  padding: .2rem .7rem;
+}
+.owner-del-ask button:first-child {
+  color: var(--red);
+  border-right: 1px solid var(--line);
+}
 
 @keyframes fade {
   from { opacity: 0; }

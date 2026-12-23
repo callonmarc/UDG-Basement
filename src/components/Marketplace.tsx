@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ClipPicker, ClipWindowPlayer, type ClipLength } from "./ClipPicker";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
@@ -44,7 +44,9 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const [slot, setSlot] = useState<FeatureSlot>("verse");
   const [start, setStart] = useState(0);
   const [length, setLength] = useState<ClipLength>(20);
+  const local = useLocalClip();
   const isBeat = kind === "beat";
+  const clipSrc = local.src || fileUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -77,6 +79,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     setLength(20);
     setSide("need");
     setSlot("verse");
+    local.clear();
     router.refresh();
   }
 
@@ -98,15 +101,16 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
               hint="they hear the window you pick · mp3 / wav / m4a"
               value={fileUrl}
               preview={false}
-              onChange={(url, fileName) => {
-                setFileUrl(url);
+              onPick={(file) => {
+                local.pick(file);
                 setStart(0);
-                if (fileName && !title) setTitle(stem(fileName));
+                if (!title) setTitle(stem(file.name));
               }}
+              onChange={setFileUrl}
             />
           </div>
-          {fileUrl ? (
-            <ClipPicker key={fileUrl} src={fileUrl} start={start} length={length} onStart={setStart} onLength={setLength} />
+          {clipSrc ? (
+            <ClipPicker key={clipSrc} src={clipSrc} start={start} length={length} onStart={setStart} onLength={setLength} />
           ) : null}
         </>
       ) : (

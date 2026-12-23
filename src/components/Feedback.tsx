@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ClipPicker, ClipWindowPlayer, type ClipLength } from "./ClipPicker";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { timeAgo } from "@/lib/format";
@@ -20,6 +20,8 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
   const [title, setTitle] = useState("");
   const [start, setStart] = useState(0);
   const [length, setLength] = useState<ClipLength>(20);
+  const local = useLocalClip();
+  const clipSrc = local.src || audioUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -46,6 +48,7 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
     setTitle("");
     setStart(0);
     setLength(20);
+    local.clear();
     router.refresh();
   }
 
@@ -63,14 +66,15 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
         hint="mp3 / wav / m4a · drag the 20 or 30s they hear"
         value={audioUrl}
         preview={false}
-        onChange={(url, fileName) => {
-          setAudioUrl(url);
+        onPick={(file) => {
+          local.pick(file);
           setStart(0);
-          if (fileName && !title) setTitle(stem(fileName));
+          if (!title) setTitle(stem(file.name));
         }}
+        onChange={setAudioUrl}
       />
-      {audioUrl ? (
-        <ClipPicker key={audioUrl} src={audioUrl} start={start} length={length} onStart={setStart} onLength={setLength} />
+      {clipSrc ? (
+        <ClipPicker key={clipSrc} src={clipSrc} start={start} length={length} onStart={setStart} onLength={setLength} />
       ) : null}
       <input
         className="mt-2"

@@ -3,6 +3,23 @@
 import { useEffect, useRef, useState } from "react";
 import { clock } from "@/lib/format";
 
+export function useLocalClip() {
+  const [src, setSrc] = useState("");
+  function pick(file: File) {
+    setSrc((prev) => {
+      if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+      return URL.createObjectURL(file);
+    });
+  }
+  function clear() {
+    setSrc((prev) => {
+      if (prev.startsWith("blob:")) URL.revokeObjectURL(prev);
+      return "";
+    });
+  }
+  return { src, pick, clear };
+}
+
 export type ClipLength = 20 | 30;
 
 function wave(seed: string, n = 56) {
@@ -20,6 +37,16 @@ function clampStart(start: number, length: number, duration: number) {
   if (!duration) return 0;
   const max = Math.max(0, duration - Math.min(length, duration));
   return Math.min(Math.max(0, start), max);
+}
+
+function mediaSeconds(audio: HTMLAudioElement): number {
+  const duration = audio.duration;
+  if (Number.isFinite(duration) && duration > 0) return duration;
+  if (audio.seekable.length > 0) {
+    const end = audio.seekable.end(audio.seekable.length - 1);
+    if (Number.isFinite(end) && end > 0) return end;
+  }
+  return 0;
 }
 
 export function ClipPicker({
@@ -45,17 +72,20 @@ export function ClipPicker({
     const audio = audioRef.current;
     if (!audio) return;
     const sync = () => {
-      if (Number.isFinite(audio.duration) && audio.duration > 0) setDuration(audio.duration);
+      const seconds = mediaSeconds(audio);
+      if (seconds) setDuration(seconds);
     };
     audio.addEventListener("loadedmetadata", sync);
     audio.addEventListener("durationchange", sync);
     audio.addEventListener("canplay", sync);
+    audio.addEventListener("canplaythrough", sync);
     if (audio.readyState >= 1) sync();
     else audio.load();
     return () => {
       audio.removeEventListener("loadedmetadata", sync);
       audio.removeEventListener("durationchange", sync);
       audio.removeEventListener("canplay", sync);
+      audio.removeEventListener("canplaythrough", sync);
     };
   }, [src]);
 
