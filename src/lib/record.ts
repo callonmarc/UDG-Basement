@@ -101,6 +101,38 @@ export async function hearSong(song: HTMLAudioElement | null) {
   song.muted = false;
   song.defaultMuted = false;
   song.volume = 1;
+  if (!song.paused) return;
+  await song.play().catch(() => undefined);
+}
+
+export function holdSong(song: HTMLAudioElement | null, time?: number) {
+  if (!song) return;
+  song.pause();
+  if (time == null || !Number.isFinite(time)) return;
+  if (Math.abs(song.currentTime - time) > 0.04) {
+    try {
+      song.currentTime = Math.max(0, time);
+    } catch {
+      /* song metadata is not ready yet */
+    }
+  }
+}
+
+export async function cueSong(song: HTMLAudioElement | null, time: number, rate = 1) {
+  if (!song) return;
+  unlockAudio();
+  song.muted = false;
+  song.defaultMuted = false;
+  song.volume = 1;
+  song.playbackRate = rate || 1;
+  if (Math.abs(song.currentTime - time) > 0.08) {
+    try {
+      song.currentTime = Math.max(0, time);
+    } catch {
+      /* song metadata is not ready yet */
+    }
+  }
+  if (!song.paused) return;
   await song.play().catch(() => undefined);
 }
 
@@ -130,13 +162,14 @@ export async function mixSong(
   songUrl: string,
   start: number,
   rate: number,
-): Promise<{ stream: MediaStream; close: () => void }> {
+): Promise<{ stream: MediaStream; start: () => void; close: () => void }> {
   const video = cam.getVideoTracks()[0];
   const mic = cam.getAudioTracks()[0];
-  if (!songUrl || !video) return { stream: cam, close: () => undefined };
+  const idle = { stream: cam, start: () => undefined, close: () => undefined };
+  if (!songUrl || !video) return idle;
   const ctx = unlockAudio();
   const buffer = ctx ? await decodeSong(songUrl) : null;
-  if (!ctx || !buffer) return { stream: cam, close: () => undefined };
+  if (!ctx || !buffer) return idle;
   try {
     await ctx.resume();
     const dest = ctx.createMediaStreamDestination();
@@ -153,11 +186,16 @@ export async function mixSong(
     source.playbackRate.value = rate || 1;
     source.connect(songGain);
     const offset = Math.min(Math.max(0, start), Math.max(0, buffer.duration - 0.05));
-    source.start(0, offset);
+    let started = false;
     const audio = dest.stream.getAudioTracks()[0];
     const stream = new MediaStream(audio ? [video, audio] : [video]);
     return {
       stream,
+      start: () => {
+        if (started) return;
+        started = true;
+        source.start(0, offset);
+      },
       close: () => {
         try {
           source.stop();
@@ -175,7 +213,7 @@ export async function mixSong(
       },
     };
   } catch {
-    return { stream: cam, close: () => undefined };
+    return idle;
   }
 }
 
