@@ -1,4 +1,4 @@
-import { FxStage, type EditFx, type FrameOpts } from "./fx";
+import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip } from "./fx";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import { LOOKS, type Look } from "./looks";
 
@@ -149,7 +149,7 @@ export function startCanvasPump(
 }
 
 export async function bakeClip(input: {
-  takes: { url: string; start: number; length: number; speed: number }[];
+  takes: { url: string; start: number; length: number; speed: number; fx?: FxClip[] }[];
   look: Look;
   intensity: number;
   text: string;
@@ -199,7 +199,7 @@ export async function bakeClip(input: {
   });
   rec.start(200);
 
-  const draw = () => {
+  const draw = (fx?: FxClip[]) => {
     drawCover(canvas, video, {
       mirror: false,
       zoom: 1,
@@ -208,7 +208,7 @@ export async function bakeClip(input: {
       text: input.text,
       textPos: input.textPos,
       textColor: input.textColor,
-      edit: input.edit,
+      edit: fx ? fxAt(fx, video.currentTime) : input.edit,
       instant: true,
     });
   };
@@ -225,7 +225,7 @@ export async function bakeClip(input: {
       const holdUntil = performance.now() + 1000;
       await new Promise<void>((resolve) => {
         const hold = () => {
-          draw();
+          draw(take.fx);
           if (performance.now() >= holdUntil) resolve();
           else window.requestAnimationFrame(hold);
         };
@@ -237,7 +237,7 @@ export async function bakeClip(input: {
       for (let t = end; t >= take.start; t -= 1 / 24) {
         video.currentTime = Math.max(take.start, t);
         await waitSeek(video);
-        draw();
+        draw(take.fx);
         await new Promise((resolve) => window.setTimeout(resolve, 1000 / 24));
       }
       continue;
@@ -252,7 +252,7 @@ export async function bakeClip(input: {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
         }
-        draw();
+        draw(take.fx);
         if (video.ended || video.currentTime >= end - 0.04) {
           video.pause();
           resolve();
