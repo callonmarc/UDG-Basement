@@ -1,7 +1,122 @@
-export type CreatorRole = 'Artist' | 'Producer' | 'Songwriter' | 'Engineer' | 'DJ';
-export type User = { id: string; displayName: string; username: string; avatar: string; banner: string; role: CreatorRole; verified?: boolean; location: string; bio: string; genres: string[]; followers: number; following: number; links: string[] };
-export type Song = { id: string; userId: string; title: string; artist: string; coverArt: string; audioUrl?: string; duration: string; genre: string; description: string; tags: string[]; createdAt: string };
-export type Post = { id: string; userId: string; body: string; type: 'text'|'music'|'triller'|'image'; createdAt: string; songId?: string; mediaUrl?: string; stats: { likes: number; comments: number; reposts: number; shares: number } };
-export type FeatureListing = { id: string; userId: string; title: string; project: string; description: string; genre: string; price: string; paid: boolean; availability: string };
-export type BeatListing = { id: string; userId: string; title: string; songId: string; bpm: number; musicalKey: string; price: string; licenseType: string; description: string };
-export type FeedbackSubmission = { id: string; songId: string; userId: string; prompt: string; startSecond: number; requiredSeconds: number; responses: number; status: 'queued'|'reviewing'|'complete' };
+export const ROLES = ["Artist", "Producer", "Songwriter", "Engineer", "DJ"] as const;
+export type CreatorRole = (typeof ROLES)[number];
+
+export const PAYOUT_METHODS = [
+  { id: "cashapp", label: "Cash App" },
+  { id: "paypal", label: "PayPal" },
+  { id: "venmo", label: "Venmo" },
+  { id: "zelle", label: "Zelle" },
+  { id: "applecash", label: "Apple Cash" },
+  { id: "other", label: "Other link / handle" },
+  { id: "dm", label: "I'll handle it in DMs" },
+] as const;
+export type PayoutMethod = (typeof PAYOUT_METHODS)[number]["id"];
+
+export const FEEDBACK_EMOJIS = ["🔥", "💯", "🧊", "🤯", "💛", "👀", "🛠️"] as const;
+
+export type Profile = {
+  id: string;
+  identitySub: string;
+  stage: string;
+  username: string;
+  displayName: string;
+  role: CreatorRole;
+  bio: string;
+  location: string;
+  genres: string[];
+  avatarHue: number;
+  payoutMethod: PayoutMethod;
+  payoutHandle: string;
+  createdAt: string;
+  followers?: number;
+  following?: number;
+};
+
+export type Post = {
+  id: string;
+  userId: string;
+  body: string;
+  kind: "talk" | "triller";
+  clipUrl: string | null;
+  createdAt: string;
+  likeCount: number;
+  commentCount: number;
+  liked: boolean;
+  author: Profile;
+  comments: Comment[];
+};
+
+export type Comment = {
+  id: string;
+  userId: string;
+  body: string;
+  createdAt: string;
+  author: Profile;
+};
+
+export type Listing = {
+  id: string;
+  userId: string;
+  kind: "feature" | "beat";
+  title: string;
+  project: string;
+  description: string;
+  genre: string;
+  priceCents: number | null;
+  bpm: number | null;
+  musicalKey: string | null;
+  licenseType: string | null;
+  previewUrl: string | null;
+  availability: string;
+  createdAt: string;
+  author: Profile;
+  inquired: boolean;
+};
+
+export type FeedbackTrack = {
+  id: string;
+  userId: string;
+  title: string;
+  audioUrl: string;
+  startSecond: number;
+  prompt: string;
+  createdAt: string;
+  author: Profile;
+  responseCount: number;
+  reviewed: boolean;
+  listening: boolean;
+  reviews: FeedbackReview[];
+};
+
+export type FeedbackReview = {
+  id: string;
+  reviewerId: string;
+  body: string;
+  reaction: string | null;
+  createdAt: string;
+  author: Profile;
+};
+
+export type Inquiry = {
+  id: string;
+  listingId: string;
+  listingTitle: string;
+  listingKind: "feature" | "beat";
+  note: string;
+  createdAt: string;
+  buyer: Profile;
+};
+
+export type Viewer = {
+  signedIn: boolean;
+  simulated: boolean;
+  name: string;
+  needsSetup: boolean;
+  profile: Profile | null;
+};
+
+export type FeedbackCredit = {
+  submissions: number;
+  reviews: number;
+  canSubmit: boolean;
+};

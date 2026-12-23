@@ -1,0 +1,55 @@
+import { PAYOUT_METHODS, type PayoutMethod } from "./types";
+
+export function timeAgo(iso: string): string {
+  const then = new Date(iso).getTime();
+  const delta = Math.max(0, Date.now() - then);
+  const minutes = Math.floor(delta / 60000);
+  if (minutes < 1) return "now";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d`;
+  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+}
+
+export function money(cents: number | null): string {
+  if (cents === null || cents === undefined) return "Free";
+  return `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
+}
+
+export function payoutLabel(method: PayoutMethod): string {
+  return PAYOUT_METHODS.find((item) => item.id === method)?.label ?? "DMs";
+}
+
+export function initials(name: string): string {
+  const parts = name.trim().split(/\s+/).slice(0, 2);
+  return parts.map((part) => part[0]?.toUpperCase() ?? "").join("") || "?";
+}
+
+export function youtubeId(url: string): string | null {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname === "youtu.be") return parsed.pathname.slice(1).slice(0, 11) || null;
+    if (parsed.hostname.includes("youtube.com")) {
+      if (parsed.searchParams.get("v")) return parsed.searchParams.get("v");
+      const parts = parsed.pathname.split("/").filter(Boolean);
+      if ((parts[0] === "shorts" || parts[0] === "embed") && parts[1]) return parts[1].slice(0, 11);
+    }
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+export function isVideoFile(url: string): boolean {
+  return /\.(mp4|webm|ogg|mov)(\?|$)/i.test(url);
+}
+
+export function isAudioFile(url: string): boolean {
+  return /\.(mp3|wav|ogg|m4a|aac|flac)(\?|$)/i.test(url);
+}
+
+export function slugifyUsername(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20);
+}

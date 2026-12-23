@@ -1,2 +1,23 @@
-import { TopBar } from '@/components/AppShell'; import { FeatureCard } from '@/components/Marketplace'; import { features } from '@/lib/mock-data';
-export default function Features(){return <><TopBar title="Features" subtitle="Open verses, collab calls, and paid/free feature opportunities."/><div className="grid gap-4 lg:grid-cols-2">{features.map(f=><FeatureCard key={f.id} item={f}/>)}</div></>}
+import { Empty, SetupBanner, TopBar } from "@/components/AppShell";
+import { ListingCard, ListingComposer } from "@/components/Marketplace";
+import { listListings } from "@/lib/queries";
+import { pageViewer } from "@/lib/session";
+
+export default async function FeaturesPage() {
+  const viewer = await pageViewer();
+  const stage = viewer.profile?.stage ?? "production";
+  const items = await listListings(stage, "feature", viewer.profile?.id ?? null);
+  return (
+    <>
+      <TopBar title="features" subtitle="sell a verse or post a free open." />
+      <SetupBanner needsSetup={viewer.needsSetup} />
+      {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}
+      <div className="grid gap-3 lg:grid-cols-2">
+        {items.map((item) => (
+          <ListingCard key={item.id} item={item} me={viewer.profile} />
+        ))}
+      </div>
+      {items.length === 0 && <Empty title="no features up" hint="post a paid feature or a free open." />}
+    </>
+  );
+}

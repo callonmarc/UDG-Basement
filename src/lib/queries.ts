@@ -1,0 +1,674 @@
+import { randomUUID } from "node:crypto";
+import { sql } from "./db";
+import { slugifyUsername } from "./format";
+import type {
+  Comment,
+  CreatorRole,
+  FeedbackCredit,
+  FeedbackReview,
+  FeedbackTrack,
+  Inquiry,
+  Listing,
+  PayoutMethod,
+  Post,
+  Profile,
+} from "./types";
+import { PAYOUT_METHODS, ROLES } from "./types";
+
+type ProfileRow = {
+  id: string;
+  identity_sub: string;
+  stage: string;
+  username: string;
+  display_name: string;
+  role: string;
+  bio: string;
+  location: string;
+  genres: string[] | string;
+  avatar_hue: number;
+  payout_method: string;
+  payout_handle: string;
+  created_at: Date | string;
+  followers?: string | number;
+  following?: string | number;
+};
+
+function genresOf(value: string[] | string): string[] {
+  if (Array.isArray(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.replace(/^{|}$/g, "");
+    if (!trimmed) return [];
+    return trimmed.split(",").map((part) => part.replace(/^"|"$/g, "").trim()).filter(Boolean);
+  }
+  return [];
+}
+
+function iso(value: Date | string): string {
+  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
+}
+
+function mapProfile(row: ProfileRow): Profile {
+  return {
+    id: row.id,
+    identitySub: row.identity_sub,
+    stage: row.stage,
+    username: row.username,
+    displayName: row.display_name,
+    role: (ROLES as readonly string[]).includes(row.role) ? (row.role as CreatorRole) : "Artist",
+    bio: row.bio,
+    location: row.location,
+    genres: genresOf(row.genres),
+    avatarHue: Number(row.avatar_hue) || 140,
+    payoutMethod: (PAYOUT_METHODS.some((item) => item.id === row.payout_method)
+      ? row.payout_method
+      : "dm") as PayoutMethod,
+    payoutHandle: row.payout_handle,
+    createdAt: iso(row.created_at),
+    followers: row.followers === undefined ? undefined : Number(row.followers),
+    following: row.following === undefined ? undefined : Number(row.following),
+  };
+}
+
+const PROFILE_SELECT = `id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle, created_at`;
+
+export async function findProfileByIdentity(sub: string, stage: string): Promise<Profile | null> {
+  const rows = await sql<ProfileRow>(
+    `select ${PROFILE_SELECT} from profiles where identity_sub = $1 and stage = $2`,
+    [sub, stage],
+  );
+  return rows[0] ? mapProfile(rows[0]) : null;
+}
+
+export async function findProfileByUsername(username: string, stage: string): Promise<Profile | null> {
+  const rows = await sql<ProfileRow>(
+    `select p.*,
+      (select count(*) from follows f where f.following_id = p.id) as followers,
+      (select count(*) from follows f where f.follower_id = p.id) as following
+     from profiles p
+     where lower(p.username) = lower($1) and (p.stage = $2 or p.stage = 'seed')
+     order by case when p.stage = $2 then 0 else 1 end
+     limit 1`,
+    [username, stage],
+  );
+  return rows[0] ? mapProfile(rows[0]) : null;
+}
+
+export async function listProfiles(stage: string): Promise<Profile[]> {
+  const rows = await sql<ProfileRow>(
+    `select p.*,
+      (select count(*) from follows f where f.following_id = p.id) as followers,
+      (select count(*) from follows f where f.follower_id = p.id) as following
+     from profiles p
+     where p.stage = $1 or p.stage = 'seed'
+     order by p.created_at desc`,
+    [stage],
+  );
+  return rows.map(mapProfile);
+}
+
+export async function usernameTaken(username: string, stage: string, exceptId?: string) {
+  const rows = await sql<{ id: string }>(
+    `select id from profiles where lower(username) = lower($1) and stage = $2 and ($3::text is null or id <> $3)`,
+    [username, stage, exceptId ?? null],
+  );
+  return rows.length > 0;
+}
+
+export async function upsertProfile(input: {
+  identitySub: string;
+  stage: string;
+  username: string;
+  displayName: string;
+  role: CreatorRole;
+  bio: string;
+  location: string;
+  genres: string[];
+  payoutMethod: PayoutMethod;
+  payoutHandle: string;
+  existing?: Profile | null;
+}): Promise<Profile> {
+  const username = slugifyUsername(input.username);
+  if (username.length < 3) throw new Error("Username needs at least 3 letters or numbers.");
+  if (await usernameTaken(username, input.stage, input.existing?.id)) {
+    throw new Error("That username is taken.");
+  }
+  const hue = input.existing?.avatarHue ?? 20 + Math.abs(hash(input.identitySub)) % 320;
+  if (input.existing) {
+    const rows = await sql<ProfileRow>(
+      `update profiles set username = $1, display_name = $2, role = $3, bio = $4, location = $5,
+        genres = $6, payout_method = $7, payout_handle = $8
+       where id = $9
+       returning ${PROFILE_SELECT}`,
+      [
+        username,
+        input.displayName.slice(0, 40),
+        input.role,
+        input.bio.slice(0, 280),
+        input.location.slice(0, 80),
+        input.genres.slice(0, 8),
+        input.payoutMethod,
+        input.payoutHandle.slice(0, 80),
+        input.existing.id,
+      ],
+    );
+    return mapProfile(rows[0]);
+  }
+  const id = randomUUID();
+  const rows = await sql<ProfileRow>(
+    `insert into profiles (id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+     returning ${PROFILE_SELECT}`,
+    [
+      id,
+      input.identitySub,
+      input.stage,
+      username,
+      input.displayName.slice(0, 40),
+      input.role,
+      input.bio.slice(0, 280),
+      input.location.slice(0, 80),
+      input.genres.slice(0, 8),
+      hue,
+      input.payoutMethod,
+      input.payoutHandle.slice(0, 80),
+    ],
+  );
+  return mapProfile(rows[0]);
+}
+
+function hash(value: string): number {
+  let n = 0;
+  for (let i = 0; i < value.length; i++) n = (n * 31 + value.charCodeAt(i)) | 0;
+  return n;
+}
+
+type PostRow = ProfileRow & {
+  post_id: string;
+  user_id: string;
+  body: string;
+  kind: "talk" | "triller";
+  clip_url: string | null;
+  post_created: Date | string;
+  like_count: string | number;
+  comment_count: string | number;
+  liked: boolean;
+};
+
+export async function listPosts(stage: string, viewerId: string | null, username?: string): Promise<Post[]> {
+  const rows = await sql<PostRow>(
+    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.created_at as post_created,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      (select count(*) from post_likes l where l.post_id = p.id) as like_count,
+      (select count(*) from post_comments c where c.post_id = p.id) as comment_count,
+      exists(select 1 from post_likes l where l.post_id = p.id and l.user_id = $2) as liked
+     from posts p
+     join profiles pr on pr.id = p.user_id
+     where (p.stage = $1 or p.stage = 'seed')
+       and ($3::text is null or lower(pr.username) = lower($3))
+     order by p.created_at desc
+     limit 80`,
+    [stage, viewerId, username ?? null],
+  );
+  const posts = rows.map((row) => ({
+    id: row.post_id,
+    userId: row.user_id,
+    body: row.body,
+    kind: row.kind,
+    clipUrl: row.clip_url,
+    createdAt: iso(row.post_created),
+    likeCount: Number(row.like_count),
+    commentCount: Number(row.comment_count),
+    liked: Boolean(row.liked),
+    author: mapProfile(row),
+    comments: [] as Comment[],
+  }));
+  if (posts.length === 0) return posts;
+  const comments = await sql<
+    ProfileRow & { comment_id: string; post_id: string; user_id: string; body: string; comment_created: Date | string }
+  >(
+    `select c.id as comment_id, c.post_id, c.user_id, c.body, c.created_at as comment_created,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at
+     from post_comments c
+     join profiles pr on pr.id = c.user_id
+     where c.post_id = any($1::text[])
+     order by c.created_at asc`,
+    [posts.map((post) => post.id)],
+  );
+  const byPost = new Map<string, Comment[]>();
+  for (const row of comments) {
+    const list = byPost.get(row.post_id) ?? [];
+    list.push({
+      id: row.comment_id,
+      userId: row.user_id,
+      body: row.body,
+      createdAt: iso(row.comment_created),
+      author: mapProfile(row),
+    });
+    byPost.set(row.post_id, list);
+  }
+  return posts.map((post) => ({ ...post, comments: byPost.get(post.id) ?? [] }));
+}
+
+export async function createPost(input: {
+  userId: string;
+  stage: string;
+  body: string;
+  kind: "talk" | "triller";
+  clipUrl: string | null;
+}): Promise<void> {
+  await sql(
+    `insert into posts (id, user_id, stage, body, kind, clip_url) values ($1,$2,$3,$4,$5,$6)`,
+    [randomUUID(), input.userId, input.stage, input.body, input.kind, input.clipUrl],
+  );
+}
+
+export async function toggleLike(postId: string, userId: string): Promise<boolean> {
+  const existing = await sql<{ post_id: string }>(
+    `select post_id from post_likes where post_id = $1 and user_id = $2`,
+    [postId, userId],
+  );
+  if (existing[0]) {
+    await sql(`delete from post_likes where post_id = $1 and user_id = $2`, [postId, userId]);
+    return false;
+  }
+  await sql(`insert into post_likes (post_id, user_id) values ($1,$2)`, [postId, userId]);
+  return true;
+}
+
+export async function addComment(postId: string, userId: string, body: string): Promise<void> {
+  await sql(`insert into post_comments (id, post_id, user_id, body) values ($1,$2,$3,$4)`, [
+    randomUUID(),
+    postId,
+    userId,
+    body,
+  ]);
+}
+
+export async function toggleFollow(followerId: string, username: string, stage: string): Promise<boolean> {
+  const target = await findProfileByUsername(username, stage);
+  if (!target || target.id === followerId) throw new Error("Can't follow that profile.");
+  const existing = await sql<{ follower_id: string }>(
+    `select follower_id from follows where follower_id = $1 and following_id = $2`,
+    [followerId, target.id],
+  );
+  if (existing[0]) {
+    await sql(`delete from follows where follower_id = $1 and following_id = $2`, [followerId, target.id]);
+    return false;
+  }
+  await sql(`insert into follows (follower_id, following_id) values ($1,$2)`, [followerId, target.id]);
+  return true;
+}
+
+export async function isFollowing(followerId: string, targetId: string): Promise<boolean> {
+  const rows = await sql<{ follower_id: string }>(
+    `select follower_id from follows where follower_id = $1 and following_id = $2`,
+    [followerId, targetId],
+  );
+  return rows.length > 0;
+}
+
+type ListingRow = ProfileRow & {
+  listing_id: string;
+  user_id: string;
+  kind: "feature" | "beat";
+  title: string;
+  project: string;
+  description: string;
+  genre: string;
+  price_cents: number | null;
+  bpm: number | null;
+  musical_key: string | null;
+  license_type: string | null;
+  preview_url: string | null;
+  availability: string;
+  listing_created: Date | string;
+  inquired: boolean;
+};
+
+function mapListing(row: ListingRow): Listing {
+  return {
+    id: row.listing_id,
+    userId: row.user_id,
+    kind: row.kind,
+    title: row.title,
+    project: row.project,
+    description: row.description,
+    genre: row.genre,
+    priceCents: row.price_cents === null || row.price_cents === undefined ? null : Number(row.price_cents),
+    bpm: row.bpm === null || row.bpm === undefined ? null : Number(row.bpm),
+    musicalKey: row.musical_key,
+    licenseType: row.license_type,
+    previewUrl: row.preview_url,
+    availability: row.availability,
+    createdAt: iso(row.listing_created),
+    author: mapProfile(row),
+    inquired: Boolean(row.inquired),
+  };
+}
+
+export async function listListings(
+  stage: string,
+  kind: "feature" | "beat",
+  viewerId: string | null,
+): Promise<Listing[]> {
+  const rows = await sql<ListingRow>(
+    `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.availability,
+      l.created_at as listing_created,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      exists(select 1 from inquiries i where i.listing_id = l.id and i.buyer_id = $3) as inquired
+     from listings l
+     join profiles pr on pr.id = l.user_id
+     where (l.stage = $1 or l.stage = 'seed') and l.kind = $2
+     order by l.created_at desc`,
+    [stage, kind, viewerId],
+  );
+  return rows.map(mapListing);
+}
+
+export async function getListing(id: string, viewerId: string | null): Promise<Listing | null> {
+  const rows = await sql<ListingRow>(
+    `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.availability,
+      l.created_at as listing_created,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      exists(select 1 from inquiries i where i.listing_id = l.id and i.buyer_id = $2) as inquired
+     from listings l
+     join profiles pr on pr.id = l.user_id
+     where l.id = $1`,
+    [id, viewerId],
+  );
+  return rows[0] ? mapListing(rows[0]) : null;
+}
+
+export async function createListing(input: {
+  userId: string;
+  stage: string;
+  kind: "feature" | "beat";
+  title: string;
+  project: string;
+  description: string;
+  genre: string;
+  priceCents: number | null;
+  bpm: number | null;
+  musicalKey: string | null;
+  licenseType: string | null;
+  previewUrl: string | null;
+  availability: string;
+}): Promise<void> {
+  await sql(
+    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, preview_url, availability)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
+    [
+      randomUUID(),
+      input.userId,
+      input.stage,
+      input.kind,
+      input.title,
+      input.project,
+      input.description,
+      input.genre,
+      input.priceCents,
+      input.bpm,
+      input.musicalKey,
+      input.licenseType,
+      input.previewUrl,
+      input.availability,
+    ],
+  );
+}
+
+export async function createInquiry(listingId: string, buyerId: string, note: string): Promise<void> {
+  const listing = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [listingId]);
+  if (!listing[0]) throw new Error("Listing is gone.");
+  if (listing[0].user_id === buyerId) throw new Error("That's your own listing.");
+  await sql(
+    `insert into inquiries (id, listing_id, buyer_id, note) values ($1,$2,$3,$4)
+     on conflict (listing_id, buyer_id) do update set note = excluded.note`,
+    [randomUUID(), listingId, buyerId, note],
+  );
+}
+
+export async function listInquiries(sellerId: string): Promise<Inquiry[]> {
+  const rows = await sql<
+    ProfileRow & {
+      inquiry_id: string;
+      listing_id: string;
+      listing_title: string;
+      listing_kind: "feature" | "beat";
+      note: string;
+      inquiry_created: Date | string;
+    }
+  >(
+    `select i.id as inquiry_id, i.listing_id, i.note, i.created_at as inquiry_created,
+      l.title as listing_title, l.kind as listing_kind,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at
+     from inquiries i
+     join listings l on l.id = i.listing_id
+     join profiles pr on pr.id = i.buyer_id
+     where l.user_id = $1
+     order by i.created_at desc`,
+    [sellerId],
+  );
+  return rows.map((row) => ({
+    id: row.inquiry_id,
+    listingId: row.listing_id,
+    listingTitle: row.listing_title,
+    listingKind: row.listing_kind,
+    note: row.note,
+    createdAt: iso(row.inquiry_created),
+    buyer: mapProfile(row),
+  }));
+}
+
+export async function feedbackCredit(userId: string): Promise<FeedbackCredit> {
+  const submitted = await sql<{ n: string | number }>(
+    `select count(*) as n from feedback_tracks where user_id = $1`,
+    [userId],
+  );
+  const reviewed = await sql<{ n: string | number }>(
+    `select count(*) as n from feedback_reviews where reviewer_id = $1`,
+    [userId],
+  );
+  const others = await sql<{ n: string | number }>(
+    `select count(*) as n from feedback_tracks where user_id <> $1`,
+    [userId],
+  );
+  const submissions = Number(submitted[0]?.n ?? 0);
+  const reviews = Number(reviewed[0]?.n ?? 0);
+  const otherCount = Number(others[0]?.n ?? 0);
+  return {
+    submissions,
+    reviews,
+    canSubmit: submissions < reviews + 1 || otherCount === 0,
+  };
+}
+
+type TrackRow = ProfileRow & {
+  track_id: string;
+  user_id: string;
+  title: string;
+  audio_url: string;
+  start_second: number;
+  prompt: string;
+  track_created: Date | string;
+  response_count: string | number;
+  reviewed: boolean;
+  listening: boolean;
+};
+
+export async function listFeedback(stage: string, viewerId: string | null): Promise<FeedbackTrack[]> {
+  const rows = await sql<TrackRow>(
+    `select t.id as track_id, t.user_id, t.title, t.audio_url, t.start_second, t.prompt,
+      t.created_at as track_created,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at,
+      (select count(*) from feedback_reviews r where r.track_id = t.id) as response_count,
+      exists(select 1 from feedback_reviews r where r.track_id = t.id and r.reviewer_id = $2) as reviewed,
+      exists(select 1 from feedback_listens l where l.track_id = t.id and l.listener_id = $2) as listening
+     from feedback_tracks t
+     join profiles pr on pr.id = t.user_id
+     where t.stage = $1 or t.stage = 'seed'
+     order by t.created_at desc`,
+    [stage, viewerId],
+  );
+  const tracks = rows.map((row) => ({
+    id: row.track_id,
+    userId: row.user_id,
+    title: row.title,
+    audioUrl: row.audio_url,
+    startSecond: Number(row.start_second) || 0,
+    prompt: row.prompt,
+    createdAt: iso(row.track_created),
+    author: mapProfile(row),
+    responseCount: Number(row.response_count),
+    reviewed: Boolean(row.reviewed),
+    listening: Boolean(row.listening),
+    reviews: [] as FeedbackReview[],
+  }));
+  if (tracks.length === 0) return tracks;
+  const reviews = await sql<
+    ProfileRow & {
+      review_id: string;
+      track_id: string;
+      reviewer_id: string;
+      body: string;
+      reaction: string | null;
+      review_created: Date | string;
+    }
+  >(
+    `select r.id as review_id, r.track_id, r.reviewer_id, r.body, r.reaction, r.created_at as review_created,
+      pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
+      pr.genres, pr.avatar_hue, pr.payout_method, pr.payout_handle, pr.created_at
+     from feedback_reviews r
+     join profiles pr on pr.id = r.reviewer_id
+     where r.track_id = any($1::text[])
+     order by r.created_at asc`,
+    [tracks.map((track) => track.id)],
+  );
+  const byTrack = new Map<string, FeedbackReview[]>();
+  for (const row of reviews) {
+    const list = byTrack.get(row.track_id) ?? [];
+    list.push({
+      id: row.review_id,
+      reviewerId: row.reviewer_id,
+      body: row.body,
+      reaction: row.reaction,
+      createdAt: iso(row.review_created),
+      author: mapProfile(row),
+    });
+    byTrack.set(row.track_id, list);
+  }
+  return tracks.map((track) => ({ ...track, reviews: byTrack.get(track.id) ?? [] }));
+}
+
+export async function createFeedbackTrack(input: {
+  userId: string;
+  stage: string;
+  title: string;
+  audioUrl: string;
+  startSecond: number;
+  prompt: string;
+}): Promise<void> {
+  const credit = await feedbackCredit(input.userId);
+  if (!credit.canSubmit) {
+    throw new Error("Listen to 20 seconds of someone else's song and leave a reaction or comment first.");
+  }
+  await sql(
+    `insert into feedback_tracks (id, user_id, stage, title, audio_url, start_second, prompt)
+     values ($1,$2,$3,$4,$5,$6,$7)`,
+    [
+      randomUUID(),
+      input.userId,
+      input.stage,
+      input.title,
+      input.audioUrl,
+      Math.max(0, input.startSecond),
+      input.prompt,
+    ],
+  );
+}
+
+export async function startFeedbackListen(trackId: string, listenerId: string): Promise<void> {
+  const track = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [trackId]);
+  if (!track[0]) throw new Error("Track is gone.");
+  if (track[0].user_id === listenerId) throw new Error("That's your own clip.");
+  await sql(
+    `insert into feedback_listens (track_id, listener_id) values ($1,$2)
+     on conflict (track_id, listener_id) do nothing`,
+    [trackId, listenerId],
+  );
+}
+
+export async function submitFeedbackReview(input: {
+  trackId: string;
+  reviewerId: string;
+  body: string;
+  reaction: string | null;
+}): Promise<void> {
+  if (!input.body && !input.reaction) throw new Error("Leave a comment or tap an emoji.");
+  const track = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [
+    input.trackId,
+  ]);
+  if (!track[0]) throw new Error("Track is gone.");
+  if (track[0].user_id === input.reviewerId) throw new Error("That's your own clip.");
+  const listen = await sql<{ started_at: Date | string }>(
+    `select started_at from feedback_listens where track_id = $1 and listener_id = $2`,
+    [input.trackId, input.reviewerId],
+  );
+  if (!listen[0]) throw new Error("Hit play and listen to the 20 seconds they picked first.");
+  const started = new Date(listen[0].started_at).getTime();
+  if (Date.now() - started < 18_000) {
+    throw new Error("Finish the 20 seconds they picked before you react.");
+  }
+  await sql(
+    `insert into feedback_reviews (id, track_id, reviewer_id, body, reaction) values ($1,$2,$3,$4,$5)`,
+    [randomUUID(), input.trackId, input.reviewerId, input.body, input.reaction],
+  );
+}
+
+export async function saveShowInterest(userId: string, city: string, note: string): Promise<void> {
+  await sql(
+    `insert into show_interest (user_id, city, note) values ($1,$2,$3)
+     on conflict (user_id) do update set city = excluded.city, note = excluded.note`,
+    [userId, city, note],
+  );
+}
+
+export async function hasShowInterest(userId: string): Promise<boolean> {
+  const rows = await sql<{ user_id: string }>(`select user_id from show_interest where user_id = $1`, [
+    userId,
+  ]);
+  return rows.length > 0;
+}
+
+export async function searchAll(stage: string, q: string) {
+  const like = `%${q.toLowerCase()}%`;
+  const people = await sql<ProfileRow>(
+    `select ${PROFILE_SELECT} from profiles
+     where (stage = $1 or stage = 'seed')
+       and (lower(username) like $2 or lower(display_name) like $2 or lower(role) like $2
+            or lower(location) like $2 or lower(array_to_string(genres, ',')) like $2)
+     limit 12`,
+    [stage, like],
+  );
+  const listings = await sql<{ id: string; title: string; kind: string; genre: string }>(
+    `select id, title, kind, genre from listings
+     where (stage = $1 or stage = 'seed')
+       and (lower(title) like $2 or lower(description) like $2 or lower(genre) like $2)
+     limit 12`,
+    [stage, like],
+  );
+  const tracks = await sql<{ id: string; title: string }>(
+    `select id, title from feedback_tracks
+     where (stage = $1 or stage = 'seed') and lower(title) like $2
+     limit 8`,
+    [stage, like],
+  );
+  return { people: people.map(mapProfile), listings, tracks };
+}

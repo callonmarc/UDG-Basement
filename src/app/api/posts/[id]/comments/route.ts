@@ -1,0 +1,13 @@
+import { requireProfile } from "../../../../../lib/api";
+import { bad, json, readBody, str } from "../../../../../lib/http";
+import { addComment } from "../../../../../lib/queries";
+
+export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
+  const ctx = await requireProfile(request);
+  if (ctx instanceof Response) return ctx;
+  const { id } = await params;
+  const text = str((await readBody(request)).body, 1000);
+  if (!text) return bad("Write a comment.");
+  await addComment(id, ctx.profile.id, text);
+  return json({ ok: true });
+}
