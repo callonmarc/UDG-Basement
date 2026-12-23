@@ -1,21 +1,25 @@
-import { requireIdentity } from "../../../../cursor/identity";
+import { actorFromRequest, profileForActor } from "../../../lib/auth";
+import { csrfOk } from "../../../lib/csrf";
 import { json, readBody, str } from "../../../lib/http";
-import { findProfileByIdentity, upsertProfile } from "../../../lib/queries";
-import { stageOf, toViewer } from "../../../lib/session";
+import { upsertProfile } from "../../../lib/queries";
+import { toViewer } from "../../../lib/session";
 import { PAYOUT_METHODS, ROLES, type CreatorRole, type PayoutMethod } from "../../../lib/types";
 
 export async function GET(request: Request) {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
-  const profile = await findProfileByIdentity(identity.sub, stageOf(identity));
-  return json(toViewer(identity, profile));
+  const actor = await actorFromRequest(request);
+  if (!actor) {
+    return json({ signedIn: false, simulated: false, name: "", needsSetup: false, profile: null });
+  }
+  const profile = await profileForActor(actor);
+  return json(toViewer(actor, profile));
 }
 
 export async function POST(request: Request) {
-  const identity = await requireIdentity(request);
-  if (identity instanceof Response) return identity;
+  if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
+  const actor = await actorFromRequest(request);
+  if (!actor) return json({ error: "Sign in first." }, 401);
   const body = await readBody(request);
-  const displayName = str(body.displayName, 40) || identity.name || "Artist";
+  const displayName = str(body.displayName, 40) || actor.name || "Artist";
   const username = str(body.username, 20);
   const role = ROLES.includes(body.role as CreatorRole) ? (body.role as CreatorRole) : "Artist";
   const payoutMethod = PAYOUT_METHODS.some((item) => item.id === body.payoutMethod)
@@ -29,10 +33,10 @@ export async function POST(request: Request) {
         .filter(Boolean)
         .slice(0, 8);
   try {
-    const existing = await findProfileByIdentity(identity.sub, stageOf(identity));
+    const existing = await profileForActor(actor);
     const profile = await upsertProfile({
-      identitySub: identity.sub,
-      stage: stageOf(identity),
+      identitySub: actor.sub,
+      stage: actor.stage,
       username,
       displayName,
       role,
@@ -43,7 +47,7 @@ export async function POST(request: Request) {
       payoutHandle: str(body.payoutHandle, 80),
       existing,
     });
-    return json(toViewer(identity, profile));
+    return json(toViewer(actor, profile));
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Could not save profile." }, 400);
   }

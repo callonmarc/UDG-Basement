@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import type { Viewer } from "@/lib/types";
 import { InstallApp } from "./InstallApp";
+import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
 
 const nav = [
@@ -17,7 +18,7 @@ const nav = [
 
 function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer }) {
   const pathname = usePathname();
-  const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : "/setup";
+  const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
   const extra = [[profileHref, "you", "var(--red)"]] as const;
   const items = mobile ? ([nav[0], nav[1], nav[2], nav[3], extra[0]] as const) : ([...nav, extra[0]] as const);
   return (
@@ -61,12 +62,21 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           <nav className="flex flex-col" aria-label="Primary navigation">
             <NavLinks viewer={viewer} />
           </nav>
-          <Link href="/" className="btn btn-yellow mt-8">
-            post
+          <Link href={viewer.profile ? "/" : "/join"} className="btn btn-yellow mt-8">
+            {viewer.profile ? "post" : "join"}
           </Link>
           {viewer.profile && (
             <Link href="/inbox" className="btn btn-ghost mt-2">
               requests
+            </Link>
+          )}
+          {viewer.signedIn ? (
+            <div className="mt-2 hidden md:block">
+              <SignOut />
+            </div>
+          ) : (
+            <Link href="/login" className="btn btn-ghost mt-2">
+              log in
             </Link>
           )}
           {viewer.needsSetup && (
@@ -84,12 +94,25 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
             <Link href="/shows" className="muted hit">
               shows
             </Link>
-            <Link href="/inbox" className="muted hit">
-              requests
-            </Link>
-            <Link href="/setup" className="muted hit">
-              account
-            </Link>
+            {viewer.signedIn ? (
+              <>
+                <Link href="/inbox" className="muted hit">
+                  requests
+                </Link>
+                <Link href="/setup" className="muted hit">
+                  account
+                </Link>
+              </>
+            ) : (
+              <>
+                <Link href="/join" className="muted hit">
+                  join
+                </Link>
+                <Link href="/login" className="muted hit">
+                  log in
+                </Link>
+              </>
+            )}
           </div>
           {children}
         </main>
@@ -103,10 +126,20 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
                   <p className="muted truncate text-xs">@{viewer.profile.username}</p>
                 </div>
               </Link>
-            ) : (
+            ) : viewer.signedIn ? (
               <Link href="/setup" className="text-sm font-semibold" style={{ color: "var(--yellow)" }}>
                 set up your account
               </Link>
+            ) : (
+              <div>
+                <Link href="/join" className="text-sm font-semibold" style={{ color: "var(--yellow)" }}>
+                  join
+                </Link>
+                <span className="muted text-sm"> / </span>
+                <Link href="/login" className="text-sm font-semibold">
+                  log in
+                </Link>
+              </div>
             )}
             {viewer.simulated && (
               <p className="muted mt-3 text-xs leading-5">Local preview. Not a real sign-in.</p>
@@ -140,6 +173,24 @@ export function SetupBanner({ needsSetup }: { needsSetup: boolean }) {
       <p className="text-sm font-semibold">Finish setup</p>
       <p className="muted mt-1 text-sm">Name + how you get paid, then you can post.</p>
     </Link>
+  );
+}
+
+export function JoinBanner({ signedIn }: { signedIn: boolean }) {
+  if (signedIn) return null;
+  return (
+    <div className="card mb-5" style={{ borderColor: "var(--yellow)" }}>
+      <p className="text-sm font-semibold">Join UDG</p>
+      <p className="muted mt-1 text-sm">Make an account to post, sell, and leave feedback.</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Link href="/join" className="btn btn-yellow">
+          join
+        </Link>
+        <Link href="/login" className="btn btn-ghost">
+          log in
+        </Link>
+      </div>
+    </div>
   );
 }
 

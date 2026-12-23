@@ -1,0 +1,47 @@
+import { cookies } from "next/headers";
+import { accountSub, SESSION_COOKIE, SESSION_DAYS, sessionCookieOptions } from "../../../../lib/auth";
+import { csrfOk } from "../../../../lib/csrf";
+import { json, readBody, str } from "../../../../lib/http";
+import { hashPassword } from "../../../../lib/password";
+import {
+  createAccount,
+  createSession,
+  upsertProfile,
+  usernameTaken,
+} from "../../../../lib/queries";
+import { clientKey, rateLimit } from "../../../../lib/rate-limit";
+import { slugifyUsername } from "../../../../lib/format";
+
+export async function POST(request: Request) {
+  if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
+  if (!rateLimit(`signup:${clientKey(request)}`, 8, 60 * 60 * 1000)) {
+    return json({ error: "Too many signups from here. Try later." }, 429);
+  }
+  const body = await readBody(request);
+  const displayName = str(body.displayName, 40);
+  const username = slugifyUsername(str(body.username, 20));
+  const password = typeof body.password === "string" ? body.password : "";
+  if (displayName.length < 2) return json({ error: "Need a name." }, 400);
+  if (username.length < 3) return json({ error: "Username needs at least 3 letters or numbers." }, 400);
+  if (password.length < 8) return json({ error: "Password needs at least 8 characters." }, 400);
+  if (password.length > 200) return json({ error: "Password is too long." }, 400);
+  if (await usernameTaken(username, "production")) {
+    return json({ error: "That username is taken." }, 409);
+  }
+  const account = await createAccount(username, await hashPassword(password));
+  await upsertProfile({
+    identitySub: accountSub(account.id),
+    stage: "production",
+    username,
+    displayName,
+    role: "Artist",
+    bio: "",
+    location: "",
+    genres: [],
+    payoutMethod: "dm",
+    payoutHandle: "",
+  });
+  const sessionId = await createSession(account.id, SESSION_DAYS);
+  (await cookies()).set(SESSION_COOKIE, sessionId, sessionCookieOptions());
+  return json({ ok: true, username });
+}
