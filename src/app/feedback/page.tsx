@@ -1,5 +1,6 @@
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { FeedbackCard, FeedbackComposer } from "@/components/Feedback";
+import { WorkTabs } from "@/components/WorkTabs";
 import { feedbackCredit, listFeedback } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
 
@@ -10,6 +11,7 @@ export default async function FeedbackPage() {
   const credit = viewer.profile ? await feedbackCredit(viewer.profile.id) : null;
   return (
     <>
+      <WorkTabs />
       <TopBar title="feedback" subtitle="pick the 20 or 30 seconds. they react." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />

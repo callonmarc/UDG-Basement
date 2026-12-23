@@ -6,9 +6,7 @@ import { pageViewer } from "@/lib/session";
 export default async function StudioPage() {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const beats = viewer.profile
-    ? (await listListings(stage, "beat", viewer.profile.id)).filter((item) => item.userId === viewer.profile?.id)
-    : [];
+  const beats = viewer.profile ? await listListings(stage, "beat", viewer.profile.id) : [];
   if (!viewer.profile) {
     return (
       <div className="p-4">
