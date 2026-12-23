@@ -5,12 +5,33 @@ const url = process.env.DATABASE_URL?.trim() ?? "";
 const files = (await readdir("migrations").catch(() => []))
   .filter((f) => f.endsWith(".sql"))
   .sort();
-if (url === "" || files.length === 0) {
+const hosted =
+  Boolean(process.env.CURSOR_APP_ID?.trim()) ||
+  process.env.VERCEL === "1" ||
+  Boolean(process.env.RAILWAY_ENVIRONMENT) ||
+  Boolean(process.env.FLY_APP_NAME) ||
+  Boolean(process.env.RENDER);
+const needsSsl =
+  process.env.VERCEL === "1" ||
+  Boolean(process.env.RAILWAY_ENVIRONMENT) ||
+  Boolean(process.env.FLY_APP_NAME) ||
+  Boolean(process.env.RENDER);
+if (url === "") {
+  if (hosted) {
+    console.error("migrate: DATABASE_URL is required on a hosted app");
+    process.exit(1);
+  }
   console.log("migrate: nothing to do");
   process.exit(0);
 }
+if (files.length === 0) {
+  console.log("migrate: nothing to do");
+  process.exit(0);
+}
+const connectionString = process.env.DATABASE_URL_UNPOOLED?.trim() || url;
 const client = new pg.Client({
-  connectionString: process.env.DATABASE_URL_UNPOOLED?.trim() || url,
+  connectionString,
+  ssl: needsSsl ? { rejectUnauthorized: true } : undefined,
 });
 await client.connect();
 try {
