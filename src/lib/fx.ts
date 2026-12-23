@@ -33,6 +33,50 @@ export function editFxOn(fx: EditFx) {
   return Object.values(fx).some((value) => value > 0);
 }
 
+export type FxClip = {
+  id: string;
+  key: EditFxKey;
+  amount: number;
+  start: number;
+  end: number;
+};
+
+export const FX_LABEL: Record<EditFxKey, string> = {
+  vhs: "vhs",
+  glitch: "glitch",
+  grain: "grain",
+  fisheye: "fisheye",
+  rgb: "rgb split",
+  motion: "motion blur",
+  shake: "shake",
+  strobe: "strobe",
+  night: "night vision",
+  flash: "flash",
+  pulse: "zoom pulse",
+};
+
+export function fxClipsOn(clips: FxClip[] | undefined) {
+  return Boolean(clips?.length);
+}
+
+export function fxAt(clips: FxClip[] | undefined, time: number): EditFx {
+  const next = { ...NO_EDIT_FX };
+  if (!clips?.length) return next;
+  for (const clip of clips) {
+    if (time + 0.001 >= clip.start && time - 0.001 <= clip.end) {
+      next[clip.key] = Math.max(next[clip.key], clip.amount);
+    }
+  }
+  return next;
+}
+
+export function clampFxClip(clip: FxClip, duration: number): FxClip {
+  const span = Math.max(0.25, duration || 0.25);
+  const length = Math.min(span, Math.max(0.25, clip.end - clip.start));
+  const start = Math.min(Math.max(0, clip.start), Math.max(0, span - length));
+  return { ...clip, start, end: start + length, amount: Math.min(1, Math.max(0.15, clip.amount)) };
+}
+
 export type FrameOpts = {
   mirror: boolean;
   zoom: number;
