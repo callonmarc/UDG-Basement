@@ -43,6 +43,7 @@ export type FrameOpts = {
   textColor?: string;
   time?: number;
   edit?: EditFx;
+  instant?: boolean;
 };
 
 const VERT = `
@@ -124,52 +125,100 @@ void main() {
   vec2 uv = v_uv;
   if (u_mirror > 0.5) uv.x = 1.0 - uv.x;
   if (u_shake > 0.0) {
-    uv += vec2(sin(u_time * 37.0), cos(u_time * 29.0)) * 0.016 * u_shake;
+    float hx = sin(u_time * 7.4) * 0.55 + sin(u_time * 13.1) * 0.3 + sin(u_time * 21.0) * 0.15;
+    float hy = cos(u_time * 6.2) * 0.5 + sin(u_time * 11.7) * 0.35 + cos(u_time * 18.4) * 0.15;
+    uv += vec2(hx, hy) * 0.018 * u_shake;
   }
   uv = (uv - 0.5) * u_scale + 0.5;
   if (u_fisheye > 0.0) {
     vec2 p = uv - 0.5;
-    float r = dot(p, p);
-    vec2 bent = 0.5 + p * (1.0 + r * 1.15);
+    float r2 = dot(p, p);
+    vec2 bent = 0.5 + p * (1.0 + r2 * 1.35 + r2 * r2 * 0.8);
     uv = mix(uv, bent, u_fisheye);
   }
+  float gseed = fract(sin(floor(u_time * 14.0) * 12.9898) * 43758.5453);
   if (u_glitch > 0.0) {
-    float band = step(0.78, fract(sin(floor(uv.y * 28.0) + floor(u_time * 9.0)) * 43758.5453));
-    uv.x += band * 0.06 * u_glitch * sin(u_time * 40.0);
+    float row = floor(uv.y * 36.0);
+    float band = step(0.72, fract(sin(row * 17.1 + floor(u_time * 11.0)) * 43758.5453));
+    uv.x += band * (0.02 + 0.07 * gseed) * u_glitch * sin(u_time * 28.0 + row);
+    float block = step(0.93, fract(sin(floor(uv.x * 10.0) + floor(uv.y * 14.0) + floor(u_time * 8.0)) * 23421.63));
+    uv += block * vec2(0.03, -0.01) * u_glitch;
+    float slice = step(0.86, fract(sin(floor(uv.y * 18.0) + floor(u_time * 6.0)) * 19341.7));
+    uv.x += slice * 0.045 * u_glitch * sin(u_time * 17.0);
   }
   vec3 color = sampleLook(uv, u_fx);
+  if (u_glitch > 0.0) {
+    float tear = step(0.78, fract(sin(floor(uv.y * 28.0) + floor(u_time * 9.0)) * 43758.5453));
+    color.r = mix(color.r, texture2D(u_tex, uv + vec2(0.022 * u_glitch, 0.0)).r, tear);
+    color.b = mix(color.b, texture2D(u_tex, uv - vec2(0.018 * u_glitch, 0.004 * u_glitch)).b, tear);
+    color *= 1.0 - tear * 0.08 * u_glitch;
+  }
   if (u_rgb > 0.0) {
-    float split = 0.006 + u_rgb * 0.022;
+    float split = (0.004 + u_rgb * 0.028) * (0.75 + 0.25 * sin(u_time * 3.2));
     vec3 shifted = color;
-    shifted.r = texture2D(u_tex, uv + vec2(split, 0.0)).r;
-    shifted.b = texture2D(u_tex, uv - vec2(split, 0.0)).b;
+    shifted.r = texture2D(u_tex, uv + vec2(split, split * 0.25)).r;
+    shifted.g = texture2D(u_tex, uv + vec2(0.0, -split * 0.15)).g;
+    shifted.b = texture2D(u_tex, uv - vec2(split, split * 0.2)).b;
     color = mix(color, shifted, u_rgb);
   }
   if (u_vhs > 0.0) {
-    float wobble = sin((uv.y + u_time * 0.8) * 90.0) * 0.006 * u_vhs;
+    float wobble = sin(uv.y * 48.0 + u_time * 2.4) * 0.004 * u_vhs + sin(uv.y * 140.0 + u_time * 9.0) * 0.0015 * u_vhs;
     vec3 tape = color;
-    tape.r = texture2D(u_tex, uv + vec2(0.008 * u_vhs + wobble, 0.0)).r;
-    tape.b = texture2D(u_tex, uv - vec2(0.008 * u_vhs, 0.0)).b;
-    tape *= 0.88 + 0.12 * sin(uv.y * 720.0 + u_time * 18.0);
-    float track = step(0.94, fract(uv.y * 3.0 + u_time * 0.7));
-    tape = mix(tape, tape.bgr, track * u_vhs);
+    tape.r = texture2D(u_tex, uv + vec2(0.01 * u_vhs + wobble, 0.0)).r;
+    tape.b = texture2D(u_tex, uv - vec2(0.012 * u_vhs, wobble)).b;
+    float scan = 0.86 + 0.14 * sin(uv.y * 780.0 + u_time * 16.0);
+    tape *= scan;
+    float trackY = fract(u_time * 0.18);
+    float track = smoothstep(0.035, 0.0, abs(uv.y - trackY));
+    tape = mix(tape, tape.gbr * 0.7 + 0.15, track * u_vhs);
+    float dropout = step(0.985, fract(sin(dot(uv + u_time, vec2(12.2, 78.1))) * 43758.5));
+    tape = mix(tape, vec3(0.85), dropout * u_vhs);
+    float head = smoothstep(0.04, 0.0, uv.y);
+    tape = mix(tape, tape.brg, head * u_vhs);
+    float chromaBleed = 0.5 + 0.5 * sin(uv.y * 220.0 + u_time * 4.0);
+    tape.r = mix(tape.r, tape.g, 0.08 * u_vhs * chromaBleed);
+    tape *= 0.94 + 0.06 * sin(u_time * 48.0);
     color = mix(color, tape, u_vhs);
   }
   vec3 graded = applyLook(color, u_fx);
   color = mix(color, graded, clamp(u_intensity, 0.0, 1.0));
   if (u_night > 0.0) {
     float luma = dot(color, vec3(0.299, 0.587, 0.114));
-    vec3 night = vec3(luma * 0.25, min(1.0, luma * 1.45 + 0.08), luma * 0.28);
+    float n = fract(sin(dot(uv * vec2(u_time + 3.1, 2.2), vec2(12.9898, 78.233))) * 43758.5453);
+    vec3 night = vec3(luma * 0.18, min(1.0, luma * 1.55 + 0.05), luma * 0.22);
+    night += (n - 0.5) * 0.12;
+    night *= 1.0 - smoothstep(0.35, 0.85, distance(uv, vec2(0.5)));
+    night *= 0.92 + 0.08 * sin(uv.y * 520.0 + u_time * 10.0);
     color = mix(color, night, u_night);
   }
-  float grain = fract(sin(dot(uv * vec2(u_time + 2.1, 1.7), vec2(12.9898, 78.233))) * 43758.5453);
-  if (u_grain > 0.0) color += (grain - 0.5) * 0.28 * u_grain;
-  if (u_glitch > 0.0 && grain > 0.94) color = mix(color, vec3(grain), u_glitch);
+  float fine = fract(sin(dot(uv * vec2(u_time * 1.7 + 2.1, 1.7), vec2(12.9898, 78.233))) * 43758.5453);
+  float coarse = fract(sin(dot(floor(uv * 180.0) + u_time, vec2(39.2, 11.7))) * 23421.63);
+  float dust = step(0.992, fract(sin(dot(floor(uv * 90.0) + floor(u_time * 6.0), vec2(17.1, 9.4))) * 19341.7));
+  float scratch = step(0.997, fract(sin((uv.x * 40.0 + floor(u_time * 3.0)) * 12.3) * 43758.5)) * step(0.2, fract(uv.y * 3.0 + u_time));
+  if (u_grain > 0.0) {
+    color += (fine - 0.5) * 0.22 * u_grain;
+    color += (coarse - 0.5) * 0.1 * u_grain;
+    color += dust * 0.35 * u_grain;
+    color -= scratch * 0.25 * u_grain;
+  }
+  if (u_glitch > 0.0 && fine > 0.96) color = mix(color, color.brg, u_glitch);
+  if (u_fisheye > 0.0) {
+    float edge = smoothstep(0.42, 0.78, distance(v_uv, vec2(0.5)));
+    color.r = mix(color.r, texture2D(u_tex, uv + vec2(0.006, 0.0)).r, edge * u_fisheye);
+    color.b = mix(color.b, texture2D(u_tex, uv - vec2(0.006, 0.0)).b, edge * u_fisheye);
+    color *= 1.0 - edge * 0.35 * u_fisheye;
+  }
   float dist = distance(v_uv, vec2(0.5));
   float vig = smoothstep(0.28, 0.78, dist) * u_vignette * u_intensity;
   color *= 1.0 - vig;
-  if (u_strobe > 0.0 && sin(u_time * 22.0) > 0.35) color = mix(color, vec3(1.0), 0.72 * u_strobe);
-  if (u_flash > 0.0 && fract(u_time * 1.7) > 0.86) color = mix(color, vec3(1.0), 0.85 * u_flash);
+  float strobeWave = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(u_time * 18.0));
+  if (u_strobe > 0.0) color = mix(color, vec3(1.0), strobeWave * 0.78 * u_strobe);
+  float flashWave = smoothstep(0.82, 0.9, fract(u_time * 1.35)) * (1.0 - smoothstep(0.9, 0.98, fract(u_time * 1.35)));
+  if (u_flash > 0.0) {
+    float falloff = 1.0 - smoothstep(0.1, 0.85, distance(v_uv, vec2(0.5)));
+    color = mix(color, vec3(1.0, 0.97, 0.9), flashWave * falloff * u_flash);
+    color *= 1.0 - flashWave * 0.15 * u_flash;
+  }
   gl_FragColor = vec4(color, 1.0);
 }
 `;
@@ -191,6 +240,8 @@ export class FxStage {
   private program: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
   private prev: HTMLCanvasElement | null = null;
+  private shown: EditFx = { ...NO_EDIT_FX };
+  private shownIntensity = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.target = canvas;
@@ -237,14 +288,40 @@ export class FxStage {
       this.glCanvas.height = this.target.height;
       this.initGl();
     }
+    const eased = this.ease(opts.edit, opts.instant);
+    const targetIntensity = opts.look.id === "none" ? 0 : opts.intensity;
+    if (opts.instant) this.shownIntensity = targetIntensity;
+    else {
+      this.shownIntensity += (targetIntensity - this.shownIntensity) * 0.18;
+      if (Math.abs(targetIntensity - this.shownIntensity) < 0.004) this.shownIntensity = targetIntensity;
+    }
+    const framed = { ...opts, intensity: this.shownIntensity, edit: eased ?? opts.edit };
     if (this.gl && this.program && this.texture && this.out) {
-      this.drawGl(video, opts);
+      this.drawGl(video, framed);
       this.out.drawImage(this.glCanvas, 0, 0, this.target.width, this.target.height);
     } else {
-      this.drawPixels(video, opts);
+      this.drawPixels(video, framed);
     }
-    if ((opts.edit?.motion ?? 0) > 0 && this.out) this.trail(opts.edit?.motion ?? 0);
+    if ((framed.edit?.motion ?? 0) > 0.01 && this.out) this.trail(framed.edit?.motion ?? 0);
     if (opts.text?.trim()) this.drawText(opts);
+  }
+
+  private ease(target?: EditFx, instant?: boolean) {
+    if (!target) {
+      this.shown = { ...NO_EDIT_FX };
+      return undefined;
+    }
+    if (instant) {
+      this.shown = { ...target };
+      return this.shown;
+    }
+    const next = { ...this.shown };
+    (Object.keys(NO_EDIT_FX) as (keyof EditFx)[]).forEach((key) => {
+      next[key] += (target[key] - next[key]) * 0.16;
+      if (Math.abs(target[key] - next[key]) < 0.004) next[key] = target[key];
+    });
+    this.shown = next;
+    return next;
   }
 
   private trail(amount: number) {

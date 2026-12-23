@@ -781,8 +781,27 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       {phase === "edit" && take && (
         <div className="studio-edit">
           <div className="studio-edit-tools">
-            <button type="button" className={looksOpen ? "on" : ""} onClick={() => setLooksOpen((v) => !v)}>
-              <Sparkles size={16} /> effects
+            <button
+              type="button"
+              className={looksOpen ? "on" : ""}
+              onClick={() => {
+                setLooksOpen((v) => !v);
+                setFxOpen(false);
+                setTextOpen(false);
+              }}
+            >
+              <Sparkles size={16} /> filters
+            </button>
+            <button
+              type="button"
+              className={fxOpen || editFxOn(editFx) || reverse || freeze || ramp ? "on" : ""}
+              onClick={() => {
+                setFxOpen((v) => !v);
+                setLooksOpen(false);
+                setTextOpen(false);
+              }}
+            >
+              fx
             </button>
             <button
               type="button"
@@ -795,19 +814,23 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             <button
               type="button"
               className={textOpen || overlay ? "on" : ""}
-              onClick={() => setTextOpen((v) => !v)}
+              onClick={() => {
+                setTextOpen((v) => !v);
+                setLooksOpen(false);
+                setFxOpen(false);
+              }}
             >
               <Type size={16} /> text
             </button>
-            <button type="button" className={fxOpen || editFxOn(editFx) || reverse || freeze || ramp ? "on" : ""} onClick={() => setFxOpen((v) => !v)}>
-              fx
-            </button>
           </div>
           {looksOpen && (
-            <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
+            <div className="studio-tray studio-looks">
+              <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
+            </div>
           )}
           {fxOpen && (
-            <div className="studio-fx-row">
+            <div className="studio-tray">
+              <div className="studio-fx-row">
               {(
                 [
                   ["vhs", "vhs"],
@@ -847,22 +870,23 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               <button type="button" className={freeze ? "on" : ""} onClick={() => setFreeze((v) => !v)}>
                 freeze frame
               </button>
+              </div>
+              {fxPick && editFx[fxPick] > 0 ? (
+                <label className="studio-fx-amount">
+                  <span>{fxPick} {Math.round(editFx[fxPick] * 100)}</span>
+                  <input
+                    type="range"
+                    min={0.15}
+                    max={1}
+                    step={0.05}
+                    value={editFx[fxPick]}
+                    onChange={(event) => setEditFx((fx) => ({ ...fx, [fxPick]: Number(event.target.value) }))}
+                    aria-label={`${fxPick} strength`}
+                  />
+                </label>
+              ) : null}
             </div>
           )}
-          {fxOpen && fxPick && editFx[fxPick] > 0 ? (
-            <label className="studio-fx-amount">
-              <span>{fxPick} {Math.round(editFx[fxPick] * 100)}</span>
-              <input
-                type="range"
-                min={0.15}
-                max={1}
-                step={0.05}
-                value={editFx[fxPick]}
-                onChange={(event) => setEditFx((fx) => ({ ...fx, [fxPick]: Number(event.target.value) }))}
-                aria-label={`${fxPick} strength`}
-              />
-            </label>
-          ) : null}
           {textOpen && (
             <div className="studio-text-edit">
               <input
@@ -1115,7 +1139,7 @@ const SWATCH: Record<LookId, string> = {
   punch: "#e23b2f",
   basement: "#3d5a3a",
   glow: "#f0e2a8",
-  noir: "#111111",
+  noir: "#4a4a4a",
   dream: "#c9b7d8",
   vhs: "#2f6f62",
 };
@@ -1141,7 +1165,9 @@ function EffectTray({
             className={lookId === item.id ? "on" : ""}
             onClick={() => onLook(item.id)}
           >
-            <span className="studio-swatch" style={{ background: SWATCH[item.id] }} />
+            <span className={`studio-shape ${lookId === item.id ? "on" : ""}`}>
+              <span className={`studio-swatch shape-${item.id}`} style={{ background: SWATCH[item.id] }} />
+            </span>
             {item.label}
           </button>
         ))}
