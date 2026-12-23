@@ -56,7 +56,7 @@ function iso(value: Date | string): string {
 function mapProfile(row: ProfileRow): Profile {
   return {
     id: row.id,
-    identitySub: row.identity_sub,
+    identitySub: "",
     stage: row.stage,
     username: row.username,
     displayName: row.display_name,
@@ -82,6 +82,11 @@ function mapProfile(row: ProfileRow): Profile {
 }
 
 const PROFILE_SELECT = `id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, avatar_url, payout_method, payout_handle, instagram, tiktok, youtube, soundcloud, x_url, created_at`;
+
+function visibleProfile(profile: Profile, viewerId: string | null): Profile {
+  if (viewerId && profile.id === viewerId) return profile;
+  return { ...profile, payoutHandle: "", payoutMethod: "dm" };
+}
 
 export async function findProfileByIdentity(sub: string, stage: string): Promise<Profile | null> {
   const rows = await sql<ProfileRow>(
@@ -115,7 +120,7 @@ export async function listProfiles(stage: string): Promise<Profile[]> {
      order by p.created_at desc`,
     [stage],
   );
-  return rows.map(mapProfile);
+  return rows.map((row) => visibleProfile(mapProfile(row), null));
 }
 
 export async function usernameTaken(
@@ -292,7 +297,7 @@ export async function listPosts(
     likeCount: Number(row.like_count),
     commentCount: Number(row.comment_count),
     liked: Boolean(row.liked),
-    author: mapProfile(row),
+    author: visibleProfile(mapProfile(row), viewerId),
     comments: [] as Comment[],
   }));
   if (posts.length === 0) return posts;
@@ -316,17 +321,17 @@ export async function listPosts(
       userId: row.user_id,
       body: row.body,
       createdAt: iso(row.comment_created),
-      author: mapProfile(row),
+      author: visibleProfile(mapProfile(row), viewerId),
     });
     byPost.set(row.post_id, list);
   }
   return posts.map((post) => ({ ...post, comments: byPost.get(post.id) ?? [] }));
 }
 
-export async function deletePost(id: string, userId: string): Promise<void> {
+export async function deletePost(id: string, userId: string, admin = false): Promise<void> {
   const row = await sql<{ user_id: string }>(`select user_id from posts where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
-  if (row[0].user_id !== userId) throw new Error("That's not yours.");
+  if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
   await sql(`delete from posts where id = $1`, [id]);
 }
 
@@ -357,6 +362,8 @@ export async function createPost(input: {
 }
 
 export async function toggleLike(postId: string, userId: string): Promise<boolean> {
+  const post = await sql<{ id: string }>(`select id from posts where id = $1`, [postId]);
+  if (!post[0]) throw new Error("That's gone.");
   const existing = await sql<{ post_id: string }>(
     `select post_id from post_likes where post_id = $1 and user_id = $2`,
     [postId, userId],
@@ -370,6 +377,8 @@ export async function toggleLike(postId: string, userId: string): Promise<boolea
 }
 
 export async function addComment(postId: string, userId: string, body: string): Promise<void> {
+  const post = await sql<{ id: string }>(`select id from posts where id = $1`, [postId]);
+  if (!post[0]) throw new Error("That's gone.");
   await sql(`insert into post_comments (id, post_id, user_id, body) values ($1,$2,$3,$4)`, [
     randomUUID(),
     postId,
@@ -528,10 +537,10 @@ export async function createListing(input: {
   );
 }
 
-export async function deleteListing(id: string, userId: string): Promise<void> {
+export async function deleteListing(id: string, userId: string, admin = false): Promise<void> {
   const row = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
-  if (row[0].user_id !== userId) throw new Error("That's not yours.");
+  if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
   await sql(`delete from listings where id = $1`, [id]);
 }
 
@@ -640,7 +649,7 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
     clipSeconds: Number(row.clip_seconds) || 20,
     prompt: row.prompt,
     createdAt: iso(row.track_created),
-    author: mapProfile(row),
+    author: visibleProfile(mapProfile(row), viewerId),
     responseCount: Number(row.response_count),
     reviewed: Boolean(row.reviewed),
     listening: Boolean(row.listening),
@@ -675,7 +684,7 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
       body: row.body,
       reaction: row.reaction,
       createdAt: iso(row.review_created),
-      author: mapProfile(row),
+      author: visibleProfile(mapProfile(row), viewerId),
     });
     byTrack.set(row.track_id, list);
   }
@@ -711,10 +720,10 @@ export async function createFeedbackTrack(input: {
   );
 }
 
-export async function deleteFeedbackTrack(id: string, userId: string): Promise<void> {
+export async function deleteFeedbackTrack(id: string, userId: string, admin = false): Promise<void> {
   const row = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
-  if (row[0].user_id !== userId) throw new Error("That's not yours.");
+  if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
   await sql(`delete from feedback_tracks where id = $1`, [id]);
 }
 
@@ -799,7 +808,7 @@ export async function searchAll(stage: string, q: string) {
      limit 8`,
     [stage, like],
   );
-  return { people: people.map(mapProfile), listings, tracks };
+  return { people: people.map((row) => visibleProfile(mapProfile(row), null)), listings, tracks };
 }
 
 export type AccountRow = {
@@ -807,11 +816,13 @@ export type AccountRow = {
   username: string;
   password_hash: string;
   created_at: Date | string;
+  is_admin?: boolean;
+  disabled_at?: Date | string | null;
 };
 
 export async function findAccountByUsername(username: string): Promise<AccountRow | null> {
   const rows = await sql<AccountRow>(
-    `select id, username, password_hash, created_at from accounts where lower(username) = lower($1)`,
+    `select id, username, password_hash, created_at, is_admin, disabled_at from accounts where lower(username) = lower($1)`,
     [username],
   );
   return rows[0] ?? null;
@@ -838,16 +849,25 @@ export async function createSession(accountId: string, days = 30): Promise<strin
   return id;
 }
 
-export async function findSession(id: string): Promise<{ accountId: string; username: string } | null> {
-  const rows = await sql<{ account_id: string; username: string }>(
-    `select s.account_id, a.username
+export async function findSession(
+  id: string,
+): Promise<{ accountId: string; username: string; isAdmin: boolean } | null> {
+  const rows = await sql<{ account_id: string; username: string; is_admin: boolean; disabled_at: Date | string | null }>(
+    `select s.account_id, a.username, a.is_admin, a.disabled_at
      from sessions s
      join accounts a on a.id = s.account_id
      where s.id = $1 and s.expires_at > now()`,
     [id],
   );
   const row = rows[0];
-  return row ? { accountId: row.account_id, username: row.username } : null;
+  if (!row || row.disabled_at) return null;
+  const adminName = process.env.ADMIN_USERNAME?.trim().toLowerCase() ?? "";
+  let isAdmin = Boolean(row.is_admin);
+  if (adminName && row.username.toLowerCase() === adminName && !isAdmin) {
+    await sql(`update accounts set is_admin = true where id = $1`, [row.account_id]);
+    isAdmin = true;
+  }
+  return { accountId: row.account_id, username: row.username, isAdmin };
 }
 
 export async function deleteSession(id: string) {
@@ -856,4 +876,99 @@ export async function deleteSession(id: string) {
 
 export async function deleteAccountSessions(accountId: string) {
   await sql(`delete from sessions where account_id = $1`, [accountId]);
+}
+
+export type AdminAccount = {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+  disabled: boolean;
+  createdAt: string;
+};
+
+export async function listAdminAccounts(): Promise<AdminAccount[]> {
+  const rows = await sql<{
+    id: string;
+    username: string;
+    is_admin: boolean;
+    disabled_at: Date | string | null;
+    created_at: Date | string;
+  }>(
+    `select id, username, is_admin, disabled_at, created_at
+     from accounts
+     order by created_at desc
+     limit 80`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    username: row.username,
+    isAdmin: Boolean(row.is_admin),
+    disabled: Boolean(row.disabled_at),
+    createdAt: iso(row.created_at),
+  }));
+}
+
+export async function setAccountDisabled(accountId: string, disabled: boolean, actorAccountId: string) {
+  if (accountId === actorAccountId) throw new Error("You can't disable your own account.");
+  const rows = await sql<{ id: string; is_admin: boolean }>(
+    `select id, is_admin from accounts where id = $1`,
+    [accountId],
+  );
+  if (!rows[0]) throw new Error("That account is gone.");
+  if (rows[0].is_admin) throw new Error("Can't disable an admin.");
+  await sql(`update accounts set disabled_at = $2 where id = $1`, [
+    accountId,
+    disabled ? new Date().toISOString() : null,
+  ]);
+  if (disabled) await deleteAccountSessions(accountId);
+}
+
+export async function recentAdminPosts() {
+  const rows = await sql<{ id: string; body: string; kind: string; username: string; created_at: Date | string }>(
+    `select p.id, p.body, p.kind, pr.username, p.created_at
+     from posts p
+     join profiles pr on pr.id = p.user_id
+     order by p.created_at desc
+     limit 40`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    body: row.body,
+    kind: row.kind,
+    username: row.username,
+    createdAt: iso(row.created_at),
+  }));
+}
+
+export async function recentAdminListings() {
+  const rows = await sql<{ id: string; title: string; kind: string; username: string; created_at: Date | string }>(
+    `select l.id, l.title, l.kind, pr.username, l.created_at
+     from listings l
+     join profiles pr on pr.id = l.user_id
+     order by l.created_at desc
+     limit 40`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    kind: row.kind,
+    username: row.username,
+    createdAt: iso(row.created_at),
+  }));
+}
+
+export async function recentAdminFeedback() {
+  const rows = await sql<{ id: string; title: string; username: string; created_at: Date | string }>(
+    `select t.id, t.title, pr.username, t.created_at
+     from feedback_tracks t
+     join profiles pr on pr.id = t.user_id
+     order by t.created_at desc
+     limit 40`,
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    username: row.username,
+    createdAt: iso(row.created_at),
+  }));
 }

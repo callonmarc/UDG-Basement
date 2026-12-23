@@ -9,8 +9,12 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
   const { username } = await params;
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const user = await findProfileByUsername(username, stage);
-  if (!user) notFound();
+  const found = await findProfileByUsername(username, stage);
+  if (!found) notFound();
+  const user =
+    viewer.profile?.id === found.id
+      ? found
+      : { ...found, payoutHandle: "", payoutMethod: "dm" as const };
   const following = viewer.profile ? await isFollowing(viewer.profile.id, user.id) : false;
   const posts = await listPosts(stage, viewer.profile?.id ?? null, user.username);
   const features = (await listListings(stage, "feature", viewer.profile?.id ?? null)).filter(

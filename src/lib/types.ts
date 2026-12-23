@@ -134,6 +134,7 @@ export type Viewer = {
   simulated: boolean;
   name: string;
   needsSetup: boolean;
+  isAdmin: boolean;
   profile: Profile | null;
 };
 

@@ -13,6 +13,7 @@ export type Actor = {
   name: string;
   simulated: boolean;
   accountId: string | null;
+  isAdmin: boolean;
 };
 
 export function accountSub(accountId: string) {
@@ -34,7 +35,13 @@ export function cookieFrom(request: Request, name: string): string | undefined {
   if (!header) return undefined;
   for (const part of header.split(";")) {
     const [key, ...rest] = part.trim().split("=");
-    if (key === name) return decodeURIComponent(rest.join("="));
+    if (key === name) {
+      try {
+        return decodeURIComponent(rest.join("="));
+      } catch {
+        return undefined;
+      }
+    }
   }
   return undefined;
 }
@@ -49,6 +56,7 @@ export async function actorFromSession(sessionId: string | undefined): Promise<A
     name: session.username,
     simulated: false,
     accountId: session.accountId,
+    isAdmin: session.isAdmin,
   };
 }
 
@@ -63,6 +71,7 @@ export async function actorFromRequest(request: Request): Promise<Actor | null> 
     name: identity.name,
     simulated: identity.simulated,
     accountId: null,
+    isAdmin: false,
   };
 }
 
@@ -78,6 +87,7 @@ export async function actorFromCookies(): Promise<Actor | null> {
     name: identity.name,
     simulated: identity.simulated,
     accountId: null,
+    isAdmin: false,
   };
 }
 

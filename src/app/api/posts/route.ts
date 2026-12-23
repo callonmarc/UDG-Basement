@@ -9,7 +9,7 @@ export async function POST(request: Request) {
   const body = await readBody(request);
   const text = str(body.body, 2000);
   const kind = body.kind === "triller" ? "triller" : "talk";
-  const clipUrl = kind === "triller" ? mediaUrl(body.clipUrl) : null;
+  const clipUrl = kind === "triller" ? mediaUrl(body.clipUrl, "video") : null;
   if (!text) return bad("Say something first.");
   if (kind === "triller" && !clipUrl) return bad("Upload a clip or drop a video URL.");
   const clipSeconds = int(body.clipSeconds, 0);

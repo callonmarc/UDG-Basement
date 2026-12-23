@@ -35,3 +35,14 @@ The usual setup for this Next.js app:
 After that, people use your site, not GitHub and not Grok Build.
 
 Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel project → Storage → Create Database → Blob (pick **Public**, and add the read-write token if you see that checkbox). Connecting a store does **not** email you. Open **Deployments**, open the latest Production deploy, **⋯ → Redeploy**. Locally, files save under `.uploads/`.
+
+## Admin
+
+There is no separate admin password. Use your normal account.
+
+1. In Vercel, open the project → Settings → Environment Variables.
+2. Add `ADMIN_USERNAME` and set it to your existing username (the one you log in with).
+3. Redeploy.
+4. Log in with that account. Open the more menu and tap **admin**, or go to `/admin`.
+
+From there you can disable an account, or delete a post, listing, or feedback clip. A disabled account cannot log in.

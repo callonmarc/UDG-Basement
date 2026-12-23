@@ -34,11 +34,24 @@ export function typesFor(kind: UploadKind): string[] {
   return IMAGE_TYPES;
 }
 
-export function mediaUrl(value: unknown): string | null {
+const BLOB_HOST = /(^|\.)blob\.vercel-storage\.com$/i;
+const YOUTUBE_HOST = /^(www\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be|m\.youtube\.com)$/i;
+
+export function mediaUrl(value: unknown, allow: "file" | "video" = "file"): string | null {
   const raw = str(value, 800);
   if (!raw) return null;
-  if (raw.startsWith("/uploads/") && !raw.includes("..") && !raw.includes("\\")) return raw;
-  return httpsUrl(raw);
+  if (raw.startsWith("/uploads/") && !raw.includes("..") && !raw.includes("\\") && !raw.includes("%")) {
+    return raw;
+  }
+  try {
+    const url = new URL(raw);
+    if (url.protocol !== "https:") return null;
+    if (BLOB_HOST.test(url.hostname)) return url.toString();
+    if (allow === "video" && YOUTUBE_HOST.test(url.hostname)) return url.toString();
+    return null;
+  } catch {
+    return null;
+  }
 }
 
 export const SOCIALS = [
@@ -51,16 +64,27 @@ export const SOCIALS = [
 
 export type SocialId = (typeof SOCIALS)[number]["id"];
 
+const SOCIAL_HOSTS: Record<string, string[]> = {
+  "www.instagram.com": ["instagram.com", "www.instagram.com"],
+  "www.tiktok.com": ["tiktok.com", "www.tiktok.com"],
+  "www.youtube.com": ["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be"],
+  "soundcloud.com": ["soundcloud.com", "www.soundcloud.com"],
+  "x.com": ["x.com", "www.x.com", "twitter.com", "www.twitter.com"],
+};
+
 export function socialLink(value: unknown, host: string): string {
   const raw = str(value, 200);
   if (!raw) return "";
+  const allowed = SOCIAL_HOSTS[host] ?? [host];
   try {
     if (raw.includes("://")) {
       const url = new URL(raw);
-      if (url.protocol !== "http:" && url.protocol !== "https:") return "";
+      if (url.protocol !== "https:") return "";
+      if (!allowed.includes(url.hostname.toLowerCase())) return "";
       return url.toString();
     }
-    const handle = raw.replace(/^@/, "");
+    const handle = raw.replace(/^@/, "").replace(/[^a-zA-Z0-9._-]/g, "");
+    if (!handle) return "";
     const path = host.includes("tiktok") ? `@${handle}` : handle;
     return new URL(`https://${host}/${path}`).toString();
   } catch {

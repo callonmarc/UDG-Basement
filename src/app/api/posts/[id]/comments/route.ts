@@ -8,6 +8,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { id } = await params;
   const text = str((await readBody(request)).body, 1000);
   if (!text) return bad("Write a comment.");
-  await addComment(id, ctx.profile.id, text);
-  return json({ ok: true });
+  try {
+    await addComment(id, ctx.profile.id, text);
+    return json({ ok: true });
+  } catch (error) {
+    return json({ error: error instanceof Error ? error.message : "Could not comment." }, 400);
+  }
 }

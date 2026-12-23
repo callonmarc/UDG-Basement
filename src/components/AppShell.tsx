@@ -154,6 +154,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
                     <>
                       <Link href="/inbox">requests</Link>
                       <Link href="/setup">account</Link>
+                      {viewer.isAdmin ? <Link href="/admin">admin</Link> : null}
                     </>
                   ) : (
                     <>
