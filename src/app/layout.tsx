@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { IBM_Plex_Mono, IBM_Plex_Sans } from "next/font/google";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
@@ -21,6 +21,21 @@ const mono = IBM_Plex_Mono({
 export const metadata: Metadata = {
   title: "UDG Basement",
   description: "Talk, trillers, features, beats, and 20-second feedback.",
+  applicationName: "UDG Basement",
+  appleWebApp: {
+    capable: true,
+    title: "UDG",
+    statusBarStyle: "black-translucent",
+  },
+  formatDetection: {
+    telephone: false,
+  },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#000000",
+  colorScheme: "dark",
+  viewportFit: "cover",
 };
 
 export const dynamic = "force-dynamic";
