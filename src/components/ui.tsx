@@ -32,8 +32,7 @@ export function Avatar({
         style={{
           width: size,
           height: size,
-          border: "1px solid #fff",
-          boxShadow: `inset 0 -3px 0 ${accent}`,
+          borderRadius: "50%",
         }}
       />
     );
@@ -44,11 +43,10 @@ export function Avatar({
       style={{
         width: size,
         height: size,
-        fontSize: size * 0.32,
-        background: "#000",
-        color: "#fff",
-        border: "1px solid #fff",
-        boxShadow: `inset 0 -3px 0 ${accent}`,
+        borderRadius: "50%",
+        fontSize: size * 0.36,
+        background: accent,
+        color: accent === "#ffd60a" || accent === "#32d74b" || accent === "#ff9f0a" ? "#000" : "#fff",
       }}
       aria-hidden
     >

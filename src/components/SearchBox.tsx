@@ -61,9 +61,7 @@ export function SearchBox() {
             </Link>
           ))}
           {shown.people.length + shown.listings.length + shown.tracks.length === 0 && (
-            <p className="stamp" style={{ color: "var(--muted)", transform: "none" }}>
-              empty room
-            </p>
+            <p className="muted">nothing matches</p>
           )}
         </div>
       )}

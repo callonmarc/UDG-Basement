@@ -47,7 +47,6 @@ export function PostComposer({ me }: { me: Profile }) {
 
   return (
     <form onSubmit={onSubmit} className="card composer" aria-label="Create a post">
-      <p className="stamp">the wall</p>
       <div className="seg" role="tablist" aria-label="Post type">
         <button
           type="button"
@@ -76,7 +75,7 @@ export function PostComposer({ me }: { me: Profile }) {
           rows={kind === "triller" ? 2 : 3}
           maxLength={2000}
           value={body}
-          placeholder={kind === "triller" ? "caption this clip" : "what's going on downstairs"}
+          placeholder={kind === "triller" ? "caption this clip" : "what's going on"}
           className="grow"
           onChange={(event) => {
             setBody(event.target.value);
@@ -103,7 +102,10 @@ export function PostComposer({ me }: { me: Profile }) {
         </div>
       </div>
       <div className="mt-3 flex items-center justify-between gap-3">
-        <span className="hint">{body.length}/2000 · ctrl/⌘ enter</span>
+        <span className="hint">
+          {body.length}/2000
+          <span className="kbd-hint"> · ctrl/⌘ enter</span>
+        </span>
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "posting…" : "post"}
         </button>

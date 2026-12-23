@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, CalendarDays, Compass, Drum, House, Mic, UserRound } from "lucide-react";
+import { AudioLines, CalendarDays, Compass, Drum, House, Menu, Mic, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
 import { BrandLockup } from "./Logo";
 import { InstallApp } from "./InstallApp";
@@ -43,7 +43,7 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
                 : `nav-link ${active ? "nav-link-active" : ""}`
             }
           >
-            <Icon size={mobile ? 16 : 18} strokeWidth={active ? 2.4 : 1.8} style={{ color, opacity: active ? 1 : 0.55 }} />
+            <Icon size={mobile ? 22 : 18} strokeWidth={active ? 2.4 : 1.75} style={{ color, opacity: active ? 1 : 0.55 }} />
             <span className="truncate">{label}</span>
           </Link>
         );
@@ -55,7 +55,6 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
 export function AppShell({ children, viewer }: { children: React.ReactNode; viewer: Viewer }) {
   return (
     <div className="mobile-safe-bottom min-h-screen">
-      <div className="grain" aria-hidden />
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
           <Link href="/" className="mb-8" aria-label="UDG Basement home">
@@ -87,54 +86,54 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
             </Link>
           )}
         </aside>
-        <main className="main-column min-w-0 py-5 md:py-7">
+        <main className="main-column min-w-0 py-4 md:py-7">
           <div className="mobile-brand md:hidden">
             <Link href="/" aria-label="UDG Basement home">
-              <BrandLockup />
+              <BrandLockup compact />
             </Link>
-            {viewer.profile ? (
-              <Link href={`/profile/${viewer.profile.username}`} aria-label="Your profile">
-                <Avatar profile={viewer.profile} size={32} />
-              </Link>
-            ) : (
-              <Link href="/join" className="btn btn-yellow">
-                join
-              </Link>
-            )}
-          </div>
-          <InstallApp />
-          <div className="mb-4 flex flex-wrap gap-4 text-[12px] md:hidden">
-            <Link href="/discover" className="muted hit">
-              discover
-            </Link>
-            <Link href="/shows" className="muted hit">
-              shows
-            </Link>
-            {viewer.signedIn ? (
-              <>
-                <Link href="/inbox" className="muted hit">
-                  requests
+            <div className="flex items-center gap-1">
+              <details className="more-menu">
+                <summary aria-label="More">
+                  <Menu size={20} />
+                </summary>
+                <button
+                  type="button"
+                  className="more-backdrop"
+                  aria-label="Close menu"
+                  onClick={(event) => event.currentTarget.parentElement?.removeAttribute("open")}
+                />
+                <div className="more-panel">
+                  <Link href="/discover">discover</Link>
+                  <Link href="/shows">shows</Link>
+                  {viewer.signedIn ? (
+                    <>
+                      <Link href="/inbox">requests</Link>
+                      <Link href="/setup">account</Link>
+                    </>
+                  ) : (
+                    <>
+                      <Link href="/join">join</Link>
+                      <Link href="/login">log in</Link>
+                    </>
+                  )}
+                </div>
+              </details>
+              {viewer.profile ? (
+                <Link href={`/profile/${viewer.profile.username}`} aria-label="Your profile">
+                  <Avatar profile={viewer.profile} size={30} />
                 </Link>
-                <Link href="/setup" className="muted hit">
-                  account
-                </Link>
-              </>
-            ) : (
-              <>
-                <Link href="/join" className="muted hit">
+              ) : (
+                <Link href="/join" className="btn btn-yellow" style={{ minHeight: "2.1rem", padding: ".3rem .7rem" }}>
                   join
                 </Link>
-                <Link href="/login" className="muted hit">
-                  log in
-                </Link>
-              </>
-            )}
+              )}
+            </div>
           </div>
+          <InstallApp />
           {children}
         </main>
         <aside className="right-rail hidden min-w-0">
           <div className="right-rail-inner">
-            <p className="stamp">in the room</p>
             {viewer.profile ? (
               <Link href={`/profile/${viewer.profile.username}`} className="rail-card flex items-center gap-3">
                 <Avatar profile={viewer.profile} />
@@ -147,17 +146,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               <Link href="/setup" className="text-sm font-semibold" style={{ color: "var(--yellow)" }}>
                 set up your account
               </Link>
-            ) : (
-              <div className="rail-card">
-                <Link href="/join" className="text-sm font-semibold" style={{ color: "var(--yellow)" }}>
-                  join
-                </Link>
-                <span className="muted text-sm"> / </span>
-                <Link href="/login" className="text-sm font-semibold">
-                  log in
-                </Link>
-              </div>
-            )}
+            ) : null}
             {viewer.simulated && (
               <p className="muted mt-3 text-xs leading-5">Local preview. Not a real sign-in.</p>
             )}
@@ -165,7 +154,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
         </aside>
       </div>
       <nav
-        className="mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--line)] bg-black px-1 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
+        className="mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-[var(--line)] px-1 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden"
         aria-label="Mobile navigation"
       >
         <NavLinks mobile viewer={viewer} />
@@ -177,7 +166,6 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
 export function TopBar({ title, subtitle }: { title: string; subtitle: string }) {
   return (
     <header>
-      <span className="kicker">downstairs</span>
       <h1 className="page-title">{title}</h1>
       <p className="page-sub">{subtitle}</p>
     </header>
@@ -187,8 +175,7 @@ export function TopBar({ title, subtitle }: { title: string; subtitle: string })
 export function SetupBanner({ needsSetup }: { needsSetup: boolean }) {
   if (!needsSetup) return null;
   return (
-    <Link href="/setup" className="card mb-5 block" style={{ borderColor: "var(--yellow)" }}>
-      <p className="stamp" style={{ color: "var(--yellow)" }}>not on the list yet</p>
+    <Link href="/setup" className="card mb-4 block">
       <p className="text-sm font-semibold">Finish setup</p>
       <p className="muted mt-1 text-sm">Name + how you get paid, then you can post.</p>
     </Link>
@@ -198,8 +185,7 @@ export function SetupBanner({ needsSetup }: { needsSetup: boolean }) {
 export function JoinBanner({ signedIn }: { signedIn: boolean }) {
   if (signedIn) return null;
   return (
-    <div className="card mb-5" style={{ borderColor: "var(--yellow)" }}>
-      <p className="stamp" style={{ color: "var(--yellow)" }}>guest list</p>
+    <div className="card mb-4">
       <p className="text-sm font-semibold">Join UDG</p>
       <p className="muted mt-1 text-sm">Make an account to post, sell, and leave feedback.</p>
       <div className="mt-3 flex flex-wrap gap-2">
@@ -217,7 +203,6 @@ export function JoinBanner({ signedIn }: { signedIn: boolean }) {
 export function Empty({ title, hint }: { title: string; hint: string }) {
   return (
     <div className="empty">
-      <p className="stamp">empty room</p>
       <b>{title}</b>
       <p>{hint}</p>
     </div>

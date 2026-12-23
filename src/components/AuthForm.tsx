@@ -43,18 +43,13 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
 
   return (
     <form onSubmit={onSubmit} className="card">
-      <p className="stamp">{mode === "join" ? "door list" : "back in"}</p>
-      <h2 className="text-xl font-semibold">{mode === "join" ? "make an account" : "log in"}</h2>
-      <p className="muted mt-1 text-sm">
-        {mode === "join" ? "username + password. then you can post." : "use the username you signed up with."}
-      </p>
       {mode === "join" && (
-        <label className="muted mt-4 block text-xs">
+        <label className="muted block text-xs">
           name
           <input name="displayName" required minLength={2} maxLength={40} autoComplete="name" className="mt-1" />
         </label>
       )}
-      <label className="muted mt-3 block text-xs">
+      <label className={`muted block text-xs ${mode === "join" ? "mt-3" : ""}`}>
         username
         <input
           name="username"
@@ -92,7 +87,7 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
         </label>
       )}
       <ErrorNote>{error}</ErrorNote>
-      <button disabled={busy} className={`btn mt-5 ${mode === "join" ? "btn-yellow" : "btn-blue"}`}>
+      <button disabled={busy} className={`btn btn-wide mt-5 ${mode === "join" ? "btn-yellow" : "btn-blue"}`}>
         {busy ? "…" : mode === "join" ? "join" : "log in"}
       </button>
       <p className="muted mt-4 text-sm">
