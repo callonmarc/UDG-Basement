@@ -1,4 +1,5 @@
 import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip } from "./fx";
+import { joinStyle, TRANSITION_SEC, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import { LOOKS, type Look } from "./looks";
 
@@ -79,6 +80,54 @@ export async function setTrackZoom(stream: MediaStream | null, zoom: number): Pr
   }
 }
 
+type SongGraph = {
+  ctx: AudioContext;
+  gain: GainNode;
+};
+
+const songGraphs = new WeakMap<HTMLAudioElement, SongGraph>();
+
+function audioCtor() {
+  return window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+}
+
+export async function hearSong(song: HTMLAudioElement | null) {
+  if (!song) return;
+  const graph = songGraph(song);
+  if (graph) await graph.ctx.resume().catch(() => undefined);
+  song.muted = false;
+  song.volume = 1;
+  await song.play().catch(() => undefined);
+}
+
+function songGraph(song: HTMLAudioElement): SongGraph | null {
+  const existing = songGraphs.get(song);
+  if (existing) return existing;
+  const Ctor = audioCtor();
+  if (!Ctor) return null;
+  try {
+    const ctx = new Ctor();
+    const source = ctx.createMediaElementSource(song);
+    const gain = ctx.createGain();
+    gain.gain.value = 0.9;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    const graph = { ctx, gain };
+    songGraphs.set(song, graph);
+    return graph;
+  } catch {
+    return null;
+  }
+}
+
+export function releaseSong(song: HTMLAudioElement | null) {
+  if (!song) return;
+  const graph = songGraphs.get(song);
+  if (!graph) return;
+  songGraphs.delete(song);
+  void graph.ctx.close().catch(() => undefined);
+}
+
 export async function mixSong(
   cam: MediaStream,
   song: HTMLAudioElement | null,
@@ -86,25 +135,26 @@ export async function mixSong(
   const video = cam.getVideoTracks()[0];
   const mic = cam.getAudioTracks()[0];
   if (!song || !video) return { stream: cam, close: () => undefined };
-  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!Ctor) return { stream: cam, close: () => undefined };
+  const graph = songGraph(song);
+  if (!graph) return { stream: cam, close: () => undefined };
   try {
-    const ctx = new Ctor();
-    const dest = ctx.createMediaStreamDestination();
-    if (mic) ctx.createMediaStreamSource(new MediaStream([mic])).connect(dest);
-    const src = ctx.createMediaElementSource(song);
-    const gain = ctx.createGain();
-    gain.gain.value = 0.9;
-    src.connect(gain);
-    gain.connect(dest);
-    gain.connect(ctx.destination);
-    await ctx.resume();
+    const dest = graph.ctx.createMediaStreamDestination();
+    const micSrc = mic ? graph.ctx.createMediaStreamSource(new MediaStream([mic])) : null;
+    micSrc?.connect(dest);
+    graph.gain.connect(dest);
+    await graph.ctx.resume();
+    await hearSong(song);
     const audio = dest.stream.getAudioTracks()[0];
     const stream = new MediaStream(audio ? [video, audio] : [video]);
     return {
       stream,
       close: () => {
-        void ctx.close().catch(() => undefined);
+        try {
+          graph.gain.disconnect(dest);
+          micSrc?.disconnect();
+        } catch {
+          /* mix already closed */
+        }
       },
     };
   } catch {
@@ -149,7 +199,15 @@ export function startCanvasPump(
 }
 
 export async function bakeClip(input: {
-  takes: { url: string; start: number; length: number; speed: number; fx?: FxClip[] }[];
+  takes: {
+    url: string;
+    start: number;
+    length: number;
+    speed: number;
+    fx?: FxClip[];
+    inStyle?: TransitionKey;
+    outStyle?: TransitionKey;
+  }[];
   look: Look;
   intensity: number;
   text: string;
@@ -159,6 +217,8 @@ export async function bakeClip(input: {
   reverse?: boolean;
   freeze?: boolean;
   ramp?: boolean;
+  songUrl?: string;
+  songStart?: number;
 }): Promise<File> {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
@@ -167,18 +227,43 @@ export async function bakeClip(input: {
   const video = document.createElement("video");
   video.playsInline = true;
   video.crossOrigin = "anonymous";
+  const nextVideo = document.createElement("video");
+  nextVideo.playsInline = true;
+  nextVideo.crossOrigin = "anonymous";
+  nextVideo.muted = true;
+  const song = input.songUrl ? document.createElement("audio") : null;
+  if (song && input.songUrl) {
+    song.src = input.songUrl;
+    song.crossOrigin = "anonymous";
+    song.preload = "auto";
+  }
   const canvasStream = canvas.captureStream(30);
-  const Ctor = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  const Ctor = audioCtor();
   let audioTrack: MediaStreamTrack | undefined;
   let audioCtx: AudioContext | undefined;
+  let songGain: GainNode | undefined;
   if (Ctor) {
     audioCtx = new Ctor();
     const dest = audioCtx.createMediaStreamDestination();
     try {
       const src = audioCtx.createMediaElementSource(video);
-      src.connect(dest);
+      const takeGain = audioCtx.createGain();
+      takeGain.gain.value = song ? 0.18 : 1;
+      src.connect(takeGain);
+      takeGain.connect(dest);
     } catch {
       /* some takes have no audio graph */
+    }
+    if (song) {
+      try {
+        const src = audioCtx.createMediaElementSource(song);
+        songGain = audioCtx.createGain();
+        songGain.gain.value = 0.95;
+        src.connect(songGain);
+        songGain.connect(dest);
+      } catch {
+        /* song graph unavailable */
+      }
     }
     audioTrack = dest.stream.getAudioTracks()[0];
     await audioCtx.resume();
@@ -199,7 +284,7 @@ export async function bakeClip(input: {
   });
   rec.start(200);
 
-  const draw = (fx?: FxClip[]) => {
+  const draw = (fx?: FxClip[], join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" }) => {
     drawCover(canvas, video, {
       mirror: false,
       zoom: 1,
@@ -210,15 +295,36 @@ export async function bakeClip(input: {
       textColor: input.textColor,
       edit: fx ? fxAt(fx, video.currentTime) : input.edit,
       instant: true,
+      next: join ? nextVideo : undefined,
+      nextEdit: join?.nextFx ? fxAt(join.nextFx, nextVideo.currentTime) : undefined,
+      transition: join ? { style: join.style, progress: join.progress, mode: join.mode } : undefined,
     });
   };
 
-  for (const take of input.takes) {
+  if (song) {
+    song.currentTime = input.songStart || 0;
+    await song.play().catch(() => undefined);
+  }
+
+  for (let index = 0; index < input.takes.length; index += 1) {
+    const take = input.takes[index];
+    const following = input.takes[index + 1];
     video.src = take.url;
     video.playbackRate = take.speed || 1;
     await video.play().catch(() => undefined);
     await waitMeta(video);
     const end = take.start + Math.max(0.2, take.length);
+    const span = Math.max(0.2, take.length / (take.speed || 1));
+    const joinLen = Math.min(TRANSITION_SEC, span * 0.45);
+    const inStyle = take.inStyle ?? "cut";
+    const outStyle = following ? joinStyle(take.outStyle ?? "cut", following.inStyle ?? "cut") : (take.outStyle ?? "cut");
+    if (following && outStyle !== "cut") {
+      nextVideo.src = following.url;
+      nextVideo.playbackRate = following.speed || 1;
+      await waitMeta(nextVideo);
+      nextVideo.currentTime = following.start;
+      await nextVideo.play().catch(() => undefined);
+    }
     if (input.freeze) {
       video.currentTime = take.start;
       await waitSeek(video);
@@ -245,16 +351,26 @@ export async function bakeClip(input: {
     video.currentTime = take.start;
     await video.play().catch(() => undefined);
     const started = performance.now();
-    const span = Math.max(0.2, take.length / (take.speed || 1));
     await new Promise<void>((resolve) => {
       const step = () => {
         if (input.ramp) {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
         }
-        draw(take.fx);
+        const played = (video.currentTime - take.start) / (take.speed || 1);
+        let join: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" } | undefined;
+        if (inStyle !== "cut" && played < joinLen) {
+          join = { style: inStyle, progress: played / joinLen, mode: "in" };
+        } else if (following && outStyle !== "cut" && video.currentTime >= end - joinLen * (take.speed || 1)) {
+          const left = Math.max(0, end - video.currentTime) / (take.speed || 1);
+          join = { style: outStyle, progress: 1 - left / joinLen, nextFx: following.fx, mode: "join" };
+        } else if (!following && outStyle !== "cut" && played > span - joinLen) {
+          join = { style: outStyle, progress: (played - (span - joinLen)) / joinLen, mode: "out" };
+        }
+        draw(take.fx, join);
         if (video.ended || video.currentTime >= end - 0.04) {
           video.pause();
+          nextVideo.pause();
           resolve();
           return;
         }
@@ -263,9 +379,11 @@ export async function bakeClip(input: {
       step();
     });
   }
+  song?.pause();
 
   rec.stop();
   await stopped;
+  nextVideo.pause();
   canvasStream.getTracks().forEach((track) => track.stop());
   void audioCtx?.close().catch(() => undefined);
   const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });

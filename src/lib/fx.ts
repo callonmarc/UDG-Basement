@@ -1,4 +1,5 @@
 import type { Look } from "./looks";
+import { paintTransition, type TransitionKey } from "./transitions";
 
 export type EditFxKey =
   | "vhs"
@@ -88,6 +89,9 @@ export type FrameOpts = {
   time?: number;
   edit?: EditFx;
   instant?: boolean;
+  next?: HTMLVideoElement | null;
+  nextEdit?: EditFx;
+  transition?: { style: TransitionKey; progress: number; mode?: "in" | "out" | "join" };
 };
 
 const VERT = `
@@ -284,6 +288,8 @@ export class FxStage {
   private program: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
   private prev: HTMLCanvasElement | null = null;
+  private hold: HTMLCanvasElement | null = null;
+  private black: HTMLCanvasElement | null = null;
   private shown: EditFx = { ...NO_EDIT_FX };
   private shownIntensity = 0;
 
@@ -347,7 +353,56 @@ export class FxStage {
       this.drawPixels(video, framed);
     }
     if ((framed.edit?.motion ?? 0) > 0.01 && this.out) this.trail(framed.edit?.motion ?? 0);
+    if (opts.transition && opts.transition.style !== "cut" && this.out) {
+      this.paintJoin(video, opts, framed);
+    }
     if (opts.text?.trim()) this.drawText(opts);
+  }
+
+  private paintJoin(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
+    const ctx = this.out;
+    if (!ctx || !opts.transition) return;
+    if (!this.hold) this.hold = document.createElement("canvas");
+    if (this.hold.width !== this.target.width || this.hold.height !== this.target.height) {
+      this.hold.width = this.target.width;
+      this.hold.height = this.target.height;
+    }
+    const holdCtx = this.hold.getContext("2d");
+    if (!holdCtx) return;
+    holdCtx.drawImage(this.target, 0, 0);
+    const mode = opts.transition.mode ?? (opts.next ? "join" : "out");
+    if (mode === "in") {
+      paintTransition(ctx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+      return;
+    }
+    if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
+    let incoming: CanvasImageSource = this.blackFrame();
+    if (mode === "join" && opts.next && opts.next.readyState >= 2) {
+      const nextFrame = { ...framed, edit: opts.nextEdit ?? framed.edit, next: undefined, transition: undefined };
+      if (this.gl && this.program && this.texture) {
+        this.drawGl(opts.next, nextFrame);
+        incoming = this.glCanvas;
+      } else {
+        this.drawPixels(opts.next, nextFrame);
+        incoming = this.target;
+      }
+    }
+    paintTransition(ctx, this.hold, incoming, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+  }
+
+  private blackFrame() {
+    if (!this.hold) this.hold = document.createElement("canvas");
+    if (!this.black) this.black = document.createElement("canvas");
+    if (this.black.width !== this.target.width || this.black.height !== this.target.height) {
+      this.black.width = this.target.width;
+      this.black.height = this.target.height;
+      const ctx = this.black.getContext("2d");
+      if (ctx) {
+        ctx.fillStyle = "#000";
+        ctx.fillRect(0, 0, this.black.width, this.black.height);
+      }
+    }
+    return this.black;
   }
 
   private ease(target?: EditFx, instant?: boolean) {

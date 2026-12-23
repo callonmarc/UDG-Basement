@@ -48,9 +48,10 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
             key={label}
             href={href}
             aria-current={isActive(href, pathname) ? "page" : undefined}
-            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[10px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
+            className={`nav-btn ${isActive(href, pathname) ? "on" : ""}`}
+            style={{ ["--nav" as string]: color }}
           >
-            <Icon size={20} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
+            <Icon size={18} strokeWidth={isActive(href, pathname) ? 2.4 : 1.9} />
             <span className="truncate">{label}</span>
           </Link>
         ))}
@@ -62,9 +63,10 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
             key={label}
             href={href}
             aria-current={isActive(href, pathname) ? "page" : undefined}
-            className={`flex min-w-0 flex-col items-center gap-1 py-1.5 text-[10px] font-medium ${isActive(href, pathname) ? "text-white" : "muted"}`}
+            className={`nav-btn ${isActive(href, pathname) ? "on" : ""}`}
+            style={{ ["--nav" as string]: color }}
           >
-            <Icon size={20} strokeWidth={isActive(href, pathname) ? 2.4 : 1.75} style={{ color, opacity: isActive(href, pathname) ? 1 : 0.55 }} />
+            <Icon size={18} strokeWidth={isActive(href, pathname) ? 2.4 : 1.9} />
             <span className="truncate">{label}</span>
           </Link>
         ))}
