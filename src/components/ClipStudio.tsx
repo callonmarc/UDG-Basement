@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Bookmark,
   Camera,
   Check,
   ChevronRight,
   Copy,
+  Download,
   SwitchCamera,
   Gauge,
   Music2,
@@ -29,15 +31,18 @@ import {
 import { FileDrop } from "./FileDrop";
 import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
-import { clock } from "@/lib/format";
+import { clock, timeAgo } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
-import { ClipTimeline, TimeRange } from "./ClipTimeline";
+import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
-import { fxAt, FX_LABEL, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
+import { deleteDraft, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
+import { saveVideo } from "@/lib/save-video";
+import { fxAt, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
   clipTimeAt,
   cutOut,
+  fitSpan,
   mixShots,
   piece,
   songHits,
@@ -92,7 +97,14 @@ type Mode = "music" | "social";
 
 type Tool = "cut" | "text" | "filters" | "effects" | "take" | "post";
 type CutPlace = "all" | "this" | "start" | "end";
-type Snapshot = { takes: Take[]; text: ClipText; effects: ClipEffect[]; shots: Shot[]; mixed: boolean };
+type LookSet = { id: LookId; intensity: number; from: number; to: number | null };
+type Snapshot = { takes: Take[]; text: ClipText; effects: ClipEffect[]; shots: Shot[]; mixed: boolean; look: LookSet };
+
+const PLAIN_LOOK: LookSet = { id: "none", intensity: 1, from: 0, to: null };
+/** How long a new effect lasts, starting from where the clip is playing. */
+const FX_LENGTH = 2;
+const LAYER_COLORS = ["#ff4d8d", "#bf5af2", "#64d2ff", "#ff9f0a", "#32d74b", "#ff6b4a"];
+
 
 const TEXT_MIN = 0.5;
 const TEXT_MAX = 3;
@@ -154,7 +166,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const labelTimer = useRef(0);
   const previewPaused = useRef(false);
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
-  const lookRef = useRef({ id: "none" as LookId, intensity: 1, zoom: 1, digital: true, mirror: true });
+  const lookRef = useRef({ ...PLAIN_LOOK, zoom: 1, digital: true, mirror: true });
+  const baked = useRef<{ key: string; file: File } | null>(null);
   const fxRef = useRef<FxClip[]>([]);
   const takesRef = useRef<Take[]>([]);
   const shotsRef = useRef<Shot[]>([]);
@@ -194,7 +207,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const songOnRef = useRef(true);
   const [looksOpen, setLooksOpen] = useState(false);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [job, setJob] = useState<"" | "post" | "save">("");
+  const [saved, setSaved] = useState("");
+  const [leaving, setLeaving] = useState(false);
+  const [drafts, setDrafts] = useState<Draft[]>([]);
+  const [draftId, setDraftId] = useState("");
   const [progress, setProgress] = useState(0);
   const [camError, setCamError] = useState("");
   const [timerOn, setTimerOn] = useState(true);
@@ -203,8 +220,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [zoom, setZoom] = useState(1);
   const [zoomMax, setZoomMax] = useState(3);
   const [hardwareZoom, setHardwareZoom] = useState(false);
-  const [lookId, setLookId] = useState<LookId>("none");
-  const [intensity, setIntensity] = useState(1);
+  const [lookSet, setLookSet] = useState<LookSet>(PLAIN_LOOK);
   const [text, setText] = useState<ClipText>(PLAIN_TEXT);
   const [tool, setTool] = useState<Tool | null>(null);
   const [fxTab, setFxTab] = useState<"effects" | "transitions">("effects");
@@ -225,15 +241,21 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [freeze, setFreeze] = useState(false);
   const [ramp, setRamp] = useState(false);
   const withSong = beats.filter((item) => item.fileUrl || item.previewUrl);
+  const busy = job !== "";
+  const lookId = lookSet.id;
+  const intensity = lookSet.intensity;
   const look = lookById(lookId);
   // In a music video every take plays the same part of the song, so cuts stay tied to it.
   const tied = mode === "music";
   const takes = spreadEffects(cuts, effects);
   const picking = takes.length > 0 && phase === "edit";
+  const clipLength = Math.max(0.3, clipTimeAt(takes, takes.length));
+  const textSpan = fitSpan(text.from, text.to, clipLength);
+  const lookSpan = fitSpan(lookSet.from, lookSet.to, clipLength);
 
   lookRef.current = {
-    id: lookId,
-    intensity,
+    ...lookSet,
+    ...lookSpan,
     zoom: hardwareZoom ? 1 : zoom,
     digital: !hardwareZoom,
     mirror: facing === "user",
@@ -282,6 +304,19 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   }, []);
 
   useEffect(() => {
+    if (phase !== "pick") return;
+    let gone = false;
+    listDrafts(me.id)
+      .then((list) => {
+        if (!gone) setDrafts(list);
+      })
+      .catch(() => undefined);
+    return () => {
+      gone = true;
+    };
+  }, [phase, me.id]);
+
+  useEffect(() => {
     if (phase === "pick" || phase === "edit") return;
     void startCam();
     return () => stopCam();
@@ -311,14 +346,14 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       nextMirror: Boolean(after()?.mirror),
       nextZoom: zoomAt(after()?.zooms, nextRef.current?.currentTime ?? 0),
       look: lookById(lookRef.current.id),
-      intensity: lookRef.current.intensity,
+      intensity: lookRef.current.intensity * spanAmount(lookRef.current.from, lookRef.current.to, clipNow()),
       edit: compareRef.current ? undefined : fxAt(fxRef.current, takeRef.current?.currentTime ?? 0),
       next: joinRef.current?.mode === "join" ? nextRef.current : undefined,
       nextEdit: nextRef.current ? fxAt(after()?.fx, nextRef.current.currentTime) : undefined,
       transition: joinRef.current ?? undefined,
       // Always show it while it's being moved, even outside its time.
       text: grip.current ? textRef.current : textAt(textRef.current, clipNow()),
-      mark: `UDG  @${me.username}`,
+      mark: `@${me.username}`,
       time: smoothMarkTime(0, !previewPaused.current),
     }), "screen", () => takeRef.current);
     return () => {
@@ -915,6 +950,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       effects,
       shots: shotsRef.current,
       mixed: mixedRef.current,
+      look: lookSet,
       takes: takesRef.current.map((take) => ({ ...take, fx: take.fx.map((clip) => ({ ...clip })) })),
     };
   }
@@ -938,6 +974,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setEffects(from.effects);
     setShots(from.shots);
     setMixed(from.mixed);
+    setLookSet(from.look);
     setActiveTake((index) => Math.min(index, Math.max(0, from.takes.length - 1)));
   }
 
@@ -1098,22 +1135,31 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setCuts(takes.map((item, i) => (i === activeTake ? { ...item, speed: value } : item)));
   }
 
+  /** Drops the effect in where the clip is playing, so it lands on the moment being watched. */
   function tapEffect(key: EditFxKey) {
-    const on = effects.find((item) => item.key === key);
-    if (on && fxPick !== on.id) {
-      setFxPick(on.id);
+    const now = playhead();
+    const here = effects.find((item) => {
+      const at = fitSpan(item.from, item.to, clipLength);
+      return item.key === key && now >= at.from && now <= (at.to ?? clipLength);
+    });
+    if (here) {
+      setFxPick(here.id);
       return;
     }
     rememberTakes();
-    if (on) {
-      setEffects(effects.filter((item) => item !== on));
-      setFxPick(null);
-      return;
-    }
-    const added = { id: crypto.randomUUID(), key, amount: 0.8, from: 0, to: null };
+    const spot = fitSpan(now, now + FX_LENGTH, clipLength);
+    // Every bar gets its own color until they run out.
+    const uses = (color: string) => effects.filter((item) => item.color === color).length;
+    const color = LAYER_COLORS.reduce((best, item) => (uses(item) < uses(best) ? item : best));
+    const added = { id: crypto.randomUUID(), key, amount: 0.8, color, ...spot };
     setEffects([...effects, added]);
     setFxPick(added.id);
-    setPreviewOn(true);
+  }
+
+  function dropEffect() {
+    rememberTakes();
+    setEffects(effects.filter((item) => item.id !== fxPick));
+    setFxPick(null);
   }
 
   function patchEffect(partial: Partial<ClipEffect>, tag: string) {
@@ -1167,7 +1213,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   }
 
   function closeStudio() {
-    if (takesRef.current.length && !window.confirm("Leave without posting? Your clip will be lost.")) return;
+    if (busy) return;
+    if (takesRef.current.length) {
+      if (phase === "rec") stopRec();
+      setPreviewOn(false);
+      setLeaving(true);
+      return;
+    }
     hushSongs();
     mixHear.current(false);
     router.push("/clips");
@@ -1218,6 +1270,42 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     jumpTake(index, where === "start" ? current.start : Math.max(current.start, current.start + takeSpan(current) - len - 0.6));
   }
 
+  function jumpClip(time: number) {
+    let index = 0;
+    while (index < takes.length - 1 && clipTimeAt(takes, index + 1) <= time) index += 1;
+    const part = takes[index];
+    if (!part) return;
+    jumpTake(index, part.start + Math.max(0, time - clipTimeAt(takes, index)) * part.speed);
+  }
+
+  function openLayer(id: string) {
+    if (id === "song") {
+      setSongsOpen(true);
+      return;
+    }
+    if (id === "text") setTool("text");
+    else if (id === "look") setTool("filters");
+    else {
+      setFxPick(id);
+      setFxTab("effects");
+      setTool("effects");
+    }
+  }
+
+  function moveLayer(id: string, from: number, to: number, step: "begin" | "drag" | "end") {
+    if (step === "begin") {
+      rememberTakes();
+      if (tool) openLayer(id);
+      return;
+    }
+    const span = { from, to: to >= clipLength - 0.05 ? null : to };
+    if (id === "text") setText((current) => ({ ...current, ...span }));
+    else if (id === "look") setLookSet((current) => ({ ...current, ...span }));
+    else setEffects((list) => list.map((item) => (item.id === id ? { ...item, ...span } : item)));
+    // Plays from just before it, so it can be seen coming in.
+    if (step === "end") jumpClip(Math.max(0, from - 0.4));
+  }
+
   function jumpTake(index: number, time?: number) {
     startAt.current = time ?? null;
     setActiveTake(index);
@@ -1234,6 +1322,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   function canvasSpot(event: React.PointerEvent<HTMLCanvasElement>) {
     const box = event.currentTarget.getBoundingClientRect();
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+  }
+
+  function setLookId(id: LookId) {
+    if (phase === "edit") rememberTakes();
+    // With no filter there's nothing left in the tray, so the next one starts over on the whole clip.
+    setLookSet((current) => (id === "none" ? { ...PLAIN_LOOK, intensity: current.intensity } : { ...current, id }));
+  }
+
+  function setIntensity(value: number) {
+    if (phase === "edit") rememberTakes("look-amount");
+    setLookSet((current) => ({ ...current, intensity: value }));
   }
 
   function pickLook(id: LookId) {
@@ -1333,12 +1432,39 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     press.current = 0;
   }
 
-  async function post() {
-    if (!takes.length || busy) return;
-    unlockAudio();
-    setBusy(true);
-    setProgress(0);
-    setError("");
+  /** Makes the finished video. Saving and then posting the same edit only makes it once. */
+  async function makeClip() {
+    const parts = takes.map((take) => ({
+      url: take.url,
+      start: take.start,
+      length: take.duration ? Math.min(take.length, take.duration - take.start) : take.length,
+      speed: take.speed,
+      fx: take.fx,
+      inStyle: take.inStyle,
+      outStyle: take.outStyle,
+      inLen: take.inLen,
+      outLen: take.outLen,
+      inDir: take.inDir,
+      outDir: take.outDir,
+      mirror: take.mirror,
+      zooms: take.zooms,
+    }));
+    const recipe = {
+      takes: parts,
+      look,
+      intensity,
+      lookSpan,
+      text: { ...text, ...textSpan },
+      reverse,
+      freeze,
+      ramp,
+      songUrl: songUrl && songOn ? songUrl : undefined,
+      songStart: songStart + songSpot(takes, 0, tied),
+      mute: tied,
+      mark: `@${me.username}`,
+    };
+    const key = JSON.stringify(recipe);
+    if (baked.current?.key === key) return baked.current.file;
     setPreviewOn(false);
     pumpStop.current();
     pumpStop.current = () => undefined;
@@ -1346,46 +1472,47 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     nextRef.current?.pause();
     songRef.current?.pause();
     try {
-      let file = takes[0].file;
-      try {
-        file = await bakeClip({
-          takes: takes.map((take) => ({
-            url: take.url,
-            start: take.start,
-            length: take.duration ? Math.min(take.length, take.duration - take.start) : take.length,
-            speed: take.speed,
-            fx: take.fx,
-            inStyle: take.inStyle,
-            outStyle: take.outStyle,
-            inLen: take.inLen,
-            outLen: take.outLen,
-            inDir: take.inDir,
-            outDir: take.outDir,
-            mirror: take.mirror,
-            zooms: take.zooms,
-          })),
-          look,
-          intensity,
-          text: { ...text, ...textSpan },
-          reverse,
-          freeze,
-          ramp,
-          songUrl: songUrl && songOn ? songUrl : undefined,
-          songStart: songStart + songSpot(takes, 0, tied),
-          mute: tied,
-          mark: `UDG  @${me.username}`,
-          onProgress: (ratio) => setProgress(Math.round(ratio * 100)),
-        });
-      } catch {
-        setError("Couldn't apply the effect. Try posting again.");
-        setBusy(false);
-        setPreviewEpoch((n) => n + 1);
-        return;
-      }
+      const file = await bakeClip({ ...recipe, onProgress: (ratio) => setProgress(Math.round(ratio * 100)) });
+      baked.current = { key, file };
+      return file;
+    } finally {
+      setPreviewEpoch((n) => n + 1);
+    }
+  }
+
+  function begin(next: "post" | "save") {
+    unlockAudio();
+    setJob(next);
+    setProgress(0);
+    setError("");
+    setSaved("");
+  }
+
+  async function save() {
+    if (!takes.length || busy) return;
+    begin("save");
+    try {
+      const result = await saveVideo(await makeClip());
+      setSaved(result === "saved" ? "video saved" : result === "tap" ? "your video is ready. tap save video again" : "");
+    } catch {
+      setError("Couldn't make the video. Try again.");
+    }
+    setJob("");
+  }
+
+  async function post() {
+    if (!takes.length || busy) return;
+    begin("post");
+    let file: File;
+    try {
+      file = await makeClip();
+    } catch {
+      setError("Couldn't make the video. Try posting again.");
+      setJob("");
+      return;
+    }
+    try {
       const clipUrl = await uploadMedia(file, "video");
-      const first = takes[0];
-      const windowLen = first.duration ? Math.min(first.length, first.duration) : first.length;
-      const baked = file !== takes[0].file;
       const res = await fetch("/api/posts", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1393,26 +1520,136 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           body: caption.trim() || "clip",
           kind: "triller",
           clipUrl,
-          startSecond: baked ? 0 : Math.floor(first.start),
-          clipSeconds: baked ? Math.max(1, Math.ceil(clipLength)) : Math.max(1, Math.round(windowLen)),
+          startSecond: 0,
+          clipSeconds: Math.max(1, Math.ceil(clipLength)),
           song: songName,
         }),
       });
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error ?? "Could not post.");
+      if (draftId) await deleteDraft(draftId).catch(() => undefined);
       router.push("/clips");
       router.refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not post.");
-      setBusy(false);
-      setPreviewEpoch((n) => n + 1);
+      setJob("");
     }
   }
 
-  const clipLength = Math.max(0.3, clipTimeAt(takes, takes.length));
-  // Trimming can leave the clip shorter than the text's own times.
-  const textFrom = Math.min(text.from, Math.max(0, clipLength - 0.3));
-  const textSpan = { from: textFrom, to: text.to === null || text.to >= clipLength ? null : Math.max(textFrom + 0.3, text.to) };
+  function coverPicture() {
+    const from = canvasRef.current;
+    const to = document.createElement("canvas");
+    to.width = 135;
+    to.height = 240;
+    if (from && phase === "edit") to.getContext("2d")?.drawImage(from, 0, 0, to.width, to.height);
+    return to.toDataURL("image/jpeg", 0.7);
+  }
+
+  async function keepDraft() {
+    if (busy || !takes.length) return;
+    const draft: Draft = {
+      id: draftId || crypto.randomUUID(),
+      userId: me.id,
+      savedAt: Date.now(),
+      cover: phase === "edit" ? coverPicture() : (drafts.find((item) => item.id === draftId)?.cover ?? ""),
+      seconds: clipLength,
+      mode: mode ?? "social",
+      max,
+      shots: shots.map(({ id, file, duration, speed: pace, mirror, zooms }) => ({ id, file, duration, speed: pace, mirror, zooms })),
+      cuts: takes.map((item) => {
+        const { file: _file, url: _url, fx: _fx, ...rest } = item;
+        return rest;
+      }),
+      mixed,
+      effects,
+      text,
+      look: lookSet,
+      song: { url: songUrl, name: songName, start: songStart, bpm: songBpm, on: songOn },
+      reverse,
+      freeze,
+      ramp,
+      caption,
+    };
+    try {
+      await saveDraft(draft);
+    } catch {
+      setLeaving(false);
+      setError("There isn't enough room on this phone to save a draft.");
+      return;
+    }
+    leaveClip();
+  }
+
+  function openDraft(draft: Draft) {
+    const opened = draft.shots.map((shot) => {
+      const url = URL.createObjectURL(shot.file);
+      takeUrls.current.add(url);
+      return { ...shot, url };
+    });
+    const parts = draft.cuts.flatMap((cut): Take[] => {
+      const shot = opened.find((item) => item.id === cut.shotId);
+      return shot ? [{ ...cut, file: shot.file, url: shot.url, fx: [] }] : [];
+    });
+    if (!parts.length) {
+      setError("That draft can't be opened.");
+      return;
+    }
+    setMode(draft.mode);
+    setMax(draft.max);
+    setShots(opened);
+    setTakes(parts);
+    setMixed(draft.mixed);
+    setEffects(draft.effects);
+    setText(draft.text);
+    setLookSet(draft.look);
+    setSongUrl(draft.song.url);
+    setSongName(draft.song.name);
+    setSongStart(draft.song.start);
+    setSongBpm(draft.song.bpm);
+    setSongOn(draft.song.on);
+    setReverse(draft.reverse);
+    setFreeze(draft.freeze);
+    setRamp(draft.ramp);
+    setCaption(draft.caption);
+    setDraftId(draft.id);
+    setActiveTake(0);
+    setPreviewOn(true);
+    setPhase("edit");
+  }
+
+  async function dropDraft(id: string) {
+    if (!window.confirm("Delete this draft?")) return;
+    await deleteDraft(id).catch(() => undefined);
+    setDrafts((list) => list.filter((item) => item.id !== id));
+  }
+
+  /** Back to the first screen with nothing left over from this clip. */
+  function leaveClip() {
+    stopRec();
+    stopCam();
+    startOver();
+    holdSong(songRef.current);
+    hushSongs();
+    setMode(null);
+    setSongUrl("");
+    setSongName("");
+    setSongStart(0);
+    setSongBpm(0);
+    setSongOn(true);
+    setLookSet(PLAIN_LOOK);
+    setReverse(false);
+    setFreeze(false);
+    setRamp(false);
+    setSpeed(1);
+    setCaption("");
+    setDraftId("");
+    setError("");
+    setSaved("");
+    setLeaving(false);
+    baked.current = null;
+    setPhase("pick");
+  }
+
   textRef.current = { ...text, ...textSpan };
   const timelineParts = takes.map((item) => ({
     id: item.id,
@@ -1433,6 +1670,48 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const cutDir = where === "start" ? cutTake?.inDir : cutTake?.outDir;
   const effect = effects.find((item) => item.id === fxPick);
   const shown = shots.find((shot) => shot.id === shotPick);
+  const layers: Layer[] = [
+    ...(text.body.trim() ? [{ id: "text", name: text.body.trim(), color: "#ffd60a", from: textSpan.from, to: textSpan.to ?? clipLength }] : []),
+    ...effects.map((item) => {
+      const at = fitSpan(item.from, item.to, clipLength);
+      return { id: item.id, name: FX_LABEL[item.key], color: item.color, from: at.from, to: at.to ?? clipLength };
+    }),
+    ...(lookId !== "none" ? [{ id: "look", name: `${look.label} filter`, color: "#0a84ff", from: lookSpan.from, to: lookSpan.to ?? clipLength }] : []),
+    ...(songUrl && songOn ? [{ id: "song", name: `♪ ${songName || "song"}`, color: "#8a8a8a", from: 0, to: clipLength, still: true }] : []),
+  ];
+  const picked = tool === "text" ? "text" : tool === "filters" ? "look" : tool === "effects" && fxTab === "effects" ? (fxPick ?? "") : "";
+  const cutting = tool === "effects" && fxTab === "transitions";
+  const tray = (
+    <ClipTimeline
+      parts={timelineParts}
+      active={activeTake}
+      playing={playingTake}
+      videoRef={takeRef}
+      timeRef={tool ? clipTime : undefined}
+      onJump={jumpTake}
+      onMove={tied || tool !== "cut" ? undefined : moveTake}
+      onTrim={tool === "cut" ? onTrim : undefined}
+      layers={layers}
+      picked={picked}
+      onLayer={openLayer}
+      onSpan={moveLayer}
+      onSeek={jumpClip}
+      cuts={
+        tool === "cut"
+          ? []
+          : takes.slice(1).flatMap((item, index) => {
+              const on = joinStyle(takes[index].outStyle, item.inStyle) !== "cut";
+              return on || cutting ? [{ index, on, active: cutting && (where === "all" || (where === "this" && cutAt("this") === index)) }] : [];
+            })
+      }
+      onCut={(index) => {
+        setTool("effects");
+        setFxTab("transitions");
+        setPlace("this");
+        jumpTake(index, Math.max(takes[index].start, takes[index].start + takeSpan(takes[index]) - 1));
+      }}
+    />
+  );
 
   function onPinchStart(event: React.TouchEvent) {
     if (event.touches.length !== 2) return;
@@ -1526,6 +1805,25 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             }}
           />
           <ErrorNote>{error}</ErrorNote>
+          {drafts.length > 0 ? (
+            <>
+              <h2 className="studio-drafts-title">drafts</h2>
+              <div className="studio-drafts">
+                {drafts.map((draft) => (
+                  <div key={draft.id} className="studio-draft">
+                    <button type="button" onClick={() => openDraft(draft)} aria-label={`Open draft, ${clock(draft.seconds)}`}>
+                      {draft.cover ? <img src={draft.cover} alt="" /> : null}
+                      <b>{clock(draft.seconds)}</b>
+                    </button>
+                    <button type="button" className="studio-draft-x" onClick={() => void dropDraft(draft.id)} aria-label="Delete draft">
+                      <X size={14} />
+                    </button>
+                    <span>{timeAgo(new Date(draft.savedAt).toISOString())}</span>
+                  </div>
+                ))}
+              </div>
+            </>
+          ) : null}
         </div>
         {songsOpen && (
           <SongSheet
@@ -1576,6 +1874,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   return (
     <div
       className={`studio-shell ${phase === "edit" ? "editing" : ""} ${tool ? "tooling" : ""}`}
+      style={{ ["--lanes" as string]: layers.length }}
       onPointerDown={() => {
         unlockAudio();
         const song = songRef.current;
@@ -1746,6 +2045,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               </button>
             </div>
           )}
+          <div className="studio-dock">{tray}</div>
           <div className="studio-takes-bar">
             {shots.map((shot, index) => (
               <button
@@ -1784,25 +2084,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         <div className={`studio-edit ${tool === "post" ? "studio-finish" : ""}`}>
           <div className="studio-sheet-title">
             <b>{tool === "post" ? "post it" : tool === "cut" ? "trim" : tool === "take" ? `take ${shots.findIndex((shot) => shot === shown) + 1}` : tool}</b>
-            {tool === "post" ? null : (
-              <button type="button" className="studio-done" onClick={() => setTool(null)}>
-                done
-              </button>
-            )}
-          </div>
-          {tool === "cut" ? (
-            <>
-              <ClipTimeline
-                parts={timelineParts}
-                active={activeTake}
-                playing={playingTake}
-                videoRef={takeRef}
-                timeRef={clipTime}
-                onJump={jumpTake}
-                onMove={tied ? undefined : moveTake}
-                onTrim={onTrim}
-              />
-              <div className="studio-edit-bar">
+            {tool === "post" || tool === "take" ? null : (
+              <span className="studio-play">
                 <button
                   type="button"
                   className="studio-icon"
@@ -1812,7 +2095,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   {previewOn ? <Pause size={18} /> : <Play size={18} />}
                 </button>
                 <span ref={clipTime} className="studio-clip-time" />
-              </div>
+              </span>
+            )}
+            {tool === "post" ? null : (
+              <button type="button" className="studio-done" onClick={() => setTool(null)}>
+                done
+              </button>
+            )}
+          </div>
+          {tool === "post" || tool === "take" ? null : <div className="studio-tray-hold">{tray}</div>}
+          {tool === "cut" ? (
+            <>
               {tied && shots.length > 1 ? (
                 <>
                   <p className="muted text-xs">pick the take this part shows</p>
@@ -1901,7 +2194,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               {fxTab === "effects" ? (
                 <>
                   {effect ? (
-                    <div className="studio-text-edit">
+                    <div className="studio-fx-row">
                       <label className="studio-fx-amount">
                         <span>{FX_LABEL[effect.key]}</span>
                         <input
@@ -1914,14 +2207,20 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                           aria-label="Effect strength"
                         />
                       </label>
-                      <TimeRange
-                        total={clipLength}
-                        from={Math.min(effect.from, clipLength - 0.3)}
-                        to={Math.min(effect.to ?? clipLength, clipLength)}
-                        onChange={(from, to) => patchEffect({ from, to: to >= clipLength - 0.05 ? null : to }, "effect-time")}
-                      />
+                      <button
+                        type="button"
+                        className={effect.from === 0 && effect.to === null ? "on" : ""}
+                        onClick={() => patchEffect({ from: 0, to: null }, "")}
+                      >
+                        whole clip
+                      </button>
+                      <button type="button" aria-label="Remove effect" onClick={dropEffect}>
+                        <Trash2 size={16} />
+                      </button>
                     </div>
-                  ) : null}
+                  ) : (
+                    <p className="muted text-xs">tap an effect and it goes in where the white line is</p>
+                  )}
                   <div className="studio-fx-grid">
                     {(Object.keys(FX_LABEL) as EditFxKey[]).map((key) => (
                       <button
@@ -1970,21 +2269,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                         </button>
                       ))}
                   </div>
-                  {where === "this" && takes.length > 2 ? (
-                    <div className="studio-dir-row" role="group" aria-label="Cut number">
-                      {takes.slice(1).map((item, index) => (
-                        <button
-                          type="button"
-                          key={item.id}
-                          className={cutAt("this") === index ? "on" : ""}
-                          aria-label={`Cut ${index + 1}`}
-                          onClick={() => jumpTake(index, Math.max(takes[index].start, takes[index].start + takeSpan(takes[index]) - 1))}
-                        >
-                          {index + 1}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
                   <div className="studio-trans-grid">
                     {TRANSITIONS.map((item) => (
                       <button
@@ -2063,12 +2347,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                       aria-label="Text size"
                     />
                   </label>
-                  <TimeRange
-                    total={clipLength}
-                    from={textSpan.from}
-                    to={textSpan.to ?? clipLength}
-                    onChange={(from, to) => patchText({ from, to: to >= clipLength - 0.05 ? null : to }, "text-time")}
-                  />
                 </>
               ) : null}
             </div>
@@ -2089,13 +2367,24 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   <Music2 size={13} className="inline" /> {songName}
                 </p>
               ) : null}
+              <div className="studio-actions">
+                <button type="button" disabled={busy} onClick={() => void save()}>
+                  <Download size={20} />
+                  {job === "save" ? `making video ${progress}%` : "save video"}
+                </button>
+                <button type="button" disabled={busy} onClick={() => void keepDraft()}>
+                  <Bookmark size={20} />
+                  save draft
+                </button>
+              </div>
+              {saved ? <p className="text-sm">{saved}</p> : null}
               <ErrorNote>{error}</ErrorNote>
               <div className="studio-take-actions">
                 <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setTool(null)}>
                   back to editing
                 </button>
                 <button type="button" disabled={busy} className="btn btn-yellow" onClick={() => void post()}>
-                  {!busy ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
+                  {job !== "post" ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
                 </button>
               </div>
             </>
@@ -2174,6 +2463,37 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           onMax={shots.length ? undefined : setMax}
         />
       )}
+      {leaving ? (
+        <div className="studio-sheet studio-leave" role="dialog" aria-label="Leave this clip">
+          <p>
+            <b>save this for later?</b>
+          </p>
+          <p className="muted text-sm">drafts stay on this phone until you post or delete them.</p>
+          <button type="button" className="btn btn-yellow btn-wide" onClick={() => void keepDraft()}>
+            save draft
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-wide"
+            onClick={() => {
+              leaveClip();
+              router.push("/clips");
+            }}
+          >
+            {draftId ? "leave without saving changes" : "delete it"}
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-wide"
+            onClick={() => {
+              setLeaving(false);
+              setPreviewOn(true);
+            }}
+          >
+            keep editing
+          </button>
+        </div>
+      ) : null}
       {camError && phase === "live" && (
         <div className="studio-msg">
           <p>{camError}</p>

@@ -2,8 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Heart, MessageCircle, Music2 } from "lucide-react";
+import { Download, Heart, MessageCircle, Music2 } from "lucide-react";
 import { Avatar, NameLink, OwnerDelete } from "./ui";
+import { saveVideo } from "@/lib/save-video";
+import { isVideoFile } from "@/lib/format";
 import type { Comment, Post, Profile } from "@/lib/types";
 
 export function ClipFeed({
@@ -107,6 +109,8 @@ function ClipSlide({
   const [open, setOpen] = useState(false);
   const [burst, setBurst] = useState(false);
   const [paused, setPaused] = useState(false);
+  const [saving, setSaving] = useState("");
+  const file = useRef<Blob | null>(null);
   const [comments, setComments] = useState<Comment[]>(post.comments);
   const start = post.startSecond;
   const length = post.clipSeconds;
@@ -148,6 +152,22 @@ function ClipSlide({
     likedRef.current = data.liked;
     setLikes((n) => n + (data.liked ? 1 : -1));
     if (fromTap && data.liked) popHeart();
+  }
+
+  async function save() {
+    if (saving === "…" || !post.clipUrl) return;
+    setSaving("…");
+    try {
+      if (!file.current) {
+        const res = await fetch(post.clipUrl);
+        if (!res.ok) throw new Error("missing");
+        file.current = await res.blob();
+      }
+      const result = await saveVideo(file.current);
+      setSaving(result === "tap" ? "tap again" : result === "saved" ? "saved" : "");
+    } catch {
+      setSaving("try again");
+    }
   }
 
   function tapVideo() {
@@ -258,6 +278,12 @@ function ClipSlide({
             <MessageCircle size={28} />
             <span>{comments.length || post.commentCount || ""}</span>
           </button>
+          {mine && post.clipUrl && isVideoFile(post.clipUrl) ? (
+            <button type="button" onClick={() => void save()} aria-label="Save to your phone">
+              <Download size={26} />
+              <span>{saving || "save"}</span>
+            </button>
+          ) : null}
           {mine ? <OwnerDelete href={`/api/posts/${post.id}`} compact /> : null}
         </div>
       </div>

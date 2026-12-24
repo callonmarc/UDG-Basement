@@ -91,6 +91,14 @@ export function fxEnvelope(clip: FxClip, time: number) {
   return edge * edge * (3 - 2 * edge);
 }
 
+/** How much of a filter shows at a moment of the clip, when it only runs for part of it. */
+export function spanAmount(from: number, to: number | null, time: number) {
+  if (time < from || (to !== null && time > to)) return 0;
+  const rise = from > 0.01 ? (time - from) / FX_FADE : 1;
+  const fall = to === null ? 1 : (to - time) / FX_FADE;
+  return Math.min(1, rise, fall);
+}
+
 export function fxClipsOn(clips: FxClip[] | undefined) {
   return Boolean(clips?.length);
 }
@@ -586,23 +594,26 @@ export class FxStage {
 
   private stampMark(mark: string, time: number) {
     const { width, height } = this.target;
-    const key = [mark, width, height].join("|");
-    const changed = key !== this.markKey || !this.markSprite;
-    if (changed) {
-      this.markKey = key;
-      this.markSprite = this.markImage(mark);
-    }
+    const changed = this.freshMark(mark);
     const sprite = this.markSprite;
     if (!sprite) return;
-    const { x, y, pad } = this.markSpot(mark, time);
-    const left = x - pad;
-    const top = y - sprite.height / 2;
+    const { x, y, size } = markSpot(sprite, width, height, time);
+    if (size <= 0 && !changed) return;
     this.stamp(this.markTexture, changed ? sprite : null, [
-      (left / width) * 2 - 1,
-      1 - ((top + sprite.height) / height) * 2,
-      (sprite.width / width) * 2,
-      (sprite.height / height) * 2,
+      ((x - (sprite.width * size) / 2) / width) * 2 - 1,
+      1 - ((y + (sprite.height * size) / 2) / height) * 2,
+      ((sprite.width * size) / width) * 2,
+      ((sprite.height * size) / height) * 2,
     ]);
+  }
+
+  /** The stamp is drawn once and reused. True when it had to be made again. */
+  private freshMark(mark: string) {
+    const key = [mark, this.target.width, this.target.height].join("|");
+    if (key === this.markKey && this.markSprite) return false;
+    this.markKey = key;
+    this.markSprite = markImage(mark, this.target.width);
+    return true;
   }
 
   /** Draws a layer over the frame. Pass an image only when it changed: uploads are the slow part. */
@@ -909,72 +920,106 @@ export class FxStage {
     ctx.restore();
   }
 
-  private markFont() {
-    const size = Math.max(18, Math.round(this.target.width * 0.046));
-    return { size, font: `700 ${size}px ui-sans-serif, system-ui, sans-serif` };
-  }
-
-  private markWidths = new Map<string, number>();
-
-  private markSpot(mark: string, time: number) {
-    const { width, height } = this.target;
-    const { size, font } = this.markFont();
-    const key = `${font}|${mark}`;
-    let textW = this.markWidths.get(key);
-    if (textW === undefined) {
-      const ctx = this.painter();
-      if (ctx) {
-        ctx.save();
-        ctx.font = font;
-        textW = ctx.measureText(mark).width;
-        ctx.restore();
-      }
-      this.markWidths.set(key, textW ?? 0);
-    }
-    const left = width * 0.06;
-    const right = width * 0.2;
-    const top = height * 0.055;
-    const bottom = height * 0.2;
-    const cycle = 5.6;
-    const turn = ((time % cycle) + cycle) % cycle;
-    const u = 0.5 - 0.5 * Math.cos((turn / cycle) * Math.PI * 2);
-    const x = left + u * Math.max(0, width - left - right - (textW ?? 0));
-    const y = top + size * 0.55 + u * Math.max(0, height - top - bottom - size * 1.1);
-    return { x, y, textW: textW ?? 0, pad: Math.ceil(size * 0.3) };
-  }
-
-  private markImage(mark: string) {
-    const { size } = this.markFont();
-    const { textW, pad } = this.markSpot(mark, 0);
-    const sprite = document.createElement("canvas");
-    sprite.width = Math.ceil(textW) + pad * 2;
-    sprite.height = Math.ceil(size * 1.6);
-    const ctx = sprite.getContext("2d");
-    if (!ctx) return null;
-    this.paintMark(ctx, mark, pad, sprite.height / 2);
-    return sprite;
-  }
-
   private drawMark(mark: string, time: number) {
     const ctx = this.out;
-    if (!ctx) return;
-    const { x, y } = this.markSpot(mark, time);
-    this.paintMark(ctx, mark, x, y);
+    this.freshMark(mark);
+    const sprite = this.markSprite;
+    if (!ctx || !sprite) return;
+    const { x, y, size } = markSpot(sprite, this.target.width, this.target.height, time);
+    if (size <= 0) return;
+    ctx.drawImage(sprite, x - (sprite.width * size) / 2, y - (sprite.height * size) / 2, sprite.width * size, sprite.height * size);
   }
+}
 
-  private paintMark(ctx: CanvasRenderingContext2D, mark: string, x: number, y: number) {
-    const { size, font } = this.markFont();
-    ctx.save();
-    ctx.font = font;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    ctx.lineWidth = Math.max(2.5, size * 0.16);
-    ctx.strokeStyle = "rgba(0,0,0,.7)";
-    ctx.fillStyle = "rgba(255,255,255,.92)";
-    ctx.strokeText(mark, x, y);
-    ctx.fillText(mark, x, y);
-    ctx.restore();
+const MARK_STAY = 2.6;
+/** Left or right, top or bottom. Every move crosses the picture. */
+const MARK_CORNERS = [
+  [0, 0],
+  [1, 1],
+  [0, 1],
+  [1, 0],
+] as const;
+
+/** It sits still in a corner, then pops up in another one. It never slides across. */
+function markSpot(sprite: HTMLCanvasElement, width: number, height: number, time: number) {
+  const turn = Math.floor(Math.max(0, time) / MARK_STAY);
+  const into = Math.max(0, time) - turn * MARK_STAY;
+  const [right, bottom] = MARK_CORNERS[turn % MARK_CORNERS.length];
+  const left = MARK_STAY - into;
+  // Lands a little too big, then settles.
+  const p = Math.min(1, into / 0.32) - 1;
+  const land = turn === 0 ? 1 : 1 + 2.7 * p * p * p + 1.7 * p * p;
+  const size = Math.max(0, Math.min(land, left / 0.1));
+  const halfW = sprite.width / 2;
+  const halfH = sprite.height / 2;
+  // The bottom corners stay above the name and the buttons that sit on a clip in the feed.
+  return {
+    x: right ? width * (bottom ? 0.83 : 0.96) - halfW : width * 0.035 + halfW,
+    y: bottom ? height * 0.8 - halfH : height * 0.06 + halfH,
+    size,
+  };
+}
+
+const MARK_LETTERS =
+  "M0 2h8v21H0zm21 0h8v21h-8zM0 23h29v11H0zM37 2h8v32h-8zM45 2h18v8H45zm10 8h8v16h-8zM45 26h18v8H45zM72 2h8v32h-8zM80 2h24v8H80zm16 14h8v18h-8zM88 16h16v6H88zM80 26h16v8H80z";
+
+/** The UDG letters like a cheap photocopied flyer: crooked, the colors printed out of line, ink missing. */
+function markImage(mark: string, width: number) {
+  const unit = (width * 0.15) / 104;
+  const small = Math.max(10, Math.round(width * 0.024));
+  const font = `700 ${small}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+  const paper = document.createElement("canvas");
+  const ink = paper.getContext("2d");
+  if (!ink) return null;
+  ink.font = font;
+  const nameW = ink.measureText(mark).width;
+  const pad = Math.ceil(width * 0.014);
+  const wide = Math.max(104 * unit, nameW + small * 0.7);
+  const tall = 36 * unit + small * 1.55;
+  paper.width = Math.ceil(wide + pad * 2);
+  paper.height = Math.ceil(tall + pad * 2);
+  const letters = new Path2D(MARK_LETTERS);
+  const print = (color: string, dx: number, dy: number) => {
+    ink.save();
+    ink.translate(pad + dx, pad + dy);
+    ink.scale(unit, unit);
+    ink.fillStyle = color;
+    ink.fill(letters);
+    ink.restore();
+  };
+  const slip = Math.max(1, width * 0.0032);
+  print("#ff3b30", slip, slip * 0.7);
+  print("#64d2ff", -slip, -slip * 0.5);
+  print("#fff", 0, 0);
+  // The name sits on a strip of black tape.
+  const top = pad + 36 * unit + small * 0.2;
+  ink.fillStyle = "rgba(0,0,0,.82)";
+  ink.fillRect(pad, top, nameW + small * 0.7, small * 1.3);
+  ink.font = font;
+  ink.textBaseline = "middle";
+  ink.fillStyle = "#fff";
+  ink.fillText(mark, pad + small * 0.35, top + small * 0.68);
+  // Bald spots in the ink, always the same ones so it doesn't flicker.
+  let seed = 7;
+  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  ink.globalCompositeOperation = "destination-out";
+  for (let i = 0; i < 90; i += 1) {
+    const dot = unit * (0.35 + next() * 1.1);
+    ink.fillRect(pad + next() * 104 * unit, pad + next() * 34 * unit, dot * (1 + next() * 2), dot);
   }
+  const sprite = document.createElement("canvas");
+  const tilt = -0.07;
+  sprite.width = Math.ceil(paper.width * Math.cos(tilt) + paper.height * Math.abs(Math.sin(tilt)));
+  sprite.height = Math.ceil(paper.height * Math.cos(tilt) + paper.width * Math.abs(Math.sin(tilt)));
+  const ctx = sprite.getContext("2d");
+  if (!ctx) return null;
+  ctx.translate(sprite.width / 2, sprite.height / 2);
+  ctx.rotate(tilt);
+  // Dark edge, so it can be read on a bright video.
+  ctx.shadowColor = "rgba(0,0,0,.75)";
+  ctx.shadowBlur = Math.max(2, width * 0.005);
+  ctx.drawImage(paper, -paper.width / 2, -paper.height / 2);
+  return sprite;
 }
 
 function gradePixels(
