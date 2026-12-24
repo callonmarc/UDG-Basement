@@ -57,6 +57,11 @@ export function isAudioFile(url: string): boolean {
   return /\.(mp3|wav|ogg|m4a|aac|flac)(\?|$)/i.test(url);
 }
 
+/** A video the clips page can show: one of ours or a YouTube link, not a song. */
+export function isClip(post: { kind: string; clipUrl: string | null }): boolean {
+  return post.kind === "triller" && Boolean(post.clipUrl) && !isAudioFile(post.clipUrl ?? "");
+}
+
 export function slugifyUsername(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20);
 }

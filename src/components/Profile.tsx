@@ -3,26 +3,38 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Settings } from "lucide-react";
+import { ArrowRight, Drum, Handshake, MapPin, MessageCircle, Settings, ShieldCheck } from "lucide-react";
+import { coverStyle } from "./Cover";
+import { ShareButton } from "./ShareButton";
+import { SocialLogo, socialColor } from "./SocialLogo";
 import { Avatar } from "./ui";
 import { payoutLabel } from "@/lib/format";
-import { SOCIALS } from "@/lib/media";
+import { SOCIALS, type SocialId } from "@/lib/media";
 import type { Profile } from "@/lib/types";
+
+const socialHref = (user: Profile, id: SocialId) => (id === "x_url" ? user.xUrl : user[id]);
 
 export function ProfileHeader({
   user,
   me,
   following,
+  posts,
   isAdmin = false,
 }: {
   user: Profile;
   me: Profile | null;
   following: boolean;
+  /** Already worded, since only so many posts get loaded. */
+  posts: string;
   isAdmin?: boolean;
 }) {
   const router = useRouter();
   const mine = me?.id === user.id;
   const [sent, setSent] = useState("");
+  const socials = SOCIALS.flatMap((item) => {
+    const href = socialHref(user, item.id);
+    return href ? [{ ...item, href }] : [];
+  });
 
   async function follow() {
     await fetch("/api/follow", {
@@ -39,105 +51,146 @@ export function ProfileHeader({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: user.username, kind }),
     });
-    if (res.ok) setSent(kind === "beat" ? "beat request sent" : "collab request sent");
+    setSent(!res.ok ? "that didn't send. try again." : kind === "beat" ? "beat request sent" : "collab request sent");
   }
 
   return (
-    <section className="card overflow-hidden p-0">
+    <section className="you">
       {user.bannerUrl ? (
-        <img src={user.bannerUrl} alt="" className="profile-banner" />
+        <img src={user.bannerUrl} alt="" className="you-banner" />
       ) : (
-        <div className="profile-banner empty" />
+        <div className="you-banner cover-wide" style={coverStyle(user.id)} />
       )}
-      <div className="p-4 sm:p-5">
-        <div className="flex items-end gap-3">
-          <Avatar profile={user} size={72} />
+      <div className="you-top">
+        <span className="you-pic">
+          <Avatar profile={user} size={92} />
+        </span>
+        <div className="you-corner">
+          {mine && isAdmin ? (
+            <Link href="/admin" className="you-round" aria-label="admin">
+              <ShieldCheck size={18} />
+            </Link>
+          ) : null}
+          <ShareButton path={`/profile/${user.username}`} title={`${user.displayName} on UDG`} className="you-round" />
           {mine ? (
-            <div className="ml-auto flex gap-2">
-              {isAdmin ? (
-                <Link href="/admin" className="btn btn-ghost">
-                  admin
-                </Link>
-              ) : null}
-              <Link href="/setup" className="btn btn-ghost">
-                <Settings size={17} /> settings
-              </Link>
-            </div>
+            <Link href="/setup" className="btn btn-ghost">
+              <Settings size={16} /> settings
+            </Link>
           ) : me ? (
-            <button onClick={follow} className={`btn ml-auto ${following ? "btn-ghost" : "btn-red"}`}>
+            <button onClick={follow} className={`btn ${following ? "btn-ghost" : "btn-yellow"}`}>
               {following ? "following" : "follow"}
             </button>
           ) : null}
         </div>
-        {!mine && me ? (
-          <div className="mt-3 flex flex-wrap gap-2">
-            <Link href={`/messages/${user.username}`} className="btn btn-blue">
-              message
-            </Link>
-            <button type="button" className="btn btn-yellow" onClick={() => void collab("collab")}>
-              down to collab
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => void collab("beat")}>
-              send me this beat
-            </button>
-            {sent ? <p className="muted self-center text-xs">{sent}</p> : null}
-          </div>
+      </div>
+
+      <h1>{user.displayName}</h1>
+      <p className="you-line">
+        <span className="muted">@{user.username}</span>
+        <span className="you-role">{user.role}</span>
+        {user.location ? (
+          <span className="muted">
+            <MapPin size={13} aria-hidden /> {user.location}
+          </span>
         ) : null}
-        <h1 className="mt-4 text-2xl font-semibold tracking-tight">{user.displayName}</h1>
-        <p className="muted mt-1 text-sm">
-          @{user.username} · {user.role}
-          {user.location ? ` · ${user.location}` : ""}
+      </p>
+      {user.bio ? <p className="you-bio">{user.bio}</p> : null}
+      {user.genres.length ? (
+        <p className="you-genres">
+          {user.genres.map((genre, i) => (
+            <span key={`${genre}-${i}`}>{genre}</span>
+          ))}
         </p>
-        {user.bio && <p className="mt-3 max-w-2xl text-sm leading-6">{user.bio}</p>}
-        <div className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm">
-          <b>
-            {user.followers ?? 0} <span className="muted font-normal">followers</span>
-          </b>
-          <b>
-            {user.following ?? 0} <span className="muted font-normal">following</span>
-          </b>
+      ) : null}
+
+      <dl className="you-stats">
+        <div>
+          <dd>{posts}</dd>
+          <dt>posts</dt>
         </div>
-        {mine && (
-          <p className="muted mt-3 text-xs">
-            payouts: {payoutLabel(user.payoutMethod)}
-            {user.payoutHandle ? ` · ${user.payoutHandle}` : ""}
-          </p>
-        )}
-        <div className="mt-4 flex flex-wrap gap-2">
-          {user.genres.map((g) => (
-            <span key={g} className="muted text-xs">
-              {g}
-            </span>
+        <div>
+          <dd>{user.followers ?? 0}</dd>
+          <dt>followers</dt>
+        </div>
+        <div>
+          <dd>{user.following ?? 0}</dd>
+          <dt>following</dt>
+        </div>
+      </dl>
+
+      {socials.length ? (
+        <div className="you-socials">
+          {socials.map((item) => (
+            <a
+              key={item.id}
+              href={item.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={item.label}
+              title={item.label}
+              style={{ ["--brand" as string]: socialColor(item.id) }}
+            >
+              <SocialLogo id={item.id} />
+            </a>
           ))}
         </div>
-        <SocialLinks profile={user} />
-      </div>
+      ) : null}
+
+      {!mine && me ? (
+        <>
+          <div className="you-actions">
+            <Link href={`/messages/${user.username}`}>
+              <MessageCircle size={18} aria-hidden /> message
+            </Link>
+            <button type="button" onClick={() => void collab("collab")}>
+              <Handshake size={18} aria-hidden /> collab
+            </button>
+            <button type="button" onClick={() => void collab("beat")}>
+              <Drum size={18} aria-hidden /> ask for a beat
+            </button>
+          </div>
+          {sent ? (
+            <p className="muted mt-2 text-xs" role="status">
+              {sent}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+      {mine ? (
+        <>
+          <p className="muted you-pay">
+            you get paid by {payoutLabel(user.payoutMethod)}
+            {user.payoutHandle ? ` · ${user.payoutHandle}` : ""}
+          </p>
+          <FinishPage user={user} />
+        </>
+      ) : null}
     </section>
   );
 }
 
-function SocialLinks({ profile }: { profile: Profile }) {
-  const items = SOCIALS.map((item) => {
-    const href =
-      item.id === "instagram"
-        ? profile.instagram
-        : item.id === "tiktok"
-          ? profile.tiktok
-          : item.id === "youtube"
-            ? profile.youtube
-            : item.id === "soundcloud"
-              ? profile.soundcloud
-              : profile.xUrl;
-    return { ...item, href };
-  }).filter((item) => item.href);
-  if (!items.length) return null;
+/** What's still missing from your own page. Gone once it's all there. */
+function FinishPage({ user }: { user: Profile }) {
+  const parts: [string, boolean][] = [
+    ["a picture", Boolean(user.avatarUrl)],
+    ["a banner", Boolean(user.bannerUrl)],
+    ["a bio", Boolean(user.bio)],
+    ["your genres", user.genres.length > 0],
+    ["your socials", SOCIALS.some((item) => socialHref(user, item.id))],
+  ];
+  const left = parts.filter(([, done]) => !done).map(([name]) => name);
+  if (!left.length) return null;
+  const done = parts.length - left.length;
   return (
-    <div className="mt-4 flex flex-wrap gap-2">
-      {items.map((item) => (
-        <a key={item.id} href={item.href} target="_blank" rel="noopener noreferrer" className="social-chip">
-          {item.label}
-        </a>
-      ))}
-    </div>
+    <Link href="/setup" className="you-finish">
+      <span>
+        <b>finish your page</b>
+        <small>add {left.length > 1 ? `${left.slice(0, -1).join(", ")} and ${left.at(-1)}` : left[0]}</small>
+        <i aria-hidden>
+          <i style={{ width: `${(done / parts.length) * 100}%` }} />
+        </i>
+      </span>
+      <ArrowRight size={18} aria-hidden />
+    </Link>
   );
 }

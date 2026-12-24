@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import {
   Bookmark,
   Camera,
+  CassetteTape,
   Check,
   ChevronRight,
   Copy,
@@ -17,8 +18,11 @@ import {
   Play,
   Plus,
   Redo2,
+  Rewind,
   Scissors,
+  Snowflake,
   Sparkles,
+  Sticker as StickerIcon,
   SplitSquareHorizontal,
   Timer,
   Trash2,
@@ -35,7 +39,7 @@ import { clock, timeAgo } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
 import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
-import { deleteDraft, draftProblem, draftShots, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
+import { deleteDraft, draftArt, draftProblem, draftShots, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
 import { SaveSheet } from "./SaveSheet";
 import { fxAt, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
@@ -48,6 +52,7 @@ import {
   songHits,
   spreadEffects,
   swapShot,
+  tapeSpans,
   takePlay,
   takeSpan,
   trimTake,
@@ -74,10 +79,25 @@ import {
   unlockAudio,
   setTrackZoom,
   startCanvasPump,
+  tapeVoice,
   zoomAt,
   zoomRange,
   type ZoomMark,
 } from "@/lib/record";
+import {
+  addOwnArt,
+  isOwnArt,
+  ownArtFile,
+  stickerHit,
+  stickersAt,
+  STICKER_MAX,
+  STICKER_MIN,
+  STICKER_MOST,
+  type Sticker,
+} from "@/lib/stickers";
+import { Pic, PicGrid } from "./PicGrid";
+import { StickerTray } from "./StickerTray";
+import { tapeOn, type TapeSpan } from "@/lib/tape";
 import {
   cutLength,
   directedCut,
@@ -95,10 +115,10 @@ type MaxLen = 15 | 30;
 type Phase = "pick" | "live" | "count" | "rec" | "edit";
 type Mode = "music" | "social";
 
-type Tool = "cut" | "text" | "filters" | "effects" | "take" | "post";
+type Tool = "cut" | "text" | "stickers" | "filters" | "effects" | "take" | "post";
 type CutPlace = "all" | "this" | "start" | "end";
 type LookSet = { id: LookId; intensity: number; from: number; to: number | null };
-type Snapshot = { takes: Take[]; text: ClipText; effects: ClipEffect[]; shots: Shot[]; mixed: boolean; look: LookSet };
+type Snapshot = { takes: Take[]; text: ClipText; stickers: Sticker[]; effects: ClipEffect[]; shots: Shot[]; mixed: boolean; look: LookSet };
 
 const PLAIN_LOOK: LookSet = { id: "none", intensity: 1, from: 0, to: null };
 /** How long a new effect lasts, starting from where the clip is playing. */
@@ -113,6 +133,10 @@ const PLAIN_TEXT: ClipText = { body: "", x: 0.5, y: 0.5, size: 1, color: "#fffff
 function fingerGap(spots: { x: number; y: number }[]) {
   // The picture is 9 by 16, so a step down is longer than the same step across.
   return Math.hypot((spots[0].x - spots[1].x) * 9, (spots[0].y - spots[1].y) * 16);
+}
+
+function fingerTurn(spots: { x: number; y: number }[]) {
+  return (Math.atan2((spots[1].y - spots[0].y) * 16, (spots[1].x - spots[0].x) * 9) * 180) / Math.PI;
 }
 
 const markClock = { shown: 0, at: 0 };
@@ -181,7 +205,22 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const textRef = useRef<ClipText>(PLAIN_TEXT);
   const clipTime = useRef<HTMLSpanElement>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
-  const grip = useRef<{ mode: "move" | "size"; gap: number; size: number; dx: number; dy: number; moved: boolean } | null>(null);
+  /** What a finger is holding: the words, or a sticker by its id. */
+  const grip = useRef<{
+    what: string;
+    mode: "move" | "size";
+    gap: number;
+    angle: number;
+    size: number;
+    turn: number;
+    dx: number;
+    dy: number;
+    moved: boolean;
+  } | null>(null);
+  const stickersRef = useRef<Sticker[]>([]);
+  const pickedRef = useRef<string | undefined>(undefined);
+  const tapesRef = useRef<TapeSpan[]>([]);
+  const tapeSound = useRef<ReturnType<typeof tapeVoice> | null>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
   const [mode, setMode] = useState<Mode | null>(null);
@@ -225,6 +264,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [hardwareZoom, setHardwareZoom] = useState(false);
   const [lookSet, setLookSet] = useState<LookSet>(PLAIN_LOOK);
   const [text, setText] = useState<ClipText>(PLAIN_TEXT);
+  const [stickers, setStickers] = useState<Sticker[]>([]);
+  const [stickerPick, setStickerPick] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
   const [fxTab, setFxTab] = useState<"effects" | "transitions">("effects");
   const [fxPick, setFxPick] = useState<string | null>(null);
@@ -255,6 +296,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const clipLength = Math.max(0.3, clipTimeAt(takes, takes.length));
   const textSpan = fitSpan(text.from, text.to, clipLength);
   const lookSpan = fitSpan(lookSet.from, lookSet.to, clipLength);
+  const placedStickers = stickers.map((item) => ({ ...item, ...fitSpan(item.from, item.to, clipLength) }));
+  const tapes = tapeSpans(effects, clipLength);
 
   lookRef.current = {
     ...lookSet,
@@ -265,6 +308,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   };
   fxRef.current = takes[playingTake]?.fx ?? takes[activeTake]?.fx ?? [];
   takesRef.current = takes;
+  stickersRef.current = placedStickers;
+  pickedRef.current = tool === "stickers" ? (stickerPick ?? undefined) : undefined;
+  tapesRef.current = tapes;
   shotsRef.current = shots;
   mixedRef.current = mixed;
   freezeRef.current = freeze;
@@ -355,7 +401,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       nextEdit: nextRef.current ? fxAt(after()?.fx, nextRef.current.currentTime) : undefined,
       transition: joinRef.current ?? undefined,
       // Always show it while it's being moved, even outside its time.
-      text: grip.current ? textRef.current : textAt(textRef.current, clipNow()),
+      text: grip.current?.what === "text" ? textRef.current : textAt(textRef.current, clipNow()),
+      stickers: stickersAt(stickersRef.current, clipNow(), grip.current?.what ?? pickedRef.current),
+      picked: pickedRef.current,
+      tape: compareRef.current ? undefined : { spans: tapesRef.current, at: clipNow() },
       mark: `@${me.username}`,
       time: smoothMarkTime(0, !previewPaused.current),
     }), "screen", () => takeRef.current);
@@ -371,6 +420,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     if (!takeRef.current) return;
     let dead = false;
     void seqJump;
+    const voice = (tapeSound.current ??= tapeVoice());
     const landed = (node: HTMLVideoElement) =>
       new Promise<void>((resolve) => {
         const done = () => {
@@ -473,25 +523,36 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           if (freezeRef.current || previewPaused.current || scrubbing.current || reverseRef.current) {
             if (!video.paused) video.pause();
             if (scrubbing.current) joinRef.current = null;
+            voice.quiet();
             holdSong(song);
             window.requestAnimationFrame(step);
             return;
           }
           if (video.paused) void video.play().catch(() => undefined);
           const liveTake = takesRef.current[takeIndex] ?? current;
-          const tape = fxAt(liveTake.fx, video.currentTime).tape;
           const withSong = Boolean(song && songUrl && songOnRef.current);
           const want =
             songStart + songSpot(takesRef.current, takeIndex, tied) + Math.max(0, video.currentTime - liveTake.start) / liveTake.speed;
           // The picture catches up to the song in tiny steps nobody can see. The song never skips.
           const late = withSong && song && !song.paused ? song.currentTime - want : 0;
           const nudge = Math.abs(late) > 0.03 && Math.abs(late) < 0.55 ? Math.max(-0.12, Math.min(0.12, late * 0.8)) : 0;
-          const rate = (liveTake.speed || 1) * (withSong ? 1 + nudge : 1 - tape * 0.55);
+          const rate = (liveTake.speed || 1) * (1 + nudge);
           if (!rampRef.current && Math.abs(video.playbackRate - rate) > 0.01) video.playbackRate = rate;
           const liveEnd = liveTake.start + takeSpan(liveTake);
           if (video.currentTime < liveTake.start) video.currentTime = liveTake.start;
           const played = (video.currentTime - liveTake.start) / (liveTake.speed || 1);
           const span = takePlay(liveTake);
+          const before = clipTimeAt(takesRef.current, takeIndex);
+          const songFrom = songStart + songSpot(takesRef.current, 0, tied);
+          const wound = voice.follow(
+            tapeOn(tapesRef.current, before + played),
+            before + played,
+            withSong ? songUrl : liveTake.url,
+            (time) => (withSong ? songFrom + time : liveTake.start + (time - before) * liveTake.speed),
+            withSong ? 1 : liveTake.speed,
+          );
+          const heard = withSong ? song : video;
+          if (heard && heard.muted !== wound) heard.muted = wound;
           if (openIn && current.inStyle !== "cut" && played < inLen) {
             joinRef.current = { style: current.inStyle, progress: played / inLen, mode: "in", dir: current.inDir };
           } else if (following && outStyle !== "cut" && played > span - outLen && incoming && incoming.readyState >= 2) {
@@ -547,6 +608,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     void playFrom(activeTake, from);
     return () => {
       dead = true;
+      voice.quiet();
       joinRef.current = null;
       takeRef.current?.pause();
       nextRef.current?.pause();
@@ -670,6 +732,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   useEffect(() => {
     if (songUrl) void decodeSong(songUrl);
   }, [songUrl]);
+
+  // A tape stop bends the sound of the take itself when there's no song.
+  const bent = tapes.length > 0 && !(songUrl && songOn) ? shots.map((shot) => shot.url).join(" ") : "";
+  useEffect(() => {
+    if (bent) shotsRef.current.forEach((shot) => void decodeSong(shot.url, shot.file));
+  }, [bent]);
 
   useEffect(() => {
     if (takeRef.current) takeRef.current.muted = Boolean(songUrl && songOn);
@@ -950,6 +1018,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   function snapshotTakes(): Snapshot {
     return {
       text: textRef.current,
+      stickers,
       effects,
       shots: shotsRef.current,
       mixed: mixedRef.current,
@@ -974,6 +1043,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   function restore(from: Snapshot) {
     setTakes(from.takes);
     setText(from.text);
+    setStickers(from.stickers);
     setEffects(from.effects);
     setShots(from.shots);
     setMixed(from.mixed);
@@ -1128,6 +1198,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setMixed(true);
     setEffects([]);
     setText(PLAIN_TEXT);
+    setStickers([]);
+    setStickerPick(null);
     setTool(null);
     setActiveTake(0);
     setPhase("live");
@@ -1287,7 +1359,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       return;
     }
     if (id === "text") setTool("text");
-    else if (id === "look") setTool("filters");
+    else if (stickers.some((item) => item.id === id)) {
+      setStickerPick(id);
+      setTool("stickers");
+    } else if (id === "look") setTool("filters");
     else {
       setFxPick(id);
       setFxTab("effects");
@@ -1304,6 +1379,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const span = { from, to: to >= clipLength - 0.05 ? null : to };
     if (id === "text") setText((current) => ({ ...current, ...span }));
     else if (id === "look") setLookSet((current) => ({ ...current, ...span }));
+    else if (stickers.some((item) => item.id === id)) setStickers((list) => list.map((item) => (item.id === id ? { ...item, ...span } : item)));
     else setEffects((list) => list.map((item) => (item.id === id ? { ...item, ...span } : item)));
     // Plays from just before it, so it can be seen coming in.
     if (step === "end") jumpClip(Math.max(0, from - 0.4));
@@ -1320,6 +1396,52 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   function patchText(partial: Partial<ClipText>, tag = "") {
     rememberTakes(tag);
     setText((current) => ({ ...current, ...partial }));
+  }
+
+  function patchSticker(id: string, partial: Partial<Sticker>, tag = "") {
+    rememberTakes(tag && `${tag}:${id}`);
+    setStickers((list) => list.map((item) => (item.id === id ? { ...item, ...partial } : item)));
+  }
+
+  function addSticker(art: string, name: string) {
+    if (stickers.length >= STICKER_MOST) {
+      setError(`That's the most stickers a clip can hold (${STICKER_MOST}).`);
+      return;
+    }
+    setError("");
+    rememberTakes();
+    // Each new one lands a little off the last, so they don't hide each other.
+    const step = stickers.length % 4;
+    const uses = (color: string) => stickers.filter((item) => item.color === color).length;
+    const added: Sticker = {
+      id: crypto.randomUUID(),
+      art,
+      name,
+      x: 0.5 + (step % 2 ? 0.16 : -0.02) * (step > 1 ? -1 : 1),
+      y: 0.36 + step * 0.07,
+      size: 1,
+      turn: isOwnArt(art) ? 0 : -6,
+      shape: "plain",
+      color: LAYER_COLORS.reduce((best, item) => (uses(item) < uses(best) ? item : best)),
+      from: 0,
+      to: null,
+    };
+    setStickers([...stickers, added]);
+    setStickerPick(added.id);
+  }
+
+  async function addPicture(file: File) {
+    try {
+      addSticker(await addOwnArt(file), "picture");
+    } catch {
+      setError("That picture won't open. Try a jpg or png.");
+    }
+  }
+
+  function dropSticker(id: string) {
+    rememberTakes();
+    setStickers((list) => list.filter((item) => item.id !== id));
+    setStickerPick(null);
   }
 
   function canvasSpot(event: React.PointerEvent<HTMLCanvasElement>) {
@@ -1351,19 +1473,24 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     event.currentTarget.setPointerCapture(event.pointerId);
     const spot = canvasSpot(event);
     fingers.current.set(event.pointerId, spot);
-    if (tool !== "post" && textShown()) {
+    if (tool !== "post") {
       const pair = [...fingers.current.values()];
-      if (pair.length === 2) {
+      const two = pair.length === 2;
+      const what = grip.current?.what ?? (two ? pinched(pair) : under(spot));
+      const thing = what === "text" ? { ...text, turn: 0 } : stickers.find((item) => item.id === what);
+      if (two || thing) {
         window.clearTimeout(press.current);
         press.current = 0;
         swipe.current = null;
-        grip.current = { mode: "size", gap: fingerGap(pair), size: text.size, dx: 0, dy: 0, moved: true };
+      }
+      if (what && thing) {
+        const { size, turn } = thing;
+        grip.current = two
+          ? { what, mode: "size", gap: fingerGap(pair), angle: fingerTurn(pair), size, turn, dx: 0, dy: 0, moved: true }
+          : { what, mode: "move", gap: 0, angle: 0, size, turn, dx: thing.x - spot.x, dy: thing.y - spot.y, moved: false };
         return;
       }
-      if (Math.abs(spot.y - text.y) < 0.03 + 0.03 * text.size && Math.abs(spot.x - text.x) < 0.45) {
-        grip.current = { mode: "move", gap: 0, size: text.size, dx: text.x - spot.x, dy: text.y - spot.y, moved: false };
-        return;
-      }
+      if (two) return;
     }
     swipe.current = spot;
     window.clearTimeout(press.current);
@@ -1371,6 +1498,22 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       press.current = 0;
       compareRef.current = true;
     }, 220);
+  }
+
+  function shownStickers() {
+    return stickersAt(stickersRef.current, playhead(), pickedRef.current);
+  }
+
+  /** The words or sticker under a finger. */
+  function under(spot: { x: number; y: number }) {
+    if (textShown() && Math.abs(spot.y - text.y) < 0.03 + 0.03 * text.size && Math.abs(spot.x - text.x) < 0.45) return "text";
+    return stickerHit(shownStickers(), spot)?.id;
+  }
+
+  /** Two fingers rarely land right on it, so go by the middle, then by what's being worked on. */
+  function pinched(pair: { x: number; y: number }[]) {
+    const middle = under({ x: (pair[0].x + pair[1].x) / 2, y: (pair[0].y + pair[1].y) / 2 });
+    return middle ?? pickedRef.current ?? (textShown() ? "text" : shownStickers().at(-1)?.id);
   }
 
   function textShown() {
@@ -1396,13 +1539,21 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     if (held.mode === "size") {
       const pair = [...fingers.current.values()];
       if (pair.length < 2 || !held.gap) return;
-      patchText({ size: Math.min(TEXT_MAX, Math.max(TEXT_MIN, (held.size * fingerGap(pair)) / held.gap)) }, "text-size");
+      const size = (held.size * fingerGap(pair)) / held.gap;
+      if (held.what === "text") patchText({ size: Math.min(TEXT_MAX, Math.max(TEXT_MIN, size)) }, "text-size");
+      else {
+        let turn = (((held.turn + fingerTurn(pair) - held.angle) % 360) + 540) % 360 - 180;
+        if (Math.abs(turn) < 4) turn = 0;
+        patchSticker(held.what, { size: Math.min(STICKER_MAX, Math.max(STICKER_MIN, size)), turn }, "sticker-size");
+      }
       return;
     }
     // Clicks into the middle, so centered text is easy.
     const snap = (value: number) => (Math.abs(value - 0.5) < 0.02 ? 0.5 : value);
     const keep = (value: number) => Math.min(0.96, Math.max(0.04, value));
-    patchText({ x: snap(keep(spot.x + held.dx)), y: snap(keep(spot.y + held.dy)) }, "text-drag");
+    const next = { x: snap(keep(spot.x + held.dx)), y: snap(keep(spot.y + held.dy)) };
+    if (held.what === "text") patchText(next, "text-drag");
+    else patchSticker(held.what, next, "sticker-drag");
     setHolding(spot.y > 0.88 && Math.abs(spot.x - 0.5) < 0.2 ? "trash" : "text");
   }
 
@@ -1413,8 +1564,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const held = grip.current;
     if (held) {
       if (fingers.current.size === 0) grip.current = null;
-      if (holding === "trash" && tapped) setText(PLAIN_TEXT);
-      else if (!held.moved && tapped) setTool("text");
+      if (holding === "trash" && tapped) {
+        if (held.what === "text") setText(PLAIN_TEXT);
+        else dropSticker(held.what);
+      } else if (!held.moved && tapped) openLayer(held.what);
       return;
     }
     const from = swipe.current;
@@ -1458,6 +1611,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       intensity,
       lookSpan,
       text: { ...text, ...textSpan },
+      stickers: placedStickers,
+      tapes,
       reverse,
       freeze,
       ramp,
@@ -1565,6 +1720,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       mixed,
       effects,
       text,
+      stickers,
       look: lookSet,
       song: { url: songUrl, name: songName, start: songStart, bpm: songBpm, on: songOn },
       reverse,
@@ -1573,7 +1729,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       caption,
     };
     try {
-      await saveDraft(draft);
+      const art = new Map<string, Blob>();
+      for (const item of stickers) {
+        const file = await ownArtFile(item.art);
+        if (file) art.set(item.art, file);
+      }
+      await saveDraft(draft, art);
     } catch (problem) {
       setLeaving(false);
       setError(draftProblem(problem));
@@ -1608,6 +1769,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       setError("That draft can't be opened.");
       return;
     }
+    const kept: Sticker[] = [];
+    for (const item of draft.stickers ?? []) {
+      if (isOwnArt(item.art) && !ownArtFile(item.art)) {
+        const file = await draftArt(draft.id, item.art).catch(() => null);
+        if (!file || !(await addOwnArt(file, item.art).catch(() => null))) continue;
+      }
+      kept.push(item);
+    }
+    setStickers(kept);
     setMode(draft.mode);
     setMax(draft.max);
     setShots(opened);
@@ -1685,6 +1855,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const shown = shots.find((shot) => shot.id === shotPick);
   const layers: Layer[] = [
     ...(text.body.trim() ? [{ id: "text", name: text.body.trim(), color: "#ffd60a", from: textSpan.from, to: textSpan.to ?? clipLength }] : []),
+    ...stickers.map((item) => {
+      const at = fitSpan(item.from, item.to, clipLength);
+      return { id: item.id, name: item.name, color: item.color, from: at.from, to: at.to ?? clipLength };
+    }),
     ...effects.map((item) => {
       const at = fitSpan(item.from, item.to, clipLength);
       return { id: item.id, name: FX_LABEL[item.key], color: item.color, from: at.from, to: at.to ?? clipLength };
@@ -1692,7 +1866,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     ...(lookId !== "none" ? [{ id: "look", name: `${look.label} filter`, color: "#0a84ff", from: lookSpan.from, to: lookSpan.to ?? clipLength }] : []),
     ...(songUrl && songOn ? [{ id: "song", name: `♪ ${songName || "song"}`, color: "#8a8a8a", from: 0, to: clipLength, still: true }] : []),
   ];
-  const picked = tool === "text" ? "text" : tool === "filters" ? "look" : tool === "effects" && fxTab === "effects" ? (fxPick ?? "") : "";
+  const picked = tool === "text" ? "text" : tool === "filters" ? "look" : tool === "stickers" ? (stickerPick ?? "") : tool === "effects" && fxTab === "effects" ? (fxPick ?? "") : "";
   const cutting = tool === "effects" && fxTab === "transitions";
   const tray = (
     <ClipTimeline
@@ -2057,6 +2231,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 <Type size={24} />
                 text
               </button>
+              <button type="button" className={`studio-tool ${stickers.length ? "on" : ""}`} onClick={() => setTool("stickers")}>
+                <StickerIcon size={24} />
+                stickers
+              </button>
               <button type="button" className={`studio-tool ${lookId !== "none" ? "on" : ""}`} onClick={() => setTool("filters")}>
                 <Palette size={24} />
                 filters
@@ -2205,7 +2383,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           ) : null}
           {tool === "filters" ? (
             <div className="studio-tray studio-looks">
-              <EffectTray grid lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
+              <EffectTray grid video={takeRef} mirror={take.mirror} lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
             </div>
           ) : null}
           {tool === "effects" ? (
@@ -2247,7 +2425,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   ) : (
                     <p className="muted text-xs">tap an effect and it goes in where the white line is</p>
                   )}
-                  <div className="studio-fx-grid">
+                  <PicGrid key="effects" className="studio-fx-grid" video={takeRef} mirror={take.mirror}>
                     {(Object.keys(FX_LABEL) as EditFxKey[]).map((key) => (
                       <button
                         type="button"
@@ -2255,27 +2433,33 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                         className={`fx-pad fx-${key} ${effects.some((item) => item.key === key) ? "on" : ""}`}
                         onClick={() => tapEffect(key)}
                       >
-                        <i aria-hidden />
+                        <Pic of={`fx:${key}`}>{key === "tape" ? <CassetteTape size={26} strokeWidth={1.8} /> : null}</Pic>
                         {FX_LABEL[key]}
                       </button>
                     ))}
                     {tied ? null : (
                       <>
                         <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
-                          <i aria-hidden />
+                          <Pic of="plain">
+                            <Gauge size={26} strokeWidth={1.8} />
+                          </Pic>
                           speed ramp
                         </button>
                         <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
-                          <i aria-hidden />
+                          <Pic of="plain">
+                            <Rewind size={26} strokeWidth={1.8} />
+                          </Pic>
                           reverse
                         </button>
                         <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
-                          <i aria-hidden />
+                          <Pic of="plain">
+                            <Snowflake size={26} strokeWidth={1.8} />
+                          </Pic>
                           freeze frame
                         </button>
                       </>
                     )}
-                  </div>
+                  </PicGrid>
                 </>
               ) : (
                 <>
@@ -2295,7 +2479,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                         </button>
                       ))}
                   </div>
-                  <div className="studio-trans-grid">
+                  <PicGrid
+                    key="transitions"
+                    className="studio-trans-grid"
+                    video={takeRef}
+                    mirror={take.mirror}
+                    next={shots.length > 1 ? nextRef : undefined}
+                  >
                     {TRANSITIONS.map((item) => (
                       <button
                         type="button"
@@ -2303,11 +2493,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                         className={`trans-pad trans-${item.id} ${cutStyle === item.id ? "on" : ""}`}
                         onClick={() => setTransition({ style: item.id })}
                       >
-                        <i aria-hidden />
+                        <Pic of={`trans:${item.id}`} />
                         {where === "start" || where === "end" ? (item.id === "cut" ? "none" : item.label) : item.label}
                       </button>
                     ))}
-                  </div>
+                  </PicGrid>
                   {cutStyle && cutStyle !== "cut" ? (
                     <label className="studio-fx-amount">
                       <span>length</span>
@@ -2377,6 +2567,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               ) : null}
             </div>
           ) : null}
+          {tool === "stickers" ? (
+            <StickerTray
+              picked={stickers.find((item) => item.id === stickerPick)}
+              onPicture={(file) => void addPicture(file)}
+              onArt={addSticker}
+              onChange={(partial, tag) => stickerPick && patchSticker(stickerPick, partial, tag)}
+              onDrop={() => stickerPick && dropSticker(stickerPick)}
+            />
+          ) : null}
           {tool === "post" ? (
             <>
               <textarea
@@ -2418,7 +2617,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       ) : null}
       {live && phase !== "rec" && looksOpen && (
         <div className="studio-looks live">
-          <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
+          <EffectTray video={liveRef} mirror={facing === "user"} lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
         </div>
       )}
       {live && (
@@ -2687,28 +2886,17 @@ function SongSheet({
   );
 }
 
-const SWATCH: Record<LookId, string> = {
-  none: "#f4f4f4",
-  night: "#1c2838",
-  warm: "#c9843a",
-  cold: "#4d7ea8",
-  mono: "#8a8a8a",
-  fade: "#d8d0c4",
-  punch: "#e23b2f",
-  basement: "#3d5a3a",
-  glow: "#f0e2a8",
-  noir: "#4a4a4a",
-  dream: "#c9b7d8",
-  vhs: "#2f6f62",
-};
-
 function EffectTray({
   lookId,
   intensity,
   onLook,
   onIntensity,
+  video,
+  mirror,
   grid = false,
 }: {
+  video: React.RefObject<HTMLVideoElement | null>;
+  mirror: boolean;
   lookId: LookId;
   intensity: number;
   onLook: (id: LookId) => void;
@@ -2717,21 +2905,19 @@ function EffectTray({
 }) {
   return (
     <>
-      <div className={grid ? "studio-looks-grid" : "studio-looks-row"}>
+      <PicGrid className={grid ? "studio-looks-grid" : "studio-looks-row"} video={video} mirror={mirror}>
         {LOOKS.map((item) => (
           <button
             type="button"
             key={item.id}
-            className={lookId === item.id ? "on" : ""}
+            className={`fx-pad ${lookId === item.id ? "on" : ""}`}
             onClick={() => onLook(item.id)}
           >
-            <span className={`studio-shape ${lookId === item.id ? "on" : ""}`}>
-              <span className={`studio-swatch shape-${item.id}`} style={{ background: SWATCH[item.id] }} />
-            </span>
+            <Pic of={`look:${item.id}`} />
             {item.label}
           </button>
         ))}
-      </div>
+      </PicGrid>
       {lookId !== "none" ? (
         <input
           type="range"

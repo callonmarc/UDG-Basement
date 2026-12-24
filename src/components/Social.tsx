@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Camera, ImagePlus } from "lucide-react";
+import { Camera, Heart, ImagePlus, MessageCircle } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
+import { ShareButton } from "./ShareButton";
 import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { isClip } from "@/lib/format";
 import { touch, withTouch } from "@/lib/touched";
 import type { Post, Profile } from "@/lib/types";
 
@@ -165,9 +167,9 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
   }
 
   return (
-    <article className="card card-live">
+    <article className="card post-card">
       <div className="flex gap-3">
-        <Avatar profile={post.author} />
+        <Avatar profile={post.author} size={44} />
         <div className="min-w-0 flex-1">
           <div className="flex min-w-0 items-start gap-2">
             <div className="min-w-0">
@@ -176,7 +178,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
                 @{post.author.username} · {post.author.role} · <Ago at={post.createdAt} />
               </p>
             </div>
-            {post.kind === "triller" && <span className="tag tag-orange ml-auto">triller</span>}
+            {isClip(post) && <span className="tag tag-orange ml-auto">clip</span>}
             {mine ? <OwnerDelete href={`/api/posts/${post.id}`} /> : null}
           </div>
           <p className="mt-3 whitespace-pre-line text-[15px] leading-6">{post.body}</p>
@@ -184,21 +186,23 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
             <ClipEmbed
               url={post.clipUrl}
               title={post.body}
-              as={post.kind === "triller" ? "video" : undefined}
+              as={isClip(post) ? "video" : undefined}
               start={post.startSecond}
               length={post.clipSeconds}
             />
           )}
-          <div className="mt-4 flex items-center gap-5 text-sm">
-            <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`}>
-              ♥ {likes}
+          <div className="post-acts">
+            <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`} aria-pressed={liked}>
+              <Heart size={19} fill={liked ? "currentColor" : "none"} aria-hidden /> {likes || ""}
             </button>
             <button
               onClick={() => setOpen((v) => !v)}
               className={`comment-btn ${open ? "on" : ""}`}
+              aria-expanded={open}
             >
-              reply {post.commentCount || ""}
+              <MessageCircle size={19} aria-hidden /> reply {post.commentCount || ""}
             </button>
+            {isClip(post) ? <ShareButton path={`/clips?at=${post.id}`} title={post.body} className="share-btn" /> : null}
           </div>
           <div className={`replies ${open ? "open" : ""}`}>
             <div className="replies-inner">

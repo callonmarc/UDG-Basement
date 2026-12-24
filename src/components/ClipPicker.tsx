@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Pause, Play } from "lucide-react";
 import { clock } from "@/lib/format";
 import { leavePage, startTrack, type Track } from "@/lib/player";
+import { coverStyle, waveMask } from "./Cover";
 import { ErrorNote } from "./ui";
 
 export function useLocalClip() {
@@ -211,6 +213,35 @@ export function ClipPicker({
 
 export type ClipSeek = { at: number };
 
+/** The cover with a play button on it. Tracks that can't play yet show it without one. */
+export function TrackCover({
+  seed,
+  mood,
+  playing = false,
+  done = false,
+  onPlay,
+}: {
+  seed: string;
+  mood?: string;
+  playing?: boolean;
+  done?: boolean;
+  onPlay?: () => void;
+}) {
+  const style = coverStyle(seed, mood);
+  if (!onPlay) return <span className="cover" style={style} aria-hidden />;
+  return (
+    <button
+      type="button"
+      className={`cover ${playing ? "playing" : ""} ${done ? "done" : ""}`}
+      style={style}
+      onClick={onPlay}
+      aria-label={playing ? "Pause clip" : "Play clip"}
+    >
+      <i aria-hidden>{playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}</i>
+    </button>
+  );
+}
+
 export function ClipWindowPlayer({
   src,
   start,
@@ -220,7 +251,21 @@ export function ClipWindowPlayer({
   seekTo,
   offset = 0,
   track,
+  seed,
+  mood,
+  marks = [],
+  tile = false,
+  children,
 }: {
+  /** Picks the cover. */
+  seed: string;
+  mood?: string;
+  /** Seconds of the song that have a note on them. */
+  marks?: number[];
+  /** Cover on top and words under it, for rows you swipe sideways. */
+  tile?: boolean;
+  /** What stands next to the cover. */
+  children?: React.ReactNode;
   src: string;
   start: number;
   length: number;
@@ -244,6 +289,8 @@ export function ClipWindowPlayer({
   const from = duration ? clampStart(begin, wanted, duration) : begin;
   const fromRef = useRef(from);
   const done = position >= clip - 0.25;
+  const mask = useMemo(() => waveMask(seed), [seed]);
+  const spots = [...new Set(marks)].filter((at) => at - offset >= from - 0.5 && at - offset <= from + clip);
 
   const trackRef = useRef<Track | null>(null);
 
@@ -347,29 +394,33 @@ export function ClipWindowPlayer({
     playFrom(audio, audio.ended || at < from || at >= from + clip - 0.05 ? from : at);
   }
 
+  function jump(event: React.MouseEvent<HTMLElement>) {
+    const audio = audioRef.current;
+    if (!audio || !duration) return;
+    const box = event.currentTarget.getBoundingClientRect();
+    const at = from + Math.min(0.97, Math.max(0, (event.clientX - box.left) / box.width)) * clip;
+    if (audio.paused) onPlay?.();
+    playFrom(audio, at);
+  }
+
   return (
     <>
-      <div className="mt-4 flex items-center gap-3">
-        <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
-        <button
-          type="button"
-          onClick={toggle}
-          className="grid h-11 w-11 place-items-center text-black"
-          style={{
-            background: done ? "var(--green)" : "var(--yellow)",
-            borderRadius: "50%",
-          }}
-          aria-label={playing ? "Pause clip" : "Play clip"}
-        >
-          {playing ? "❚❚" : "▶"}
-        </button>
-        <div className="min-w-0 flex-1">
-          <div className={`progress ${done ? "done" : ""}`}>
+      <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
+      <div className={tile ? "track-tile" : "track-top"}>
+        <TrackCover seed={seed} mood={mood} playing={playing} done={done} onPlay={toggle} />
+        <div className="track-words">{children}</div>
+      </div>
+      <div className={tile ? "track-thin" : "track-wave"}>
+        <div className="track-bars" onClick={tile ? undefined : jump}>
+          <div className={`progress ${done ? "done" : ""}`} style={tile ? undefined : mask}>
             <span style={{ width: `${(position / clip) * 100}%` }} />
           </div>
-          <p className="muted mt-1 text-[11px]">
+          <p className="muted">
             {clock(from + offset)} · {position.toFixed(0)}s / {clip.toFixed(0)}s
           </p>
+          {spots.map((at) => (
+            <i key={at} className="track-mark" style={{ left: `${Math.max(0, Math.min(1, (at - offset - from) / clip)) * 100}%` }} aria-hidden />
+          ))}
         </div>
       </div>
       <ErrorNote>{broken ? "This clip won't load. Tap play to try again." : ""}</ErrorNote>

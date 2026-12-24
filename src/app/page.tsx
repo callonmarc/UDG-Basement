@@ -1,62 +1,100 @@
+import Link from "next/link";
+import { Video } from "lucide-react";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { ClipTile } from "@/components/ClipTile";
 import { ComposeSpot } from "@/components/ComposeSpot";
 import { Feed } from "@/components/Feed";
-import { ListingCard } from "@/components/Marketplace";
+import { BeatTile, FeatureTile } from "@/components/Marketplace";
 import { PreviewBackfill } from "@/components/PreviewBackfill";
+import { Rail } from "@/components/Rail";
 import { ShowStrip } from "@/components/ShowStrip";
 import { PostComposer } from "@/components/Social";
+import { isClip } from "@/lib/format";
 import { listListings, listMissingPreviews, listPosts } from "@/lib/queries";
-import { attachListingComments, listShows } from "@/lib/scene";
+import { listShows } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 
-export default async function Home() {
+export default async function Home({ searchParams }: { searchParams: Promise<{ feed?: string }> }) {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
   const role = viewer.profile?.role;
-  const posts = await listPosts(stage, viewer.profile?.id ?? null);
-  const beats =
-    role === "Artist"
-      ? await attachListingComments(await listListings(stage, "beat", viewer.profile?.id ?? null), viewer.profile?.id ?? null)
-      : [];
-  const requests =
-    role === "Producer" ? await listListings(stage, "feature", viewer.profile?.id ?? null) : [];
-  const shows = (await listShows(stage, viewer.profile, role === "Fan" && viewer.profile?.location ? 50 : null)).slice(0, 6);
-  const missing = viewer.profile ? await listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [];
+  const me = viewer.profile?.id ?? null;
+  const following = Boolean(me) && (await searchParams).feed === "following";
+  const [posts, clips, beats, requests, allShows, missing] = await Promise.all([
+    listPosts(stage, me, undefined, undefined, following),
+    listPosts(stage, me, undefined, "triller"),
+    listListings(stage, "beat", me),
+    role === "Producer" ? listListings(stage, "feature", me) : [],
+    listShows(stage, viewer.profile, role === "Fan" && viewer.profile?.location ? 50 : null),
+    viewer.profile ? listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [],
+  ]);
+  const shows = allShows.slice(0, 6);
+  const fresh = clips.filter(isClip).slice(0, 12);
+  const playable = beats.filter((item) => item.fileUrl || item.previewUrl).slice(0, 8);
+  const wanted = requests.filter((item) => item.userId !== me && item.project !== "offer").slice(0, 8);
   const subtitle =
     role === "Producer"
-      ? "beat requests and people looking for a sound."
-      : role === "Artist"
-        ? "new beats, then the room."
-        : role === "Fan"
-          ? "shows near you, then the room."
-          : "talk, record a clip, or drop one.";
+      ? "clips, people looking for a sound, then the room."
+      : role === "Fan"
+        ? "clips, shows near you, then the room."
+        : "clips, new beats, then the room.";
+  const beatRail = playable.length ? (
+    <Rail title="new beats" href="/beats">
+      {playable.map((item) => (
+        <BeatTile key={item.id} item={item} />
+      ))}
+    </Rail>
+  ) : null;
+  const showRail = <ShowStrip shows={shows} />;
   return (
     <>
       <PreviewBackfill items={missing} />
       <TopBar title="home" subtitle={subtitle} />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      <ShowStrip shows={shows} />
-      {role === "Artist" && beats.length > 0 ? (
-        <section className="mb-5 space-y-3">
-          <h2 className="text-sm font-semibold">new beats</h2>
-          {beats.slice(0, 3).map((item) => (
-            <ListingCard key={item.id} item={item} me={viewer.profile} />
-          ))}
-        </section>
-      ) : null}
-      {role === "Producer" && requests.length > 0 ? (
-        <section className="mb-5 space-y-3">
-          <h2 className="text-sm font-semibold">beat requests</h2>
-          {requests.slice(0, 4).map((item) => (
-            <ListingCard key={item.id} item={item} me={viewer.profile} />
-          ))}
-        </section>
-      ) : null}
+      <Rail title="fresh clips" href="/clips" more="watch all">
+        <Link href={viewer.profile ? "/studio" : "/join"} className="clip-tile clip-new">
+          <i aria-hidden>
+            <Video size={22} />
+          </i>
+          <b>record yours</b>
+        </Link>
+        {fresh.map((post) => (
+          <ClipTile key={post.id} post={post} href={`/clips?at=${post.id}`} by />
+        ))}
+      </Rail>
       <ComposeSpot>{viewer.profile && <PostComposer me={viewer.profile} />}</ComposeSpot>
-      <div className="feed space-y-3">
+      {role === "Fan" ? showRail : null}
+      {wanted.length ? (
+        <Rail title="looking for a sound" href="/features">
+          {wanted.map((item) => (
+            <FeatureTile key={item.id} item={item} />
+          ))}
+        </Rail>
+      ) : null}
+      {beatRail}
+      {role === "Fan" ? null : showRail}
+      <div className="home-room">
+        <h2>the room</h2>
+        {me ? (
+          <div className="home-pick" role="group" aria-label="Which posts">
+            <Link href="/" scroll={false} aria-current={following ? undefined : "true"}>
+              everyone
+            </Link>
+            <Link href="/?feed=following" scroll={false} aria-current={following ? "true" : undefined}>
+              following
+            </Link>
+          </div>
+        ) : null}
+      </div>
+      <div className="feed">
         <Feed posts={posts} me={viewer.profile} />
-        {posts.length === 0 && <Empty title="no posts yet" hint="be the first." />}
+        {posts.length === 0 &&
+          (following ? (
+            <Empty title="quiet in here" hint="follow people and their posts show up here." />
+          ) : (
+            <Empty title="no posts yet" hint="be the first." />
+          ))}
       </div>
     </>
   );
