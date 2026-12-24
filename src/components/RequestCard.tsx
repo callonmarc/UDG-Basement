@@ -2,9 +2,9 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { payoutLabel, timeAgo } from "@/lib/format";
+import { payoutLabel } from "@/lib/format";
 import { INQUIRY_STATUSES, unlocks, type Inquiry, type InquiryStatus } from "@/lib/types";
-import { Avatar, ErrorNote, NameLink } from "./ui";
+import { Ago, Avatar, ErrorNote, NameLink } from "./ui";
 
 const TONE: Record<InquiryStatus, string> = {
   new: "on-orange",
@@ -83,7 +83,7 @@ export function RequestCard({ item }: { item: Inquiry }) {
             {item.unread ? <i className="unread-dot" aria-label="new" /> : null}
           </span>
           <p className="muted text-xs">
-            {item.listingKind} · {item.listingTitle} · {timeAgo(item.createdAt)}
+            {item.listingKind} · {item.listingTitle} · <Ago at={item.createdAt} />
           </p>
         </div>
       </div>
@@ -125,7 +125,7 @@ export function RequestCard({ item }: { item: Inquiry }) {
           {item.messages.map((message) => (
             <p key={message.id} className={message.mine ? "mine" : ""}>
               {message.body}
-              <small>{timeAgo(message.createdAt)}</small>
+              <small><Ago at={message.createdAt} /></small>
             </p>
           ))}
         </div>
@@ -154,6 +154,8 @@ export function KeepFresh({ seconds = 15 }: { seconds?: number }) {
     const refresh = () => {
       if (document.visibilityState === "visible") router.refresh();
     };
+    // The page may be a few seconds old when someone comes back to it.
+    refresh();
     const id = window.setInterval(refresh, seconds * 1000);
     document.addEventListener("visibilitychange", refresh);
     return () => {

@@ -2,9 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useTransition } from "react";
-import { timeAgo } from "@/lib/format";
 import type { DirectMessage } from "@/lib/types";
-import { ErrorNote } from "./ui";
+import { Ago, ErrorNote } from "./ui";
 
 export function Chat({
   username,
@@ -72,7 +71,7 @@ export function Chat({
         {messages.map((message) => (
           <p key={message.id} className={message.mine ? "mine" : ""}>
             {message.body}
-            <small>{timeAgo(message.createdAt)}</small>
+            <small><Ago at={message.createdAt} /></small>
           </p>
         ))}
       </div>

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { timeAgo } from "@/lib/format";
+import { Ago } from "./ui";
 
 type Account = { id: string; username: string; isAdmin: boolean; disabled: boolean; createdAt: string };
 type Post = { id: string; body: string; kind: string; username: string; createdAt: string };
@@ -48,7 +48,7 @@ export function AdminDesk({
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">@{account.username}</p>
               <p className="muted text-xs">
-                {account.isAdmin ? "admin" : account.disabled ? "disabled" : "active"} · {timeAgo(account.createdAt)}
+                {account.isAdmin ? "admin" : account.disabled ? "disabled" : "active"} · <Ago at={account.createdAt} />
               </p>
             </div>
             {!account.isAdmin && (
@@ -67,7 +67,7 @@ export function AdminDesk({
         <h2 className="text-sm font-semibold">posts</h2>
         {posts.map((post) => (
           <article key={post.id} className="card">
-            <p className="muted text-xs">@{post.username} · {post.kind} · {timeAgo(post.createdAt)}</p>
+            <p className="muted text-xs">@{post.username} · {post.kind} · <Ago at={post.createdAt} /></p>
             <p className="mt-2 text-sm leading-6">{post.body}</p>
             <button type="button" className="btn btn-ghost mt-3" onClick={() => run("deletePost", post.id)}>
               delete

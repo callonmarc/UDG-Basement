@@ -109,7 +109,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
 
   if (!open) {
     return (
-      <button type="button" className="btn btn-yellow mb-5" onClick={() => setOpen(true)}>
+      <button type="button" className="btn btn-yellow mb-5" data-compose onClick={() => setOpen(true)}>
         post a beat
       </button>
     );

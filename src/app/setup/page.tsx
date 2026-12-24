@@ -33,6 +33,11 @@ export default async function SetupPage() {
       />
       <SetupForm profile={viewer.profile} heading={viewer.profile?.onboarded ? "your page" : "set it up"} />
       {viewer.profile?.onboarded ? <NotifySwitch /> : null}
+      {viewer.isAdmin ? (
+        <Link href="/admin" className="btn btn-ghost mb-3 mr-2">
+          admin
+        </Link>
+      ) : null}
       <SignOut />
     </>
   );

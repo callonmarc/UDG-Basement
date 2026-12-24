@@ -25,6 +25,8 @@ const securityHeaders = [
 
 const nextConfig = {
   serverExternalPackages: ["@electric-sql/pglite", "pg"],
+  // Going back to a tab you just had open shows it right away.
+  experimental: { staleTimes: { dynamic: 30 } },
   devIndicators: { position: "bottom-right" },
   async headers() {
     return [

@@ -6,8 +6,8 @@ import { useRef, useState } from "react";
 import { Camera, ImagePlus } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
-import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
-import { timeAgo } from "@/lib/format";
+import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { touch, withTouch } from "@/lib/touched";
 import type { Post, Profile } from "@/lib/types";
 
 export function PostComposer({ me }: { me: Profile }) {
@@ -129,7 +129,8 @@ export function PostComposer({ me }: { me: Profile }) {
   );
 }
 
-export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
+export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }) {
+  const post = withTouch(fresh);
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [liked, setLiked] = useState(post.liked);
@@ -142,7 +143,9 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
     if (!res.ok) return;
     const data = await res.json();
     setLiked(data.liked);
-    setLikes((n) => n + (data.liked ? 1 : -1));
+    const count = likes + (data.liked ? 1 : -1);
+    setLikes(count);
+    touch(post.id, { liked: data.liked, likeCount: count });
   }
 
   async function comment(event: React.FormEvent<HTMLFormElement>) {
@@ -170,7 +173,7 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
             <div className="min-w-0">
               <NameLink profile={post.author} />
               <p className="muted truncate text-xs">
-                @{post.author.username} · {post.author.role} · {timeAgo(post.createdAt)}
+                @{post.author.username} · {post.author.role} · <Ago at={post.createdAt} />
               </p>
             </div>
             {post.kind === "triller" && <span className="tag tag-orange ml-auto">triller</span>}
@@ -205,7 +208,7 @@ export function PostCard({ post, me }: { post: Post; me: Profile | null }) {
                     <Avatar profile={row.author} size={26} />
                     <div>
                       <p className="muted text-xs">
-                        <NameLink profile={row.author} /> · {timeAgo(row.createdAt)}
+                        <NameLink profile={row.author} /> · <Ago at={row.createdAt} />
                       </p>
                       <p className="text-sm">{row.body}</p>
                     </div>

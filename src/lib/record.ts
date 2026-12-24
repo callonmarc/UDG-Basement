@@ -367,7 +367,7 @@ export function startCanvasPump(
   return () => window.cancelAnimationFrame(raf);
 }
 
-export async function bakeClip(input: {
+type BakeInput = {
   takes: {
     url: string;
     start: number;
@@ -398,7 +398,23 @@ export async function bakeClip(input: {
   mute?: boolean;
   mark?: string;
   onProgress?: (ratio: number) => void;
-}): Promise<File> {
+};
+
+/** Plays the edit into a finished video. Call it straight from a tap, or phones won't let the takes play with sound. */
+export async function bakeClip(input: BakeInput): Promise<File> {
+  const tidy: (() => void)[] = [];
+  // A locked screen stops the video halfway.
+  const awake = navigator.wakeLock?.request("screen").catch(() => null);
+  try {
+    return await bake(input, tidy);
+  } finally {
+    tidy.forEach((undo) => undo());
+    void unlockAudio()?.resume().catch(() => undefined);
+    void awake?.then((lock) => lock?.release()).catch(() => undefined);
+  }
+}
+
+async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
   unlockAudio();
   const canvas = document.createElement("canvas");
   canvas.width = 720;
@@ -421,9 +437,22 @@ export async function bakeClip(input: {
   nextVideo.muted = true;
   for (const node of [video, nextVideo]) {
     node.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+    node.preload = "auto";
     document.body.appendChild(node);
+    // Loading inside the tap is what lets it play with sound later on.
+    node.load();
+    tidy.push(() => {
+      node.pause();
+      node.remove();
+      node.removeAttribute("src");
+      node.load();
+    });
   }
   const canvasStream = canvas.captureStream(30);
+  tidy.push(() => {
+    canvasStream.getTracks().forEach((track) => track.stop());
+    canvas.remove();
+  });
   const audioCtx = unlockAudio();
   let audioTrack: MediaStreamTrack | undefined;
   let songSource: AudioBufferSourceNode | undefined;
@@ -447,6 +476,7 @@ export async function bakeClip(input: {
       const buffer = await decodeSong(input.songUrl);
       if (buffer) {
         songSource = audioCtx.createBufferSource();
+        tidy.push(() => songSource?.disconnect());
         songSource.buffer = buffer;
         const songGain = audioCtx.createGain();
         songGain.gain.value = 1;
@@ -473,6 +503,10 @@ export async function bakeClip(input: {
   const stopped = new Promise<void>((resolve, reject) => {
     rec.onstop = () => resolve();
     rec.onerror = () => reject(new Error("Couldn't edit this clip."));
+  });
+  stopped.catch(() => undefined);
+  tidy.push(() => {
+    if (rec.state !== "inactive") rec.stop();
   });
   // Loading and seeking happen with the recorder and the song both on hold, so they never end up in the clip.
   const hold = async () => {
@@ -525,7 +559,7 @@ export async function bakeClip(input: {
     node.muted = true;
     if (node.src !== take.url) node.src = take.url;
     node.playbackRate = take.speed || 1;
-    await node.play().catch(() => undefined);
+    await tryPlay(node);
     await waitMeta(node);
     node.pause();
     await seekTo(node, take.start);
@@ -551,7 +585,7 @@ export async function bakeClip(input: {
       video.crossOrigin = take.url.startsWith("blob:") ? "" : "anonymous";
       video.src = take.url;
       video.playbackRate = take.speed || 1;
-      await video.play().catch(() => undefined);
+      await tryPlay(video);
       await waitMeta(video);
       video.pause();
     }
@@ -564,12 +598,13 @@ export async function bakeClip(input: {
     const outDir = take.outDir ?? following?.inDir ?? "left";
     if (following && relay) {
       priming = prime(nextVideo, following);
+      priming.catch(() => undefined);
       if (!handover) await priming;
     } else if (following && outStyle !== "cut") {
       nextVideo.src = following.url;
       nextVideo.playbackRate = following.speed || 1;
       // It waits on its first frame. Playing it early would show footage twice.
-      await nextVideo.play().catch(() => undefined);
+      await tryPlay(nextVideo);
       await waitMeta(nextVideo);
       nextVideo.pause();
       await seekTo(nextVideo, following.start);
@@ -603,15 +638,31 @@ export async function bakeClip(input: {
     }
     draw(take.fx, undefined, markTime);
     await roll();
-    await video.play().catch(() => {
+    if (!(await tryPlay(video))) {
       // Some phones only let one video make sound. The song matters more than the take's own audio.
       video.muted = true;
-      return video.play().catch(() => undefined);
-    });
+      await tryPlay(video);
+    }
     const started = performance.now();
     let drawn = 0;
-    await new Promise<void>((resolve) => {
+    let seenAt = -1;
+    let stuck = 0;
+    let looked = started;
+    await new Promise<void>((resolve, reject) => {
       const step = () => {
+        const now = performance.now();
+        // Time away from the app doesn't count, since nothing runs then.
+        stuck = video.currentTime === seenAt ? stuck + Math.min(100, now - looked) : 0;
+        seenAt = video.currentTime;
+        looked = now;
+        if (stuck > 6000) {
+          reject(new Error("The video stopped playing."));
+          return;
+        }
+        if (stuck > 500 && video.paused && !video.ended) {
+          if (stuck > 2000) video.muted = true;
+          void video.play().catch(() => undefined);
+        }
         const heard = relay && songSource && audioCtx ? audioCtx.currentTime - songZero - markTime : null;
         const over = video.ended || video.currentTime >= end - 0.04 || (heard !== null && heard >= span);
         // 30 even frames a second. Timers drift, which made posted clips stutter.
@@ -659,25 +710,38 @@ export async function bakeClip(input: {
     /* song already ended */
   }
 
-  rec.stop();
-  await stopped;
-  void audioCtx?.resume().catch(() => undefined);
-  nextVideo.pause();
-  video.pause();
-  video.remove();
-  nextVideo.remove();
-  canvas.remove();
-  canvasStream.getTracks().forEach((track) => track.stop());
+  if (rec.state !== "inactive") rec.stop();
+  await Promise.race([stopped, wait(5000)]);
   const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
   if (!blob.size) throw new Error("Couldn't edit this clip.");
   return fileForRecording(blob);
 }
 
-function waitMeta(video: HTMLVideoElement) {
-  if (video.readyState >= 1) return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    video.onloadedmetadata = () => resolve();
-  });
+function wait(ms: number) {
+  return new Promise<void>((resolve) => window.setTimeout(resolve, ms));
+}
+
+/** Some phones never answer when a video isn't allowed to play. */
+function tryPlay(video: HTMLVideoElement) {
+  return Promise.race([
+    video.play().then(
+      () => true,
+      () => false,
+    ),
+    wait(3000).then(() => !video.paused),
+  ]);
+}
+
+async function waitMeta(video: HTMLVideoElement) {
+  if (video.readyState >= 1) return;
+  await Promise.race([
+    new Promise((resolve) => {
+      video.addEventListener("loadedmetadata", resolve, { once: true });
+      video.addEventListener("error", resolve, { once: true });
+    }),
+    wait(8000),
+  ]);
+  if (video.readyState < 1) throw new Error("A take didn't load.");
 }
 
 function waitSeek(video: HTMLVideoElement) {

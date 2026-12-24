@@ -1,4 +1,5 @@
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { ComposeSpot } from "@/components/ComposeSpot";
 import { FeedbackCard, FeedbackComposer } from "@/components/Feedback";
 import { WorkTabs } from "@/components/WorkTabs";
 import { feedbackCredit, listFeedback } from "@/lib/queries";
@@ -16,7 +17,7 @@ export default async function FeedbackPage() {
       <TopBar title="feedback" subtitle="Pick 20 or 30 seconds, Get opinions on your music" />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      {viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}
+      <ComposeSpot>{viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}</ComposeSpot>
       <div className="space-y-3">
         {tracks.map((track) => (
           <FeedbackCard key={track.id} item={track} me={viewer.profile} />

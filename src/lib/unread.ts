@@ -3,6 +3,7 @@
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+const NONE = { activity: 0, requests: 0, messages: 0 };
 const CHANGED = "udg-unread";
 
 /** Tell the corner icon that something was just read. */
@@ -12,7 +13,7 @@ export function unreadChanged() {
 
 export function useUnread(on: boolean) {
   const pathname = usePathname();
-  const [counts, setCounts] = useState({ requests: 0, messages: 0 });
+  const [counts, setCounts] = useState(NONE);
 
   useEffect(() => {
     if (!on) return;
@@ -38,5 +39,5 @@ export function useUnread(on: boolean) {
     };
   }, [on, pathname]);
 
-  return on ? counts : { requests: 0, messages: 0 };
+  return on ? counts : NONE;
 }

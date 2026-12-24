@@ -1,4 +1,5 @@
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { ComposeSpot } from "@/components/ComposeSpot";
 import { ListingComposer } from "@/components/Marketplace";
 import { BeatBoard } from "@/components/BeatBoard";
 import { PreviewBackfill } from "@/components/PreviewBackfill";
@@ -19,7 +20,7 @@ export default async function BeatsPage() {
       <TopBar title="beats" subtitle="upload the file. drag the 20 or 30 seconds they hear." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}
+      <ComposeSpot>{viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}</ComposeSpot>
       {items.length === 0 ? <Empty title="no beats yet" hint="upload one." /> : <BeatBoard items={items} me={viewer.profile} />}
     </>
   );
