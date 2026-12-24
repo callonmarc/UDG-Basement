@@ -358,7 +358,7 @@ export class FxStage {
       this.paintJoin(video, opts, framed);
     }
     if (opts.text?.trim()) this.drawText(opts);
-    if (opts.mark?.trim()) this.drawMark(opts.mark.trim());
+    if (opts.mark?.trim()) this.drawMark(opts.mark.trim(), opts.time ?? performance.now() / 1000);
   }
 
   private paintJoin(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
@@ -538,26 +538,37 @@ export class FxStage {
     ctx.restore();
   }
 
-  private drawMark(mark: string) {
+  private drawMark(mark: string, time: number) {
     const ctx = this.out;
     if (!ctx) return;
     const { width, height } = this.target;
-    const size = Math.round(width * 0.068);
+    const size = Math.max(18, Math.round(width * 0.046));
     ctx.save();
-    ctx.translate(width / 2, height / 2);
-    ctx.rotate(-Math.atan2(height, width));
     ctx.font = `700 ${size}px ui-sans-serif, system-ui, sans-serif`;
-    ctx.textAlign = "center";
+    ctx.textAlign = "left";
     ctx.textBaseline = "middle";
-    ctx.lineWidth = Math.max(2, size * 0.08);
-    ctx.strokeStyle = "rgba(0,0,0,.35)";
-    ctx.fillStyle = "rgba(255,255,255,.42)";
-    const span = Math.hypot(width, height);
-    for (let i = -2; i <= 2; i += 1) {
-      const x = i * span * 0.42;
-      ctx.strokeText(mark, x, 0);
-      ctx.fillText(mark, x, 0);
-    }
+    const textW = ctx.measureText(mark).width;
+    const left = width * 0.06;
+    const right = width * 0.2;
+    const top = height * 0.055;
+    const bottom = height * 0.2;
+    const hold = 0.7;
+    const travel = 1.15;
+    const cycle = (hold + travel) * 2;
+    const phase = ((time % cycle) + cycle) % cycle;
+    let raw = 0;
+    if (phase < hold) raw = 0;
+    else if (phase < hold + travel) raw = (phase - hold) / travel;
+    else if (phase < hold * 2 + travel) raw = 1;
+    else raw = 1 - (phase - hold * 2 - travel) / travel;
+    const u = raw * raw * (3 - 2 * raw);
+    const x = left + u * Math.max(0, width - left - right - textW);
+    const y = top + size * 0.55 + u * Math.max(0, height - top - bottom - size * 1.1);
+    ctx.lineWidth = Math.max(2.5, size * 0.16);
+    ctx.strokeStyle = "rgba(0,0,0,.7)";
+    ctx.fillStyle = "rgba(255,255,255,.92)";
+    ctx.strokeText(mark, x, y);
+    ctx.fillText(mark, x, y);
     ctx.restore();
   }
 }

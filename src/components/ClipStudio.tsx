@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Camera,
+  ChevronRight,
   FlipHorizontal2,
   Music2,
   Pause,
@@ -73,6 +74,13 @@ function takeSpan(take: Take) {
 
 function takePlay(take: Take) {
   return takeSpan(take) / (take.speed || 1);
+}
+
+function previewMarkTime(takes: Take[], index: number, video: HTMLVideoElement | null) {
+  const prior = takes.slice(0, index).reduce((sum, take) => sum + takePlay(take), 0);
+  const current = takes[index];
+  if (!current || !video) return prior;
+  return prior + Math.max(0, video.currentTime - current.start) / (current.speed || 1);
 }
 
 function songOffset(takes: Take[], index: number) {
@@ -234,6 +242,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       textPos: markRef.current.textPos,
       textColor: markRef.current.textColor,
       mark: markRef.current.mark,
+      time: previewMarkTime(takesRef.current, playIndexRef.current, takeRef.current),
     }));
     return () => {
       pumpStop.current();
@@ -969,8 +978,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           <span className="studio-icon ghost" aria-hidden />
         </div>
         <div className="studio-pick-body">
-          <p className="studio-pick-kicker">create</p>
           <h1>make a clip</h1>
+          <p className="studio-pick-lead">film a take, or bring one in from your camera roll.</p>
           <button
             type="button"
             className="studio-pick-card"
@@ -979,11 +988,14 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               setSongsOpen(true);
             }}
           >
-            <Music2 size={22} />
+            <i className="studio-pick-icon music" aria-hidden>
+              <Music2 size={20} />
+            </i>
             <span>
               <b>music video</b>
               pick a song, then film takes
             </span>
+            <ChevronRight size={18} aria-hidden />
           </button>
           <button
             type="button"
@@ -993,18 +1005,24 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               setPhase("live");
             }}
           >
-            <Camera size={22} />
+            <i className="studio-pick-icon social" aria-hidden>
+              <Camera size={20} />
+            </i>
             <span>
               <b>social video</b>
               film now, add a song later
             </span>
+            <ChevronRight size={18} aria-hidden />
           </button>
           <button type="button" className="studio-pick-card" onClick={() => rollRef.current?.click()}>
-            <Plus size={22} />
+            <i className="studio-pick-icon roll" aria-hidden>
+              <Plus size={20} />
+            </i>
             <span>
               <b>camera roll</b>
               import a clip and edit it
             </span>
+            <ChevronRight size={18} aria-hidden />
           </button>
           <input
             ref={rollRef}
