@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import {
   Bookmark,
   Camera,
-  CassetteTape,
   Check,
   ChevronRight,
   Copy,
@@ -18,9 +17,7 @@ import {
   Play,
   Plus,
   Redo2,
-  Rewind,
   Scissors,
-  Snowflake,
   Sparkles,
   Sticker as StickerIcon,
   SplitSquareHorizontal,
@@ -41,7 +38,7 @@ import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
 import { deleteDraft, draftArt, draftProblem, draftShots, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
 import { SaveSheet } from "./SaveSheet";
-import { fxAt, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
+import { fxAt, FX_KINDS, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
   clipTimeAt,
@@ -95,7 +92,8 @@ import {
   STICKER_MOST,
   type Sticker,
 } from "@/lib/stickers";
-import { Pic, PicGrid } from "./PicGrid";
+import { CutIcon, FxIcon } from "./FxIcon";
+import { LookGrid } from "./LookGrid";
 import { StickerTray } from "./StickerTray";
 import { tapeOn, type TapeSpan } from "@/lib/tape";
 import {
@@ -156,7 +154,7 @@ function songSpot(takes: Take[], index: number, tied: boolean) {
   return lead + clipTimeAt(takes, index);
 }
 
-export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
+export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]; /** The beat someone came here to record on. */ hopOn?: Listing }) {
   const router = useRouter();
   const liveRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -223,7 +221,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const tapeSound = useRef<ReturnType<typeof tapeVoice> | null>(null);
   const swipe = useRef<{ x: number; y: number } | null>(null);
 
-  const [mode, setMode] = useState<Mode | null>(null);
+  const [mode, setMode] = useState<Mode | null>(hopOn ? "music" : null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [max, setMax] = useState<MaxLen>(15);
   const [phase, setPhase] = useState<Phase>("pick");
@@ -236,12 +234,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [shotPick, setShotPick] = useState("");
   const [activeTake, setActiveTake] = useState(0);
   const [caption, setCaption] = useState("");
-  const [songUrl, setSongUrl] = useState("");
-  const [songName, setSongName] = useState("");
-  const [songStart, setSongStart] = useState(0);
+  const [songUrl, setSongUrl] = useState(hopOn?.fileUrl || hopOn?.previewUrl || "");
+  const [songName, setSongName] = useState(hopOn?.title ?? "");
+  // A preview is already just the part they picked.
+  const [songStart, setSongStart] = useState(hopOn?.fileUrl ? hopOn.previewStart : 0);
   const [songDur, setSongDur] = useState(0);
-  const [songBpm, setSongBpm] = useState(0);
-  const [songsOpen, setSongsOpen] = useState(false);
+  const [songBpm, setSongBpm] = useState(hopOn?.bpm ?? 0);
+  const [songsOpen, setSongsOpen] = useState(Boolean(hopOn));
   const [songOn, setSongOn] = useState(true);
   const songOnRef = useRef(true);
   const [looksOpen, setLooksOpen] = useState(false);
@@ -268,6 +267,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [stickerPick, setStickerPick] = useState<string | null>(null);
   const [tool, setTool] = useState<Tool | null>(null);
   const [fxTab, setFxTab] = useState<"effects" | "transitions">("effects");
+  const [fxKind, setFxKind] = useState("all");
   const [fxPick, setFxPick] = useState<string | null>(null);
   const [holding, setHolding] = useState<"" | "text" | "trash">("");
   const [lookLabel, setLookLabel] = useState("");
@@ -1679,6 +1679,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           startSecond: 0,
           clipSeconds: Math.max(1, Math.ceil(clipLength)),
           song: songName,
+          beatId: songUrl && songOn ? (beats.find((item) => (item.fileUrl || item.previewUrl) === songUrl)?.id ?? "") : "",
         }),
       });
       const payload = await res.json();
@@ -2425,41 +2426,44 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   ) : (
                     <p className="muted text-xs">tap an effect and it goes in where the white line is</p>
                   )}
-                  <PicGrid key="effects" className="studio-fx-grid" video={takeRef} mirror={take.mirror}>
-                    {(Object.keys(FX_LABEL) as EditFxKey[]).map((key) => (
-                      <button
-                        type="button"
-                        key={key}
-                        className={`fx-pad fx-${key} ${effects.some((item) => item.key === key) ? "on" : ""}`}
-                        onClick={() => tapEffect(key)}
-                      >
-                        <Pic of={`fx:${key}`}>{key === "tape" ? <CassetteTape size={26} strokeWidth={1.8} /> : null}</Pic>
-                        {FX_LABEL[key]}
+                  <div className="fx-kinds" role="group" aria-label="Kinds of effects">
+                    {["all", ...FX_KINDS.map((kind) => kind.name), ...(tied ? [] : ["speed"])].map((name) => (
+                      <button type="button" key={name} aria-pressed={fxKind === name} className={fxKind === name ? "on" : ""} onClick={() => setFxKind(name)}>
+                        {name}
                       </button>
                     ))}
-                    {tied ? null : (
+                  </div>
+                  <div className="studio-fx-grid">
+                    {FX_KINDS.filter((kind) => fxKind === "all" || kind.name === fxKind)
+                      .flatMap((kind) => kind.keys)
+                      .map((key) => (
+                        <button
+                          type="button"
+                          key={key}
+                          className={`fx-pad fx-${key} ${effects.some((item) => item.key === key) ? "on" : ""}`}
+                          onClick={() => tapEffect(key)}
+                        >
+                          <FxIcon of={key} />
+                          {FX_LABEL[key]}
+                        </button>
+                      ))}
+                    {tied || (fxKind !== "all" && fxKind !== "speed") ? null : (
                       <>
                         <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
-                          <Pic of="plain">
-                            <Gauge size={26} strokeWidth={1.8} />
-                          </Pic>
+                          <FxIcon of="ramp" />
                           speed ramp
                         </button>
                         <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
-                          <Pic of="plain">
-                            <Rewind size={26} strokeWidth={1.8} />
-                          </Pic>
+                          <FxIcon of="reverse" />
                           reverse
                         </button>
                         <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
-                          <Pic of="plain">
-                            <Snowflake size={26} strokeWidth={1.8} />
-                          </Pic>
+                          <FxIcon of="freeze" />
                           freeze frame
                         </button>
                       </>
                     )}
-                  </PicGrid>
+                  </div>
                 </>
               ) : (
                 <>
@@ -2479,13 +2483,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                         </button>
                       ))}
                   </div>
-                  <PicGrid
-                    key="transitions"
-                    className="studio-trans-grid"
-                    video={takeRef}
-                    mirror={take.mirror}
-                    next={shots.length > 1 ? nextRef : undefined}
-                  >
+                  <div className="studio-trans-grid">
                     {TRANSITIONS.map((item) => (
                       <button
                         type="button"
@@ -2493,11 +2491,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                         className={`trans-pad trans-${item.id} ${cutStyle === item.id ? "on" : ""}`}
                         onClick={() => setTransition({ style: item.id })}
                       >
-                        <Pic of={`trans:${item.id}`} />
+                        <CutIcon of={item.id} />
                         {where === "start" || where === "end" ? (item.id === "cut" ? "none" : item.label) : item.label}
                       </button>
                     ))}
-                  </PicGrid>
+                  </div>
                   {cutStyle && cutStyle !== "cut" ? (
                     <label className="studio-fx-amount">
                       <span>length</span>
@@ -2905,7 +2903,7 @@ function EffectTray({
 }) {
   return (
     <>
-      <PicGrid className={grid ? "studio-looks-grid" : "studio-looks-row"} video={video} mirror={mirror}>
+      <LookGrid className={grid ? "studio-looks-grid" : "studio-looks-row"} video={video} mirror={mirror}>
         {LOOKS.map((item) => (
           <button
             type="button"
@@ -2913,11 +2911,11 @@ function EffectTray({
             className={`fx-pad ${lookId === item.id ? "on" : ""}`}
             onClick={() => onLook(item.id)}
           >
-            <Pic of={`look:${item.id}`} />
+            <canvas className="look-dot" data-look={item.id} aria-hidden />
             {item.label}
           </button>
         ))}
-      </PicGrid>
+      </LookGrid>
       {lookId !== "none" ? (
         <input
           type="range"

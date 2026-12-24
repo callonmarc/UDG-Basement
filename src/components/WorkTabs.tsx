@@ -2,31 +2,30 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { AudioLines, Drum, Mic } from "lucide-react";
 
-const tabs = [
-  ["/beats", "beats", "#32d74b", Drum],
-  ["/features", "features", "#bf5af2", Mic],
-  ["/feedback", "feedback", "#64d2ff", AudioLines],
+const TABS = [
+  ["/beats", "beats"],
+  ["/features", "features"],
 ] as const;
 
+/** The page's title doubles as the way to the other side. */
 export function WorkTabs() {
   const pathname = usePathname();
   return (
-    <div className="work-tabs" role="tablist" aria-label="Work">
-      {tabs.map(([href, label, color, Icon]) => (
-        <Link
-          key={href}
-          href={href}
-          className={pathname === href ? "on" : ""}
-          style={{ ["--tab" as string]: color }}
-          role="tab"
-          aria-selected={pathname === href}
-        >
-          <Icon size={18} aria-hidden />
-          {label}
-        </Link>
-      ))}
-    </div>
+    <nav className="money-tabs" aria-label="Money maker">
+      {TABS.map(([href, label]) =>
+        pathname === href ? (
+          <h1 key={href}>
+            <Link href={href} aria-current="page">
+              {label}
+            </Link>
+          </h1>
+        ) : (
+          <Link key={href} href={href}>
+            {label}
+          </Link>
+        ),
+      )}
+    </nav>
   );
 }

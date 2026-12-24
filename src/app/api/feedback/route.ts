@@ -9,8 +9,11 @@ export async function POST(request: Request) {
   const body = await readBody(request);
   const title = str(body.title, 80);
   const audioUrl = mediaUrl(body.audioUrl);
+  // Left out unless they want a vote between two versions.
+  const secondUrl = body.secondUrl ? mediaUrl(body.secondUrl) : "";
   if (!title) return bad("Name the song.");
   if (!audioUrl) return bad("Upload a file (mp3, wav, m4a) or paste a direct audio URL.");
+  if (secondUrl === null) return bad("That second version didn't upload. Try it again.");
   try {
     await createFeedbackTrack({
       userId: ctx.profile.id,
@@ -19,6 +22,7 @@ export async function POST(request: Request) {
       audioUrl,
       startSecond: Math.max(0, int(body.startSecond, 0)),
       clipSeconds: int(body.clipSeconds, 20) >= 30 ? 30 : 20,
+      secondUrl,
       prompt: str(body.prompt, 400),
     });
     return json({ ok: true });

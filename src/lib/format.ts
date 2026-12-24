@@ -65,3 +65,10 @@ export function isClip(post: { kind: string; clipUrl: string | null }): boolean 
 export function slugifyUsername(value: string): string {
   return value.toLowerCase().replace(/[^a-z0-9_]/g, "").slice(0, 20);
 }
+
+export function timeLeft(until: string) {
+  const hours = Math.max(1, Math.ceil((new Date(until).getTime() - Date.now()) / 3_600_000));
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} left`;
+  const days = Math.floor(hours / 24);
+  return `${days} ${days === 1 ? "day" : "days"} left`;
+}

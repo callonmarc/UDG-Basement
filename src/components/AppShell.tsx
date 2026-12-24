@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { CalendarDays, CircleDollarSign, Clapperboard, House, Inbox, Search, UserRound } from "lucide-react";
+import { AudioLines, CalendarDays, CircleDollarSign, Clapperboard, House, Inbox, Search, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
 import { useUnread } from "@/lib/unread";
 import { BrandLockup } from "./Logo";
@@ -13,12 +13,13 @@ import { PostMenu } from "./PostMenu";
 import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
 
-const MONEY = ["/beats", "/features", "/feedback"];
+const MONEY = ["/beats", "/features"];
 
 function tabsFor(profileHref: string) {
   return [
     ["/", "home", "#ff4d8d", House],
     ["/clips", "clips", "#ff9f0a", Clapperboard],
+    ["/feedback", "feedback", "#64d2ff", AudioLines],
     ["/beats", "money maker", "#32d74b", CircleDollarSign],
     [profileHref, "you", "#ffd60a", UserRound],
   ] as const;
@@ -50,7 +51,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
 
   useEffect(() => {
     if (studio) return;
-    ["/", "/clips", "/beats", profileHref, "/discover", "/inbox"].forEach((href) => router.prefetch(href));
+    ["/", "/clips", "/feedback", "/beats", profileHref, "/discover", "/inbox"].forEach((href) => router.prefetch(href));
   }, [studio, profileHref, router]);
 
   if (studio) {
@@ -63,11 +64,11 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   }
 
   const rail = [
-    ...tabs.slice(0, 3),
+    ...tabs.slice(0, 4),
     ["/shows", "shows", "#0a84ff", CalendarDays] as const,
     ["/discover", "search", "#ff6b4a", Search] as const,
     ...(viewer.profile ? [[inbox, "inbox", "#ff375f", Inbox] as const] : []),
-    tabs[3],
+    tabs[4],
   ];
 
   return (
@@ -197,7 +198,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               }}
             >
               <Icon size={21} strokeWidth={index === at ? 2.4 : 1.9} />
-              <span>{label}</span>
+              {/* The full name is too wide for a fifth of a phone. */}
+              <span>{label === "money maker" ? "market" : label}</span>
             </Link>
           ))}
         </div>

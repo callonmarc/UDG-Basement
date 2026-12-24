@@ -3,12 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
-import { Drum, MessageCircle, Mic, X } from "lucide-react";
-import { ClipPicker, ClipWindowPlayer, TrackCover, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
+import { X } from "lucide-react";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { moodColor } from "./Cover";
 import { FileDrop } from "./FileDrop";
 import { Launcher } from "./Launcher";
-import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
 import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
@@ -111,15 +111,11 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   }
 
   if (!open) {
-    return isBeat ? (
-      <Launcher icon={Drum} title="post a beat" hint="upload it, then pick the 20 or 30 seconds they hear" onOpen={() => setOpen(true)} />
-    ) : (
-      <Launcher icon={Mic} title="post a feature" hint="say what you need, or what you can do for someone" onOpen={() => setOpen(true)} />
-    );
+    return <Launcher title={isBeat ? "post a beat" : "post a feature"} onOpen={() => setOpen(true)} />;
   }
 
   return (
-    <form onSubmit={onSubmit} className="card post-form">
+    <form onSubmit={onSubmit} className="post-form">
       <div className="post-form-top">
         <b>{isBeat ? "post a beat" : "post a feature"}</b>
         <button type="button" disabled={busy} onClick={() => setOpen(false)} aria-label="Close">
@@ -229,7 +225,6 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const [seekTo, setSeekTo] = useState<ClipSeek | null>(null);
   const mine = me?.id === item.userId;
   const free = item.priceCents === null;
-  const lease = item.kind === "beat" && !free;
   const listenUrl = item.fileUrl || item.previewUrl;
   const track = useMemo(
     () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: item.kind === "beat" ? "/beats" : "/features" }),
@@ -257,29 +252,32 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   }
 
   const notes = item.comments ?? [];
+  const beat = item.kind === "beat";
   const words = (
     <>
-      {item.kind === "feature" ? <FeatureTag item={item} /> : null}
-      <h3>{item.title}</h3>
-      <p className="muted track-by">
-        <Avatar profile={item.author} size={18} />
+      <h3>
+        <button type="button" className="row-open" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {item.title}
+        </button>
+      </h3>
+      <p className="row-facts">
+        {beat ? null : <span className={item.project === "offer" ? "offering" : "needing"}>{item.project === "offer" ? "offering" : "looking for"}</span>}
         <NameLink profile={item.author} />
-        <span>
-          · <Ago at={item.createdAt} />
-        </span>
+        {item.bpm ? <span>{item.bpm} bpm</span> : null}
+        {item.musicalKey ? <span>{item.musicalKey}</span> : null}
+        {item.mood ? <span style={{ color: moodColor(item.mood) }}>{item.mood}</span> : null}
+        {beat ? null : (
+          <span>
+            <Ago at={item.createdAt} />
+          </span>
+        )}
       </p>
-      {item.kind === "beat" && (item.bpm || item.musicalKey || item.mood) ? (
-        <p className="beat-tags">
-          {item.mood ? <span style={{ color: moodColor(item.mood) }}>{item.mood}</span> : null}
-          {item.bpm ? <span>{item.bpm} bpm</span> : null}
-          {item.musicalKey ? <span>{item.musicalKey}</span> : null}
-        </p>
-      ) : null}
     </>
   );
+  const price = <Price item={item} />;
 
   return (
-    <article className="card track-card" id={`listing-${item.id}`}>
+    <article className={`track-row ${open ? "open" : ""}`} id={`listing-${item.id}`}>
       {listenUrl ? (
         <ClipWindowPlayer
           src={listenUrl}
@@ -288,88 +286,94 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
           offset={item.fileUrl ? 0 : item.previewStart}
           seekTo={seekTo}
           onClock={setAtSecond}
+          onPlay={() => setOpen(true)}
           track={track}
           seed={item.id}
-          mood={item.mood}
           marks={notes.map((note) => note.atSecond)}
+          show={open ? "always" : "played"}
+          end={price}
         >
           {words}
         </ClipWindowPlayer>
       ) : (
         <div className="track-top">
-          {item.kind === "beat" ? <TrackCover seed={item.id} mood={item.mood} /> : null}
           <div className="track-words">{words}</div>
+          {price}
         </div>
       )}
-      {!listenUrl && item.locked ? <p className="muted mt-3 text-xs">preview on the way</p> : null}
-      {item.description ? <p className="mt-3 text-sm leading-6">{item.description}</p> : null}
-      {asking && !item.inquired ? (
-        <form onSubmit={send} className="row mt-3">
-          <input
-            autoFocus
-            value={note}
-            onChange={(event) => setNote(event.target.value)}
-            maxLength={400}
-            placeholder="say what you need (optional)"
-            aria-label="Note to the seller"
-          />
-          <button disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-            {waiting ? "…" : "send"}
-          </button>
-        </form>
-      ) : (
-        <div className="track-foot">
-          <p className={`price-tag ${free ? "free" : ""}`}>
-            {free ? "free" : money(item.priceCents)}
-            {lease ? <small>lease</small> : null}
-          </p>
-          {item.kind === "beat" ? (
-            <button type="button" className={`track-notes ${open ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-              <MessageCircle size={17} />
-              {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "note"}
-            </button>
-          ) : null}
-          {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
-          {!mine && me ? (
-            item.inquired ? (
-              <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
-                {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
-              </Link>
-            ) : (
-              <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-                {item.kind === "feature" ? "hit them up" : free ? "want it" : "book"}
-              </button>
-            )
-          ) : null}
-        </div>
-      )}
-      {!mine && me && item.inquired ? (
-        <p className="track-pay">
-          {payoutLabel(item.author.payoutMethod)}
-          {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : ""}
-        </p>
-      ) : null}
-      <ErrorNote>{error}</ErrorNote>
+      {!listenUrl && item.locked ? <p className="muted text-xs">preview on the way</p> : null}
+      {item.description && (open || !beat) ? <p className={`row-say ${open ? "" : "short"}`}>{item.description}</p> : null}
       {open ? (
-        <TimedNotes
-          comments={notes}
-          me={me}
-          atSecond={atSecond}
-          endpoint={`/api/listings/${item.id}/comments`}
-          onSeek={(seconds) => setSeekTo({ at: seconds })}
-        />
+        <div className="row-more">
+          {asking && !item.inquired ? (
+            <form onSubmit={send} className="row">
+              <input
+                autoFocus
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={400}
+                placeholder="say what you need (optional)"
+                aria-label="Note to the seller"
+              />
+              <button disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+                {waiting ? "…" : "send"}
+              </button>
+            </form>
+          ) : (
+            <div className="row-acts">
+              {!mine && me ? (
+                item.inquired ? (
+                  <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
+                    {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
+                  </Link>
+                ) : (
+                  <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+                    {!beat ? "hit them up" : free ? "want it" : "book"}
+                  </button>
+                )
+              ) : null}
+              {beat && listenUrl ? (
+                <Link href={me ? `/studio?beat=${item.id}` : "/join"} className="btn btn-yellow">
+                  hop on
+                </Link>
+              ) : null}
+              {item.clipCount ? (
+                <Link href={`/clips?beat=${item.id}`} className="row-link">
+                  {item.clipCount} {item.clipCount === 1 ? "clip" : "clips"} on it
+                </Link>
+              ) : null}
+              {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
+            </div>
+          )}
+          {!mine && me && item.inquired ? (
+            <p className="track-pay">
+              {payoutLabel(item.author.payoutMethod)}
+              {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : ""}
+            </p>
+          ) : null}
+          <ErrorNote>{error}</ErrorNote>
+          {beat ? (
+            <TimedNotes
+              comments={notes}
+              me={me}
+              atSecond={atSecond}
+              endpoint={`/api/listings/${item.id}/comments`}
+              onSeek={(seconds) => setSeekTo({ at: seconds })}
+            />
+          ) : null}
+        </div>
       ) : null}
     </article>
   );
 }
 
-function FeatureTag({ item }: { item: Listing }) {
-  const offer = item.project === "offer";
-  return <span className={`feature-tag ${offer ? "offer" : ""}`}>{offer ? "offering" : "looking for"}</span>;
+function Price({ item }: { item: Listing }) {
+  const free = item.priceCents === null;
+  return <b className={`row-price ${free ? "free" : ""}`}>{free ? "free" : money(item.priceCents)}</b>;
 }
 
-/** A track small enough to sit in a row you swipe. It plays right there. */
-export function BeatTile({ item }: { item: Listing }) {
+/** One line for the home page. It plays right there. */
+export function BeatLine({ item }: { item: Listing }) {
   const listenUrl = item.fileUrl || item.previewUrl;
   const track = useMemo(
     () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: "/beats" }),
@@ -377,38 +381,49 @@ export function BeatTile({ item }: { item: Listing }) {
   );
   if (!listenUrl) return null;
   return (
-    <article className="beat-tile">
+    <article className="track-row beat-line">
       <ClipWindowPlayer
-        tile
         src={listenUrl}
         start={item.previewStart}
         length={item.clipSeconds}
         offset={item.fileUrl ? 0 : item.previewStart}
         track={track}
         seed={item.id}
-        mood={item.mood}
+        end={<Price item={item} />}
       >
-        <Link href={`/beats#listing-${item.id}`}>
-          <h3>{item.title}</h3>
-          <p className="muted">{item.author.displayName}</p>
-        </Link>
-        <b className={item.priceCents === null ? "free" : ""}>{item.priceCents === null ? "free" : money(item.priceCents)}</b>
+        <h3>
+          <Link href={`/beats#listing-${item.id}`} className="row-open">
+            {item.title}
+          </Link>
+        </h3>
+        <p className="row-facts">
+          <span>{item.author.displayName}</span>
+          {item.bpm ? <span>{item.bpm} bpm</span> : null}
+          {item.mood ? <span style={{ color: moodColor(item.mood) }}>{item.mood}</span> : null}
+        </p>
       </ClipWindowPlayer>
     </article>
   );
 }
 
-/** Someone looking for a sound, or offering one, for the same kind of row. */
-export function FeatureTile({ item }: { item: Listing }) {
+/** Someone looking for a sound, in one line. */
+export function FeatureLine({ item }: { item: Listing }) {
   return (
-    <Link href={`/features#listing-${item.id}`} className="feature-tile">
-      <FeatureTag item={item} />
-      <h3>{item.title}</h3>
-      <p className="muted track-by">
-        <Avatar profile={item.author} size={18} />
-        <span>{item.author.displayName}</span>
-      </p>
-      <b className={item.priceCents === null ? "free" : ""}>{item.priceCents === null ? "free" : money(item.priceCents)}</b>
-    </Link>
+    <article className="track-row">
+      <div className="track-top">
+        <div className="track-words">
+          <h3>
+            <Link href={`/features#listing-${item.id}`} className="row-open">
+              {item.title}
+            </Link>
+          </h3>
+          <p className="row-facts">
+            <span>{item.author.displayName}</span>
+            {item.genre ? <span>{item.genre}</span> : null}
+          </p>
+        </div>
+        <Price item={item} />
+      </div>
+    </article>
   );
 }

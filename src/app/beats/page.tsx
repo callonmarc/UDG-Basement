@@ -1,4 +1,4 @@
-import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, JoinBanner, SetupBanner } from "@/components/AppShell";
 import { ComposeSpot } from "@/components/ComposeSpot";
 import { ListingComposer } from "@/components/Marketplace";
 import { BeatBoard } from "@/components/BeatBoard";
@@ -17,7 +17,6 @@ export default async function BeatsPage() {
     <>
       <PreviewBackfill items={missing} />
       <WorkTabs />
-      <TopBar title="beats" subtitle="hear it, then grab it." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <ComposeSpot>{viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}</ComposeSpot>

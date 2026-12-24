@@ -145,6 +145,10 @@ export async function unreadCounts(userId: string): Promise<{ activity: number; 
             where p.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
          + (select count(*) from listing_comments c join listings l on l.id = c.listing_id
             where l.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
+         + (select count(*) from posts p join listings l on l.id = p.listing_id
+            where l.user_id = $1 and p.user_id <> $1 and p.created_at > me.activity_seen_at)
+         + (select count(*) from feedback_reviews r join feedback_tracks t on t.id = r.track_id
+            where t.user_id = $1 and r.created_at > me.activity_seen_at)
          + (select count(*) from collab_requests c where c.to_id = $1 and c.created_at > me.activity_seen_at)
          + (select count(*) from show_rsvps r join shows s on s.id = r.show_id
             where s.user_id = $1 and r.user_id <> $1 and r.created_at > me.activity_seen_at)

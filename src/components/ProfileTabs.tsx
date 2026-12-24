@@ -69,7 +69,7 @@ export function ProfileTabs({
           ))}
         </div>
       ) : (
-        <div className="track-list">
+        <div className="track-rows">
           {lists[tab].map((item) => (
             <ListingCard key={item.id} item={item} me={me} />
           ))}

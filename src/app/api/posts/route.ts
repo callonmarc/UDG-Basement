@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { requireProfile } from "../../../lib/api";
 import { bad, int, json, readBody, str } from "../../../lib/http";
 import { mediaUrl } from "../../../lib/media";
+import { notify } from "../../../lib/push";
 import { createPost } from "../../../lib/queries";
 
 export async function POST(request: Request) {
@@ -13,7 +15,7 @@ export async function POST(request: Request) {
   if (!text) return bad("Say something first.");
   if (kind === "triller" && !clipUrl) return bad("Upload a clip or drop a video URL.");
   const clipSeconds = int(body.clipSeconds, 0);
-  await createPost({
+  const news = await createPost({
     userId: ctx.profile.id,
     stage: ctx.profile.stage,
     body: text,
@@ -22,6 +24,11 @@ export async function POST(request: Request) {
     startSecond: Math.max(0, int(body.startSecond, 0)),
     clipSeconds: kind === "triller" && clipSeconds > 0 ? clipSeconds : null,
     song: str(body.song, 80),
+    beatId: kind === "triller" ? str(body.beatId, 60) : "",
   });
+  if (news) {
+    const title = `${ctx.profile.displayName} hopped on ${news.title}`;
+    after(() => notify(news.userId, { title, body: "Tap to watch.", url: "/inbox?tab=activity" }));
+  }
   return json({ ok: true });
 }

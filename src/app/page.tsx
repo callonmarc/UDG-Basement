@@ -4,13 +4,15 @@ import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { ClipTile } from "@/components/ClipTile";
 import { ComposeSpot } from "@/components/ComposeSpot";
 import { Feed } from "@/components/Feed";
-import { BeatTile, FeatureTile } from "@/components/Marketplace";
+import { BeatLine, FeatureLine } from "@/components/Marketplace";
 import { PreviewBackfill } from "@/components/PreviewBackfill";
+import { LineList } from "@/components/LineList";
 import { Rail } from "@/components/Rail";
 import { ShowStrip } from "@/components/ShowStrip";
 import { PostComposer } from "@/components/Social";
-import { isClip } from "@/lib/format";
-import { listListings, listMissingPreviews, listPosts } from "@/lib/queries";
+import { getCypher } from "@/lib/cypher";
+import { isClip, timeLeft } from "@/lib/format";
+import { listListings, countUnheard, listMissingPreviews, listPosts } from "@/lib/queries";
 import { listShows } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 
@@ -20,18 +22,20 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   const role = viewer.profile?.role;
   const me = viewer.profile?.id ?? null;
   const following = Boolean(me) && (await searchParams).feed === "following";
-  const [posts, clips, beats, requests, allShows, missing] = await Promise.all([
+  const [posts, clips, beats, requests, allShows, missing, cypher, songs] = await Promise.all([
     listPosts(stage, me, undefined, undefined, following),
     listPosts(stage, me, undefined, "triller"),
     listListings(stage, "beat", me),
     role === "Producer" ? listListings(stage, "feature", me) : [],
     listShows(stage, viewer.profile, role === "Fan" && viewer.profile?.location ? 50 : null),
     viewer.profile ? listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [],
+    getCypher(stage, me),
+    countUnheard(stage, me),
   ]);
   const shows = allShows.slice(0, 6);
   const fresh = clips.filter(isClip).slice(0, 12);
-  const playable = beats.filter((item) => item.fileUrl || item.previewUrl).slice(0, 8);
-  const wanted = requests.filter((item) => item.userId !== me && item.project !== "offer").slice(0, 8);
+  const playable = beats.filter((item) => item.fileUrl || item.previewUrl).slice(0, 4);
+  const wanted = requests.filter((item) => item.userId !== me && item.project !== "offer").slice(0, 4);
   const subtitle =
     role === "Producer"
       ? "clips, people looking for a sound, then the room."
@@ -39,11 +43,11 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
         ? "clips, shows near you, then the room."
         : "clips, new beats, then the room.";
   const beatRail = playable.length ? (
-    <Rail title="new beats" href="/beats">
+    <LineList title="new beats" href="/beats">
       {playable.map((item) => (
-        <BeatTile key={item.id} item={item} />
+        <BeatLine key={item.id} item={item} />
       ))}
-    </Rail>
+    </LineList>
   ) : null;
   const showRail = <ShowStrip shows={shows} />;
   return (
@@ -63,14 +67,34 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
           <ClipTile key={post.id} post={post} href={`/clips?at=${post.id}`} by />
         ))}
       </Rail>
+      {cypher || songs ? (
+        <div className="home-now">
+          {cypher ? (
+            <Link href="/cypher">
+              <b>the cypher</b>
+              <span>
+                {cypher.beat.title} · {cypher.entries.length ? `${cypher.entries.length} on it` : "nobody's on it yet"} · {timeLeft(cypher.endsAt)}
+              </span>
+            </Link>
+          ) : null}
+          {songs ? (
+            <Link href="/feedback">
+              <b>feedback</b>
+              <span>
+                {songs} {songs === 1 ? "song needs" : "songs need"} ears. hear one, drop one
+              </span>
+            </Link>
+          ) : null}
+        </div>
+      ) : null}
       <ComposeSpot>{viewer.profile && <PostComposer me={viewer.profile} />}</ComposeSpot>
       {role === "Fan" ? showRail : null}
       {wanted.length ? (
-        <Rail title="looking for a sound" href="/features">
+        <LineList title="looking for a sound" href="/features">
           {wanted.map((item) => (
-            <FeatureTile key={item.id} item={item} />
+            <FeatureLine key={item.id} item={item} />
           ))}
-        </Rail>
+        </LineList>
       ) : null}
       {beatRail}
       {role === "Fan" ? null : showRail}
