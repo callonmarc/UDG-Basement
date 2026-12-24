@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
+import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
 import { TimedNotes } from "./TimedNotes";
 
@@ -49,6 +51,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const [start, setStart] = useState(0);
   const [length, setLength] = useState<ClipLength>(20);
   const local = useLocalClip();
+  const beatFile = useRef<File | null>(null);
   const isBeat = kind === "beat";
   const clipSrc = local.src || fileUrl;
 
@@ -56,6 +59,16 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     event.preventDefault();
     setBusy(true);
     setError("");
+    let previewUrl = "";
+    if (isBeat && Number(price) > 0 && fileUrl && beatFile.current) {
+      try {
+        previewUrl = await uploadPreview(beatFile.current, start, length);
+      } catch (err) {
+        setBusy(false);
+        setError(err instanceof Error ? err.message : "Could not make the preview.");
+        return;
+      }
+    }
     const res = await fetch("/api/listings", {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -63,6 +76,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         kind,
         title,
         fileUrl,
+        previewUrl,
         price,
         bpm,
         musicalKey,
@@ -87,6 +101,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     setSide("need");
     setSlot("verse");
     local.clear();
+    beatFile.current = null;
     router.refresh();
   }
 
@@ -110,6 +125,8 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
               preview={false}
               onPick={(file) => {
                 local.pick(file);
+                beatFile.current = file;
+                setFileUrl("");
                 setStart(0);
                 if (!title) setTitle(stem(file.name));
               }}
@@ -167,6 +184,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <PriceField value={price} onChange={setPrice} />
+        {isBeat && Number(price) > 0 ? <span className="muted text-xs">the full beat stays locked until you mark it paid</span> : null}
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
@@ -185,6 +203,8 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [note, setNote] = useState("");
   const [refreshing, startRefresh] = useTransition();
   const waiting = busy || refreshing;
   const [atSecond, setAtSecond] = useState(item.previewStart);
@@ -196,14 +216,15 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const useWindow = Boolean(listenUrl);
   const sideLabel = item.project === "offer" ? "offering" : item.project === "need" ? "need" : "";
 
-  async function send() {
+  async function send(event: React.FormEvent) {
+    event.preventDefault();
     if (!me || waiting) return;
     setBusy(true);
     setError("");
     const res = await fetch(`/api/listings/${item.id}/inquire`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ note: "" }),
+      body: JSON.stringify({ note }),
     });
     const payload = await res.json();
     setBusy(false);
@@ -243,11 +264,14 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
           src={listenUrl}
           start={item.previewStart}
           length={item.clipSeconds}
+          offset={item.fileUrl ? 0 : item.previewStart}
           seekTo={seekTo}
           onClock={setAtSecond}
         />
       ) : listenUrl ? (
         <audio className="mt-4 w-full" src={listenUrl} controls preload="metadata" />
+      ) : item.locked ? (
+        <p className="muted mt-4 text-xs">preview on the way</p>
       ) : null}
       {item.kind === "beat" ? (
         <TimedNotes
@@ -261,13 +285,32 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
       {!mine && me && (
         <div className="mt-4">
           {item.inquired ? (
-            <p className="text-sm">
-              {payoutLabel(item.author.payoutMethod)}
-              {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : " · dms"}
-            </p>
+            <div className="flex flex-wrap items-center gap-3">
+              <p className="text-sm">
+                {payoutLabel(item.author.payoutMethod)}
+                {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : ""}
+              </p>
+              <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
+                {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
+              </Link>
+            </div>
+          ) : asking ? (
+            <form onSubmit={send} className="row">
+              <input
+                autoFocus
+                value={note}
+                onChange={(event) => setNote(event.target.value)}
+                maxLength={400}
+                placeholder="say what you need (optional)"
+                aria-label="Note to the seller"
+              />
+              <button disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+                {waiting ? "…" : "send"}
+              </button>
+            </form>
           ) : (
-            <button onClick={send} disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-              {waiting ? "…" : free ? "want it" : "book"}
+            <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+              {free ? "want it" : "book"}
             </button>
           )}
           <ErrorNote>{error}</ErrorNote>

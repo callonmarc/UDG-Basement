@@ -100,7 +100,26 @@ export type Listing = {
   createdAt: string;
   author: Profile;
   inquired: boolean;
+  requestId: string | null;
+  requestStatus: InquiryStatus | null;
+  /** True while this viewer only gets the short preview of a paid beat. */
+  locked: boolean;
   comments: TimedComment[];
+};
+
+export const INQUIRY_STATUSES = ["new", "accepted", "paid", "delivered"] as const;
+export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
+
+/** The full beat is handed over once the seller says they've been paid. */
+export function unlocks(status: InquiryStatus | null | undefined): boolean {
+  return status === "paid" || status === "delivered";
+}
+
+export type MissingPreview = {
+  id: string;
+  fileUrl: string;
+  previewStart: number;
+  clipSeconds: number;
 };
 
 export type TimedComment = {
@@ -143,9 +162,21 @@ export type Inquiry = {
   listingId: string;
   listingTitle: string;
   listingKind: "feature" | "beat";
-  note: string;
+  free: boolean;
+  status: InquiryStatus;
   createdAt: string;
-  buyer: Profile;
+  /** Which side of the deal the viewer is on. */
+  side: "selling" | "buying";
+  other: Profile;
+  canDownload: boolean;
+  messages: InquiryMessage[];
+};
+
+export type InquiryMessage = {
+  id: string;
+  mine: boolean;
+  body: string;
+  createdAt: string;
 };
 
 export type Show = {

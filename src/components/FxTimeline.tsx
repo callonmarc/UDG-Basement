@@ -14,6 +14,8 @@ export function FxTimeline({
   onSelect,
   onChange,
   onSeek,
+  onScrubStart,
+  onScrubEnd,
 }: {
   duration: number;
   videoRef: RefObject<HTMLVideoElement | null>;
@@ -22,6 +24,8 @@ export function FxTimeline({
   onSelect: (id: string) => void;
   onChange: (id: string, next: FxClip) => void;
   onSeek: (time: number) => void;
+  onScrubStart: () => void;
+  onScrubEnd: (time: number) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLElement>(null);
@@ -115,6 +119,27 @@ export function FxTimeline({
     window.addEventListener("pointercancel", stop);
   }
 
+  function scrub(event: React.PointerEvent) {
+    const target = event.currentTarget as HTMLElement;
+    target.setPointerCapture(event.pointerId);
+    let at = timeAt(event.clientX);
+    onScrubStart();
+    onSeek(at);
+    const move = (next: PointerEvent) => {
+      at = timeAt(next.clientX);
+      onSeek(at);
+    };
+    const stop = () => {
+      onScrubEnd(at);
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }
+
   return (
     <div className="fx-timeline">
       <div className="fx-timeline-head">
@@ -125,7 +150,7 @@ export function FxTimeline({
         ref={trackRef}
         className="fx-timeline-board"
         style={{ height: `${Math.max(4.4, 2.1 + rowCount * 1.85)}rem` }}
-        onPointerDown={(event) => onSeek(timeAt(event.clientX))}
+        onPointerDown={scrub}
       >
         <i ref={headRef} className="fx-playhead" style={{ left: "0%" }} />
         {clips.length === 0 ? <p>tap an effect, then drag its edges to trim</p> : null}

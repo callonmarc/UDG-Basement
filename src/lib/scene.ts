@@ -318,6 +318,21 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       join profiles pr on pr.id = i.buyer_id
       where l.user_id = $1
       union all
+      select m.id, 'request', 'messaged you about ' || l.title, '/inbox', m.created_at,
+        pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
+      from inquiry_messages m
+      join inquiries i on i.id = m.inquiry_id
+      join listings l on l.id = i.listing_id
+      join profiles pr on pr.id = m.user_id
+      where m.user_id <> $1 and (i.buyer_id = $1 or l.user_id = $1)
+      union all
+      select i.id || i.status, 'request', 'marked ' || l.title || ' ' || i.status, '/inbox', i.status_at,
+        pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
+      from inquiries i
+      join listings l on l.id = i.listing_id
+      join profiles pr on pr.id = l.user_id
+      where i.buyer_id = $1 and i.status <> 'new' and i.status_at is not null
+      union all
       select r.show_id || r.user_id, 'rsvp', 'is going to ' || s.title, '/shows', r.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from show_rsvps r

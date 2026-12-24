@@ -19,6 +19,8 @@ export function ClipFeed({
   const [active, setActive] = useState(posts[0]?.id ?? "");
   const [sound, setSound] = useState(false);
 
+  const spot = Math.max(0, posts.findIndex((post) => post.id === active));
+
   useEffect(() => {
     const rootEl = root.current;
     if (!rootEl) return;
@@ -61,12 +63,13 @@ export function ClipFeed({
         </div>
       ) : (
         <div ref={root} className="clip-fyp">
-          {posts.map((post) => (
+          {posts.map((post, index) => (
             <ClipSlide
               key={post.id}
               post={post}
               me={me}
               on={active === post.id}
+              near={Math.abs(index - spot) <= 1}
               sound={sound}
               onSound={() => setSound(true)}
             />
@@ -82,12 +85,15 @@ function ClipSlide({
   post,
   me,
   on,
+  near,
   sound,
   onSound,
 }: {
   post: Post;
   me: Profile | null;
   on: boolean;
+  /** Only the clip on screen and its neighbors hold a video. Phones choke on dozens at once. */
+  near: boolean;
   sound: boolean;
   onSound: () => void;
 }) {
@@ -122,7 +128,7 @@ function ClipSlide({
     video.muted = !sound;
     if (on && !paused) void video.play().catch(() => undefined);
     else video.pause();
-  }, [on, sound, paused]);
+  }, [on, near, sound, paused]);
 
   function popHeart() {
     setBurst(true);
@@ -202,14 +208,14 @@ function ClipSlide({
 
   return (
     <section className="clip-slide" data-clip={post.id}>
-      {post.clipUrl ? (
+      {post.clipUrl && near ? (
         <video
           ref={videoRef}
           className="clip-slide-video"
           src={post.clipUrl}
           playsInline
           loop
-          preload="metadata"
+          preload="auto"
           onClick={tapVideo}
           onLoadedMetadata={(event) => {
             event.currentTarget.currentTime = start;

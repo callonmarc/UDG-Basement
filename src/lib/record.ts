@@ -1,7 +1,7 @@
 import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip } from "./fx";
 import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
-import { LOOKS, type Look } from "./looks";
+import type { Look } from "./looks";
 
 export type CamFacing = "user" | "environment";
 
@@ -17,18 +17,75 @@ export function recorderMime(): string {
   return types.find((type) => MediaRecorder.isTypeSupported(type)) ?? "";
 }
 
+/** Browsers default to a low bitrate that turns blocky when the camera moves. */
+export function recorderOptions(videoBitsPerSecond: number): MediaRecorderOptions {
+  const mimeType = recorderMime();
+  return { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond, audioBitsPerSecond: 128_000 };
+}
+
+/** Fresh recordings often say their length is Infinity until something seeks past the end. */
+export async function measureDuration(url: string, fallback = 0): Promise<number> {
+  const video = document.createElement("video");
+  video.preload = "metadata";
+  video.muted = true;
+  video.playsInline = true;
+  const real = () => (Number.isFinite(video.duration) && video.duration > 0 ? video.duration : 0);
+  const until = (events: string[], ms: number, ready: () => boolean) =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        window.clearTimeout(id);
+        events.forEach((name) => video.removeEventListener(name, check));
+        resolve();
+      };
+      const check = (event: Event) => {
+        if (event.type === "error" || ready()) done();
+      };
+      const id = window.setTimeout(done, ms);
+      events.forEach((name) => video.addEventListener(name, check));
+    });
+  try {
+    const loaded = until(["loadedmetadata", "error"], 3000, () => video.readyState >= 1);
+    video.src = url;
+    await loaded;
+    if (!real() && video.readyState >= 1) {
+      const known = until(["durationchange", "error"], 2000, () => real() > 0);
+      video.currentTime = 1e7;
+      await known;
+    }
+    return real() || fallback;
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+  }
+}
+
+/** Digital zoom isn't in the camera's own video, so takes remember how it moved. */
+export type ZoomMark = { at: number; zoom: number };
+
+export function zoomAt(marks: ZoomMark[] | undefined, time: number) {
+  if (!marks?.length) return 1;
+  let index = 0;
+  while (index + 1 < marks.length && marks[index + 1].at <= time) index += 1;
+  const from = marks[index];
+  const to = marks[index + 1];
+  if (!to || time <= from.at || to.at - from.at > 0.25) return from.zoom;
+  return from.zoom + ((to.zoom - from.zoom) * (time - from.at)) / (to.at - from.at);
+}
+
 export function fileForRecording(blob: Blob): File {
   return fileFromBlob(blob);
 }
 
 export async function cameraStream(facing: CamFacing): Promise<MediaStream> {
+  // A clip is 720 x 1280, so a phone held upright gains nothing from a bigger picture, only lag.
+  const phone = window.matchMedia("(pointer: coarse)").matches;
   const tries: MediaStreamConstraints[] = [
     {
       audio: { echoCancellation: true, noiseSuppression: true },
       video: {
         facingMode: { ideal: facing },
-        width: { ideal: 1920 },
-        height: { ideal: 1080 },
+        width: { ideal: phone ? 1280 : 1920 },
+        height: { ideal: phone ? 720 : 1080 },
         frameRate: { ideal: 30 },
       },
     },
@@ -280,19 +337,27 @@ export function drawCover(canvas: HTMLCanvasElement, video: HTMLVideoElement, op
 export function startCanvasPump(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
-  read: () => FrameOpts,
-  rawCanvas?: HTMLCanvasElement | (() => HTMLCanvasElement | null),
+  read: () => FrameOpts | null,
+  pace: "camera" | "screen" = "screen",
 ): () => void {
+  const paint = () => {
+    if (video.readyState < 2) return;
+    const opts = read();
+    if (opts) drawCover(canvas, video, opts);
+  };
+  // A camera makes about 30 pictures a second. Drawing more often than that is wasted work.
+  if (pace === "camera" && "requestVideoFrameCallback" in video) {
+    let id = 0;
+    const onFrame = () => {
+      paint();
+      id = video.requestVideoFrameCallback(onFrame);
+    };
+    id = video.requestVideoFrameCallback(onFrame);
+    return () => video.cancelVideoFrameCallback(id);
+  }
   let raf = 0;
   const tick = () => {
-    if (video.readyState >= 2) {
-      const opts = read();
-      drawCover(canvas, video, opts);
-      const raw = typeof rawCanvas === "function" ? rawCanvas() : rawCanvas;
-      if (raw) {
-        drawCover(raw, video, { ...opts, look: LOOKS[0], intensity: 0, text: undefined });
-      }
-    }
+    paint();
     raf = window.requestAnimationFrame(tick);
   };
   raf = window.requestAnimationFrame(tick);
@@ -312,6 +377,8 @@ export async function bakeClip(input: {
     outLen?: number;
     inDir?: TransitionDir;
     outDir?: TransitionDir;
+    mirror?: boolean;
+    zooms?: ZoomMark[];
   }[];
   look: Look;
   intensity: number;
@@ -325,6 +392,7 @@ export async function bakeClip(input: {
   songUrl?: string;
   songStart?: number;
   mark?: string;
+  onProgress?: (ratio: number) => void;
 }): Promise<File> {
   unlockAudio();
   const canvas = document.createElement("canvas");
@@ -376,6 +444,8 @@ export async function bakeClip(input: {
         songSource.connect(songGain);
         songGain.connect(dest);
         const offset = Math.min(Math.max(0, input.songStart || 0), Math.max(0, buffer.duration - 0.05));
+        // The clock is stopped here, so the song waits for the first frame.
+        await audioCtx.suspend().catch(() => undefined);
         songSource.start(0, offset);
       }
     }
@@ -385,9 +455,8 @@ export async function bakeClip(input: {
     ...canvasStream.getVideoTracks(),
     ...(audioTrack ? [audioTrack] : []),
   ]);
-  const mime = recorderMime();
   const chunks: Blob[] = [];
-  const rec = mime ? new MediaRecorder(mixed, { mimeType: mime }) : new MediaRecorder(mixed);
+  const rec = new MediaRecorder(mixed, recorderOptions(5_000_000));
   rec.ondataavailable = (event) => {
     if (event.data.size) chunks.push(event.data);
   };
@@ -395,17 +464,36 @@ export async function bakeClip(input: {
     rec.onstop = () => resolve();
     rec.onerror = () => reject(new Error("Couldn't edit this clip."));
   });
-  rec.start(200);
+  // Loading and seeking happen with the recorder and the song both on hold, so they never end up in the clip.
+  const hold = async () => {
+    if (rec.state === "recording") rec.pause();
+    await audioCtx?.suspend().catch(() => undefined);
+  };
+  const roll = async () => {
+    await Promise.race([
+      audioCtx?.resume().catch(() => undefined),
+      new Promise((resolve) => window.setTimeout(resolve, 800)),
+    ]);
+    if (rec.state === "inactive") rec.start(200);
+    else if (rec.state === "paused") rec.resume();
+  };
+  const total = input.takes.reduce((sum, take) => sum + Math.max(0.2, take.length / (take.speed || 1)) + (input.freeze ? 1 : 0), 0);
+  const report = (time: number) => input.onProgress?.(Math.min(1, Math.max(0, time / total)));
 
   let markTime = 0;
+  let current = input.takes[0];
+  let upcoming: (typeof input.takes)[number] | undefined;
   const draw = (
     fx?: FxClip[],
     join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join"; dir?: TransitionDir },
     time = markTime,
   ) => {
+    report(time);
     stageFor(canvas, surface).draw(video, {
-      mirror: false,
-      zoom: 1,
+      mirror: Boolean(current.mirror),
+      zoom: zoomAt(current.zooms, video.currentTime),
+      nextMirror: Boolean(upcoming?.mirror),
+      nextZoom: zoomAt(upcoming?.zooms, nextVideo.currentTime),
       look: input.look,
       intensity: input.intensity,
       text: input.text,
@@ -424,11 +512,15 @@ export async function bakeClip(input: {
   for (let index = 0; index < input.takes.length; index += 1) {
     const take = input.takes[index];
     const following = input.takes[index + 1];
+    await hold();
+    current = take;
+    upcoming = following;
     video.crossOrigin = take.url.startsWith("blob:") ? "" : "anonymous";
     video.src = take.url;
     video.playbackRate = take.speed || 1;
     await video.play().catch(() => undefined);
     await waitMeta(video);
+    video.pause();
     const end = take.start + Math.max(0.2, take.length);
     const span = Math.max(0.2, take.length / (take.speed || 1));
     const inLen = cutLength(take.inLen, span);
@@ -439,13 +531,16 @@ export async function bakeClip(input: {
     if (following && outStyle !== "cut") {
       nextVideo.src = following.url;
       nextVideo.playbackRate = following.speed || 1;
-      await waitMeta(nextVideo);
-      nextVideo.currentTime = following.start;
+      // It waits on its first frame. Playing it early would show footage twice.
       await nextVideo.play().catch(() => undefined);
+      await waitMeta(nextVideo);
+      nextVideo.pause();
+      await seekTo(nextVideo, following.start);
     }
+    if (input.reverse) await seekTo(video, end);
+    else await seekTo(video, take.start);
     if (input.freeze) {
-      video.currentTime = take.start;
-      await waitSeek(video);
+      await roll();
       const holdStarted = performance.now();
       const holdUntil = holdStarted + 1000;
       await new Promise<void>((resolve) => {
@@ -459,7 +554,7 @@ export async function bakeClip(input: {
       markTime += 1;
     }
     if (input.reverse) {
-      video.pause();
+      await roll();
       for (let t = end; t >= take.start; t -= 1 / 24) {
         video.currentTime = Math.max(take.start, t);
         await waitSeek(video);
@@ -469,11 +564,20 @@ export async function bakeClip(input: {
       markTime += span;
       continue;
     }
-    video.currentTime = take.start;
+    draw(take.fx, undefined, markTime);
+    await roll();
     await video.play().catch(() => undefined);
     const started = performance.now();
+    let drawn = 0;
     await new Promise<void>((resolve) => {
       const step = () => {
+        const over = video.ended || video.currentTime >= end - 0.04;
+        // 30 even frames a second. Timers drift, which made posted clips stutter.
+        if (!over && performance.now() - drawn < 1000 / 30 - 5) {
+          window.requestAnimationFrame(step);
+          return;
+        }
+        drawn = performance.now();
         const tape = take.fx ? fxAt(take.fx, video.currentTime).tape : 0;
         if (input.ramp) {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
@@ -492,13 +596,12 @@ export async function bakeClip(input: {
           join = { style: outStyle, progress: (played - (span - outLen)) / outLen, mode: "out", dir: take.outDir };
         }
         draw(take.fx, join, markTime + played);
-        if (video.ended || video.currentTime >= end - 0.04) {
+        if (over) {
           video.pause();
-          nextVideo.pause();
           resolve();
           return;
         }
-        window.setTimeout(step, 1000 / 30);
+        window.requestAnimationFrame(step);
       };
       step();
     });
@@ -512,6 +615,7 @@ export async function bakeClip(input: {
 
   rec.stop();
   await stopped;
+  void audioCtx?.resume().catch(() => undefined);
   nextVideo.pause();
   video.pause();
   video.remove();
@@ -537,6 +641,13 @@ function waitSeek(video: HTMLVideoElement) {
       resolve();
     };
     video.addEventListener("seeked", done);
-    window.setTimeout(done, 200);
+    window.setTimeout(done, 400);
   });
+}
+
+async function seekTo(video: HTMLVideoElement, time: number) {
+  if (video.readyState >= 2 && Math.abs(video.currentTime - time) < 0.01) return;
+  const landed = waitSeek(video);
+  video.currentTime = time;
+  await landed;
 }

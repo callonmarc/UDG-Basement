@@ -8,12 +8,15 @@ import type {
   FeedbackReview,
   FeedbackTrack,
   Inquiry,
+  InquiryMessage,
+  InquiryStatus,
   Listing,
+  MissingPreview,
   PayoutMethod,
   Post,
   Profile,
 } from "./types";
-import { PAYOUT_METHODS, ROLES } from "./types";
+import { PAYOUT_METHODS, ROLES, unlocks } from "./types";
 
 type ProfileRow = {
   id: string;
@@ -472,11 +475,20 @@ type ListingRow = ProfileRow & {
   clip_seconds?: number | null;
   availability: string;
   listing_created: Date | string;
-  inquired: boolean;
+  request_id: string | null;
+  request_status: InquiryStatus | null;
 };
 
 function mapListing(row: ListingRow, viewerId: string | null): Listing {
   const author = mapProfile(row);
+  const inquired = row.request_id !== null;
+  // Anything returned here can be read in the page source, so a locked beat must not carry its file.
+  const locked =
+    row.kind === "beat" &&
+    Number(row.price_cents) > 0 &&
+    row.file_url !== null &&
+    row.user_id !== viewerId &&
+    !unlocks(row.request_status);
   return {
     id: row.listing_id,
     userId: row.user_id,
@@ -491,13 +503,16 @@ function mapListing(row: ListingRow, viewerId: string | null): Listing {
     licenseType: row.license_type,
     mood: row.mood ?? "",
     previewUrl: row.preview_url,
-    fileUrl: row.file_url,
+    fileUrl: locked ? null : row.file_url,
     previewStart: Number(row.preview_start) || 0,
     clipSeconds: Number(row.clip_seconds) || 20,
     availability: row.availability,
     createdAt: iso(row.listing_created),
-    author: row.inquired ? author : visibleProfile(author, viewerId),
-    inquired: Boolean(row.inquired),
+    author: inquired ? author : visibleProfile(author, viewerId),
+    inquired,
+    requestId: row.request_id,
+    requestStatus: row.request_status,
+    locked,
     comments: [],
   };
 }
@@ -514,9 +529,10 @@ export async function listListings(
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
-      exists(select 1 from inquiries i where i.listing_id = l.id and i.buyer_id = $3) as inquired
+      rq.id as request_id, rq.status as request_status
      from listings l
      join profiles pr on pr.id = l.user_id
+     left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $3
      where (l.stage = $1 or l.stage = 'seed') and l.kind = $2
      order by l.created_at desc`,
     [stage, kind, viewerId],
@@ -532,9 +548,10 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
-      exists(select 1 from inquiries i where i.listing_id = l.id and i.buyer_id = $2) as inquired
+      rq.id as request_id, rq.status as request_status
      from listings l
      join profiles pr on pr.id = l.user_id
+     left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $2
      where l.id = $1`,
     [id, viewerId],
   );
@@ -593,48 +610,134 @@ export async function deleteListing(id: string, userId: string, admin = false): 
   await sql(`delete from listings where id = $1`, [id]);
 }
 
+export async function listMissingPreviews(userId: string, admin: boolean): Promise<MissingPreview[]> {
+  const rows = await sql<{ id: string; file_url: string; preview_start: number | null; clip_seconds: number | null }>(
+    `select id, file_url, preview_start, clip_seconds from listings
+     where kind = 'beat' and price_cents > 0 and file_url is not null and preview_url is null
+       and ($2::boolean or user_id = $1)
+     order by created_at desc
+     limit 20`,
+    [userId, admin],
+  );
+  return rows.map((row) => ({
+    id: row.id,
+    fileUrl: row.file_url,
+    previewStart: Number(row.preview_start) || 0,
+    clipSeconds: Number(row.clip_seconds) || 20,
+  }));
+}
+
+export async function addListingPreview(id: string, userId: string, previewUrl: string, admin = false): Promise<void> {
+  const rows = await sql<{ id: string }>(
+    `update listings set preview_url = $2
+     where id = $1 and kind = 'beat' and preview_url is null and file_url is distinct from $2
+       and ($4::boolean or user_id = $3)
+     returning id`,
+    [id, previewUrl, userId, admin],
+  );
+  if (!rows[0]) throw new Error("That beat doesn't need a preview.");
+}
+
 export async function createInquiry(listingId: string, buyerId: string, note: string): Promise<void> {
   const listing = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [listingId]);
   if (!listing[0]) throw new Error("Listing is gone.");
   if (listing[0].user_id === buyerId) throw new Error("That's your own listing.");
   await sql(
     `insert into inquiries (id, listing_id, buyer_id, note) values ($1,$2,$3,$4)
-     on conflict (listing_id, buyer_id) do update set note = excluded.note`,
+     on conflict (listing_id, buyer_id) do nothing`,
     [randomUUID(), listingId, buyerId, note],
   );
 }
 
-export async function listInquiries(sellerId: string): Promise<Inquiry[]> {
+/** Only the two people in a request can touch it. */
+async function inquiryParties(id: string, userId: string) {
+  const rows = await sql<{ buyer_id: string; seller_id: string }>(
+    `select i.buyer_id, l.user_id as seller_id
+     from inquiries i join listings l on l.id = i.listing_id
+     where i.id = $1 and (i.buyer_id = $2 or l.user_id = $2)`,
+    [id, userId],
+  );
+  if (!rows[0]) throw new Error("That request is gone.");
+  return rows[0];
+}
+
+export async function setInquiryStatus(id: string, userId: string, status: InquiryStatus): Promise<void> {
+  const { seller_id } = await inquiryParties(id, userId);
+  if (seller_id !== userId) throw new Error("Only the seller can change that.");
+  await sql(`update inquiries set status = $2, status_at = now() where id = $1 and status <> $2`, [id, status]);
+}
+
+export async function addInquiryMessage(id: string, userId: string, body: string): Promise<void> {
+  await inquiryParties(id, userId);
+  await sql(`insert into inquiry_messages (id, inquiry_id, user_id, body) values ($1,$2,$3,$4)`, [
+    randomUUID(),
+    id,
+    userId,
+    body,
+  ]);
+}
+
+/** Requests on both sides: ones people sent you, and ones you sent. */
+export async function listInquiries(userId: string): Promise<Inquiry[]> {
   const rows = await sql<
     ProfileRow & {
       inquiry_id: string;
       listing_id: string;
       listing_title: string;
       listing_kind: "feature" | "beat";
+      price_cents: number | null;
+      has_file: boolean;
+      buyer_id: string;
       note: string;
+      status: InquiryStatus;
       inquiry_created: Date | string;
     }
   >(
-    `select i.id as inquiry_id, i.listing_id, i.note, i.created_at as inquiry_created,
-      l.title as listing_title, l.kind as listing_kind,
+    `select i.id as inquiry_id, i.listing_id, i.buyer_id, i.note, i.status, i.created_at as inquiry_created,
+      l.title as listing_title, l.kind as listing_kind, l.price_cents, l.file_url is not null as has_file,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
      from inquiries i
      join listings l on l.id = i.listing_id
-     join profiles pr on pr.id = i.buyer_id
-     where l.user_id = $1
-     order by i.created_at desc`,
-    [sellerId],
+     join profiles pr on pr.id = case when l.user_id = $1 then i.buyer_id else l.user_id end
+     where l.user_id = $1 or i.buyer_id = $1
+     order by greatest(i.created_at, i.status_at,
+       (select max(m.created_at) from inquiry_messages m where m.inquiry_id = i.id)) desc
+     limit 100`,
+    [userId],
   );
-  return rows.map((row) => ({
-    id: row.inquiry_id,
-    listingId: row.listing_id,
-    listingTitle: row.listing_title,
-    listingKind: row.listing_kind,
-    note: row.note,
-    createdAt: iso(row.inquiry_created),
-    buyer: visibleProfile(mapProfile(row), sellerId),
-  }));
+  if (rows.length === 0) return [];
+  const messages = await sql<{ id: string; inquiry_id: string; user_id: string; body: string; created_at: Date | string }>(
+    `select id, inquiry_id, user_id, body, created_at from inquiry_messages
+     where inquiry_id = any($1::text[]) order by created_at asc`,
+    [rows.map((row) => row.inquiry_id)],
+  );
+  const threads = new Map<string, InquiryMessage[]>();
+  for (const row of messages) {
+    const list = threads.get(row.inquiry_id) ?? [];
+    list.push({ id: row.id, mine: row.user_id === userId, body: row.body, createdAt: iso(row.created_at) });
+    threads.set(row.inquiry_id, list);
+  }
+  return rows.map((row) => {
+    const buying = row.buyer_id === userId;
+    const createdAt = iso(row.inquiry_created);
+    const free = row.price_cents === null;
+    const first = row.note ? [{ id: `${row.inquiry_id}-note`, mine: buying, body: row.note, createdAt }] : [];
+    return {
+      id: row.inquiry_id,
+      listingId: row.listing_id,
+      listingTitle: row.listing_title,
+      listingKind: row.listing_kind,
+      free,
+      status: row.status,
+      createdAt,
+      side: buying ? "buying" : "selling",
+      // Whoever booked gets the seller's payout details. It never goes the other way.
+      other: buying ? mapProfile(row) : visibleProfile(mapProfile(row), userId),
+      canDownload: buying && row.has_file && row.listing_kind === "beat" && (free || unlocks(row.status)),
+      messages: [...first, ...(threads.get(row.inquiry_id) ?? [])],
+    };
+  });
 }
 
 export async function feedbackCredit(userId: string): Promise<FeedbackCredit> {
