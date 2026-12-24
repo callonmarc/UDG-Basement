@@ -1937,7 +1937,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
           >
             <X size={22} />
           </button>
-          <Wordmark height={16} />
+          <Wordmark height={32} />
           <span className="studio-icon ghost" aria-hidden />
         </div>
         <div className="studio-pick-body">

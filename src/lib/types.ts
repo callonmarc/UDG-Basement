@@ -188,10 +188,51 @@ export type Conversation = {
   last: string;
   mine: boolean;
   createdAt: string;
-  unread: boolean;
+  unread: number;
+  muted: boolean;
 };
 
-export type DirectMessage = InquiryMessage;
+export type ChatPerson = Conversation["person"];
+
+export const CHAT_EMOJIS = ["❤️", "🔥", "💯", "😂", "💀", "👀"] as const;
+
+export type MessageKind = "text" | "image" | "video" | "audio" | "voice" | "beat" | "clip";
+
+/** A beat or clip somebody passed along. Only what the card in the chat needs. */
+export type SharedItem = {
+  title: string;
+  by: string;
+  href: string;
+  url: string | null;
+  /** Second of the file to start from. */
+  start: number;
+  length: number;
+  price: number | null;
+};
+
+export type DirectMessage = {
+  id: string;
+  mine: boolean;
+  kind: MessageKind;
+  body: string;
+  createdAt: string;
+  mediaUrl: string | null;
+  seconds: number;
+  /** How loud a voice note is along the way, one digit per bar. */
+  peaks: string;
+  reply: { mine: boolean; kind: MessageKind; body: string } | null;
+  reactions: { emoji: string; mine: boolean }[];
+  shared: SharedItem | null;
+};
+
+export type ChatView = {
+  messages: DirectMessage[];
+  /** There are older ones. */
+  more: boolean;
+  /** The last of my messages they have read. */
+  seenId: string;
+  typing: boolean;
+};
 
 export type InquiryMessage = {
   id: string;

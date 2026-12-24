@@ -1,10 +1,11 @@
 import Link from "next/link";
 import { Empty, TopBar } from "@/components/AppShell";
+import { ChatList } from "@/components/ChatList";
 import { MarkSeen } from "@/components/MarkSeen";
 import { NotifySwitch } from "@/components/NotifySwitch";
 import { KeepFresh, RequestCard } from "@/components/RequestCard";
 import { Ago, Avatar } from "@/components/ui";
-import { listConversations, unreadCounts } from "@/lib/messages";
+import { listConversations, listNewPeople, unreadCounts } from "@/lib/messages";
 import { listInquiries } from "@/lib/queries";
 import { listActivity } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
@@ -84,28 +85,8 @@ async function Activity({ userId }: { userId: string }) {
 }
 
 async function Messages({ userId }: { userId: string }) {
-  const chats = await listConversations(userId);
-  if (chats.length === 0) return <Empty title="no messages" hint="open someone's page and tap message." />;
-  return (
-    <div className="space-y-2">
-      {chats.map((chat) => (
-        <Link key={chat.id} href={`/messages/${chat.person.username}`} className="card activity-row">
-          <Avatar profile={chat.person} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm">
-              <b>{chat.person.displayName}</b>
-            </p>
-            <p className={`truncate text-sm ${chat.unread ? "font-semibold" : "muted"}`}>
-              {chat.mine ? "you: " : ""}
-              {chat.last}
-            </p>
-          </div>
-          <span className="muted text-xs"><Ago at={chat.createdAt} /></span>
-          {chat.unread ? <i className="unread-dot" aria-label="unread" /> : null}
-        </Link>
-      ))}
-    </div>
-  );
+  const [chats, people] = await Promise.all([listConversations(userId), listNewPeople(userId)]);
+  return <ChatList chats={chats} people={people} meId={userId} />;
 }
 
 async function Requests({ userId }: { userId: string }) {

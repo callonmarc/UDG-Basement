@@ -710,6 +710,7 @@ export class FxStage {
 
   constructor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
     this.target = canvas;
+    markLogo();
     this.glCanvas = canvas;
     this.out = null;
     if (surface === "gl") this.initGl();
@@ -912,7 +913,7 @@ export class FxStage {
 
   /** The stamp is drawn once and reused. True when it had to be made again. */
   private freshMark(mark: string) {
-    const key = [mark, this.target.width, this.target.height].join("|");
+    const key = [mark, this.target.width, this.target.height, Boolean(markLogo())].join("|");
     if (key === this.markKey && this.markSprite) return false;
     this.markKey = key;
     this.markSprite = markImage(mark, this.target.width);
@@ -1257,65 +1258,44 @@ function markSpot(sprite: HTMLCanvasElement, width: number, height: number, time
   };
 }
 
-const MARK_LETTERS =
-  "M0 2h8v21H0zm21 0h8v21h-8zM0 23h29v11H0zM37 2h8v32h-8zM45 2h18v8H45zm10 8h8v16h-8zM45 26h18v8H45zM72 2h8v32h-8zM80 2h24v8H80zm16 14h8v18h-8zM88 16h16v6H88zM80 26h16v8H80z";
+let logo: HTMLImageElement | null = null;
 
-/** The UDG letters like a cheap photocopied flyer: crooked, the colors printed out of line, ink missing. */
+/** Asked for as soon as there is a picture to draw on, so it's here long before a video is saved. */
+function markLogo() {
+  if (!logo) {
+    logo = new Image();
+    logo.src = "/logo.webp";
+  }
+  return logo.complete && logo.naturalWidth > 0 ? logo : null;
+}
+
+/** The UDG logo with the name on a strip of tape under it. */
 function markImage(mark: string, width: number) {
-  const unit = (width * 0.15) / 104;
+  const art = markLogo();
+  const wide = width * 0.19;
+  const tall = art ? (wide * art.naturalHeight) / art.naturalWidth : 0;
   const small = Math.max(10, Math.round(width * 0.024));
   const font = `700 ${small}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-  const paper = document.createElement("canvas");
-  const ink = paper.getContext("2d");
+  const sprite = document.createElement("canvas");
+  const ink = sprite.getContext("2d");
   if (!ink) return null;
   ink.font = font;
   const nameW = ink.measureText(mark).width;
   const pad = Math.ceil(width * 0.014);
-  const wide = Math.max(104 * unit, nameW + small * 0.7);
-  const tall = 36 * unit + small * 1.55;
-  paper.width = Math.ceil(wide + pad * 2);
-  paper.height = Math.ceil(tall + pad * 2);
-  const letters = new Path2D(MARK_LETTERS);
-  const print = (color: string, dx: number, dy: number) => {
-    ink.save();
-    ink.translate(pad + dx, pad + dy);
-    ink.scale(unit, unit);
-    ink.fillStyle = color;
-    ink.fill(letters);
-    ink.restore();
-  };
-  const slip = Math.max(1, width * 0.0032);
-  print("#ff3b30", slip, slip * 0.7);
-  print("#64d2ff", -slip, -slip * 0.5);
-  print("#fff", 0, 0);
-  // The name sits on a strip of black tape.
-  const top = pad + 36 * unit + small * 0.2;
+  sprite.width = Math.ceil(Math.max(wide, nameW + small * 0.7) + pad * 2);
+  sprite.height = Math.ceil(tall + small * 1.55 + pad * 2);
+  // Dark edge, so it can be read on a bright video.
+  ink.shadowColor = "rgba(0,0,0,.75)";
+  ink.shadowBlur = Math.max(2, width * 0.005);
+  if (art) ink.drawImage(art, pad, pad, wide, tall);
+  const top = pad + tall + small * 0.2;
   ink.fillStyle = "rgba(0,0,0,.82)";
   ink.fillRect(pad, top, nameW + small * 0.7, small * 1.3);
+  ink.shadowColor = "transparent";
   ink.font = font;
   ink.textBaseline = "middle";
   ink.fillStyle = "#fff";
   ink.fillText(mark, pad + small * 0.35, top + small * 0.68);
-  // Bald spots in the ink, always the same ones so it doesn't flicker.
-  let seed = 7;
-  const next = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  ink.globalCompositeOperation = "destination-out";
-  for (let i = 0; i < 90; i += 1) {
-    const dot = unit * (0.35 + next() * 1.1);
-    ink.fillRect(pad + next() * 104 * unit, pad + next() * 34 * unit, dot * (1 + next() * 2), dot);
-  }
-  const sprite = document.createElement("canvas");
-  const tilt = -0.07;
-  sprite.width = Math.ceil(paper.width * Math.cos(tilt) + paper.height * Math.abs(Math.sin(tilt)));
-  sprite.height = Math.ceil(paper.height * Math.cos(tilt) + paper.width * Math.abs(Math.sin(tilt)));
-  const ctx = sprite.getContext("2d");
-  if (!ctx) return null;
-  ctx.translate(sprite.width / 2, sprite.height / 2);
-  ctx.rotate(tilt);
-  // Dark edge, so it can be read on a bright video.
-  ctx.shadowColor = "rgba(0,0,0,.75)";
-  ctx.shadowBlur = Math.max(2, width * 0.005);
-  ctx.drawImage(paper, -paper.width / 2, -paper.height / 2);
   return sprite;
 }
 

@@ -1,4 +1,4 @@
-import { PAYOUT_METHODS, type PayoutMethod } from "./types";
+import { PAYOUT_METHODS, type MessageKind, type PayoutMethod } from "./types";
 
 export function timeAgo(iso: string): string {
   const then = new Date(iso).getTime();
@@ -16,6 +16,15 @@ export function timeAgo(iso: string): string {
 export function money(cents: number | null): string {
   if (cents === null || cents === undefined) return "Free";
   return `$${(cents / 100).toFixed(cents % 100 === 0 ? 0 : 2)}`;
+}
+
+/** A message in one line, for the list, replies and notifications. */
+export function messageWords({ kind, body }: { kind: MessageKind; body: string }): string {
+  if (kind === "text") return body;
+  if (kind === "voice") return "voice note";
+  if (kind === "image") return "photo";
+  if (kind === "audio") return body ? `song: ${body}` : "song";
+  return kind;
 }
 
 export function clock(seconds: number): string {
