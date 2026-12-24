@@ -381,7 +381,12 @@ export async function bakeClip(input: {
   });
   rec.start(200);
 
-  const draw = (fx?: FxClip[], join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" }) => {
+  let markTime = 0;
+  const draw = (
+    fx?: FxClip[],
+    join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" },
+    time = markTime,
+  ) => {
     drawCover(canvas, video, {
       mirror: false,
       zoom: 1,
@@ -396,6 +401,7 @@ export async function bakeClip(input: {
       nextEdit: join?.nextFx ? fxAt(join.nextFx, nextVideo.currentTime) : undefined,
       transition: join ? { style: join.style, progress: join.progress, mode: join.mode } : undefined,
       mark: input.mark,
+      time,
     });
   };
 
@@ -422,24 +428,27 @@ export async function bakeClip(input: {
     if (input.freeze) {
       video.currentTime = take.start;
       await waitSeek(video);
-      const holdUntil = performance.now() + 1000;
+      const holdStarted = performance.now();
+      const holdUntil = holdStarted + 1000;
       await new Promise<void>((resolve) => {
         const hold = () => {
-          draw(take.fx);
+          draw(take.fx, undefined, markTime + (performance.now() - holdStarted) / 1000);
           if (performance.now() >= holdUntil) resolve();
           else window.requestAnimationFrame(hold);
         };
         hold();
       });
+      markTime += 1;
     }
     if (input.reverse) {
       video.pause();
       for (let t = end; t >= take.start; t -= 1 / 24) {
         video.currentTime = Math.max(take.start, t);
         await waitSeek(video);
-        draw(take.fx);
+        draw(take.fx, undefined, markTime + (end - t) / (take.speed || 1));
         await new Promise((resolve) => window.setTimeout(resolve, 1000 / 24));
       }
+      markTime += span;
       continue;
     }
     video.currentTime = take.start;
@@ -461,7 +470,7 @@ export async function bakeClip(input: {
         } else if (!following && outStyle !== "cut" && played > span - joinLen) {
           join = { style: outStyle, progress: (played - (span - joinLen)) / joinLen, mode: "out" };
         }
-        draw(take.fx, join);
+        draw(take.fx, join, markTime + played);
         if (video.ended || video.currentTime >= end - 0.04) {
           video.pause();
           nextVideo.pause();
@@ -472,6 +481,7 @@ export async function bakeClip(input: {
       };
       step();
     });
+    markTime += span;
   }
   try {
     songSource?.stop();

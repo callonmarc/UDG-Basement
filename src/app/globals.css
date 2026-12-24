@@ -631,7 +631,10 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 
 .studio-shell {
   position: fixed;
-  inset: 0;
+  top: max(1rem, env(safe-area-inset-top, 0px));
+  right: 0;
+  bottom: 0;
+  left: 0;
   z-index: 80;
   background: #000;
   color: #fff;
@@ -663,7 +666,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   height: min(36dvh, 18.5rem);
   max-width: calc(100% - 2rem);
   aspect-ratio: 9 / 16;
-  margin: max(3.3rem, calc(env(safe-area-inset-top) + 2.6rem)) auto .45rem;
+  margin: 3.15rem auto .45rem;
   object-fit: contain;
   border-radius: 16px;
 }
@@ -693,7 +696,9 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   align-items: center;
   justify-content: space-between;
   gap: .75rem;
-  padding: max(.7rem, env(safe-area-inset-top)) 1rem .7rem;
+  padding: .55rem 1rem .5rem;
+  border-bottom: 1px solid var(--line);
+  background: rgba(0,0,0,.88);
 }
 .studio-icon {
   width: 2.4rem;
@@ -715,7 +720,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 }
 .studio-timer {
   position: absolute;
-  top: 4.6rem;
+  top: 4.15rem;
   left: 0;
   right: 0;
   z-index: 2;
@@ -766,7 +771,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 }
 .studio-tools {
   position: absolute;
-  top: 5.4rem;
+  top: 4.7rem;
   right: .7rem;
   z-index: 2;
   display: flex;
@@ -824,7 +829,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 }
 .studio-song-meter {
   position: absolute;
-  top: max(3.55rem, calc(env(safe-area-inset-top) + 3.1rem));
+  top: 3.35rem;
   left: 1rem;
   right: 1rem;
   z-index: 2;
@@ -1033,38 +1038,50 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .studio-pick { background: #000; }
 .studio-pick-body {
   position: absolute;
-  inset: 5.2rem 1.1rem 1.5rem;
+  inset: 4.4rem 1rem 1.5rem;
   display: flex;
   flex-direction: column;
-  gap: .75rem;
-}
-.studio-pick-kicker {
-  margin: 0;
-  color: var(--muted);
-  font-size: .72rem;
-  font-weight: 700;
-  letter-spacing: .14em;
-  text-transform: uppercase;
+  gap: .7rem;
 }
 .studio-pick-body h1 {
-  margin: 0 0 .4rem;
-  font-size: 1.8rem;
+  margin: .35rem 0 0;
+  font-size: 1.85rem;
   letter-spacing: -.04em;
+}
+.studio-pick-lead {
+  margin: 0 0 .35rem;
+  color: var(--muted);
+  font-size: .9rem;
+  line-height: 1.35;
 }
 .studio-pick-card {
   display: flex;
   align-items: center;
-  gap: .9rem;
-  padding: 1rem 1.05rem;
+  gap: .85rem;
+  min-height: 4.35rem;
+  padding: .85rem .95rem;
   border: 1px solid var(--line);
-  border-radius: 14px;
+  border-radius: 16px;
   text-align: left;
-  background: #0a0a0a;
+  background: #0c0c0c;
   width: 100%;
 }
-.studio-pick-card b { display: block; font-size: 1rem; }
-.studio-pick-card span { color: var(--muted); font-size: .82rem; }
-.studio-pick-card b { color: #fff; }
+.studio-pick-card:active { background: #141414; }
+.studio-pick-icon {
+  width: 2.55rem;
+  height: 2.55rem;
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #000;
+}
+.studio-pick-icon.music { background: var(--cyan); }
+.studio-pick-icon.social { background: var(--pink); }
+.studio-pick-icon.roll { background: var(--yellow); }
+.studio-pick-card span { flex: 1; min-width: 0; color: var(--muted); font-size: .82rem; }
+.studio-pick-card b { display: block; color: #fff; font-size: 1.02rem; }
+.studio-pick-card > svg { flex: 0 0 auto; color: #6e6e6e; }
 .studio-zoom {
   position: absolute;
   left: 1rem;
