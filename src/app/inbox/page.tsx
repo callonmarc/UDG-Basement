@@ -1,8 +1,7 @@
 import { Empty, TopBar } from "@/components/AppShell";
-import { Avatar, NameLink } from "@/components/ui";
+import { KeepFresh, RequestCard } from "@/components/RequestCard";
 import { listInquiries } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
-import { timeAgo } from "@/lib/format";
 import Link from "next/link";
 
 export default async function InboxPage() {
@@ -18,26 +17,29 @@ export default async function InboxPage() {
     );
   }
   const items = await listInquiries(viewer.profile.id);
+  const selling = items.filter((item) => item.side === "selling");
+  const buying = items.filter((item) => item.side === "buying");
   return (
     <>
       <TopBar title="requests" subtitle="bookings land here." />
-      <div className="space-y-3">
-        {items.length === 0 && <Empty title="no requests" hint="when someone books, it shows up here." />}
-        {items.map((item) => (
-          <article key={item.id} className="card">
-            <div className="flex items-center gap-3">
-              <Avatar profile={item.buyer} />
-              <div>
-                <NameLink profile={item.buyer} />
-                <p className="muted text-xs">
-                  {item.listingKind} · {item.listingTitle} · {timeAgo(item.createdAt)}
-                </p>
-              </div>
-            </div>
-            {item.note && <p className="mt-3 text-sm leading-6">{item.note}</p>}
-          </article>
-        ))}
-      </div>
+      <KeepFresh />
+      {items.length === 0 && <Empty title="no requests" hint="when someone books, it shows up here." />}
+      {selling.length > 0 ? (
+        <section className="mb-5 space-y-3">
+          <h2 className="text-sm font-semibold">for you</h2>
+          {selling.map((item) => (
+            <RequestCard key={item.id} item={item} />
+          ))}
+        </section>
+      ) : null}
+      {buying.length > 0 ? (
+        <section className="mb-5 space-y-3">
+          <h2 className="text-sm font-semibold">you sent</h2>
+          {buying.map((item) => (
+            <RequestCard key={item.id} item={item} />
+          ))}
+        </section>
+      ) : null}
     </>
   );
 }

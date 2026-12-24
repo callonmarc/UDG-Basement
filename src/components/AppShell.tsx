@@ -135,9 +135,6 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
     const nav = event.currentTarget instanceof HTMLElement && event.currentTarget.classList.contains("mobile-nav");
     swipe.current = { x: event.clientX, y: event.clientY, axis: null, nav };
     swiped.current = false;
-    if (nav && event.currentTarget instanceof HTMLElement) {
-      event.currentTarget.setPointerCapture(event.pointerId);
-    }
   }
 
   function onSwipeMove(event: React.PointerEvent) {
@@ -145,7 +142,13 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
     if (!start) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (!start.axis && Math.hypot(dx, dy) > 12) start.axis = Math.abs(dx) > Math.abs(dy) * 1.15 ? "h" : "v";
+    if (!start.axis && Math.hypot(dx, dy) > 12) {
+      start.axis = Math.abs(dx) > Math.abs(dy) * 1.15 ? "h" : "v";
+      // Taking hold of the pointer any sooner swallows plain clicks on the tabs.
+      if (start.nav && start.axis === "h" && event.currentTarget instanceof HTMLElement) {
+        event.currentTarget.setPointerCapture(event.pointerId);
+      }
+    }
   }
 
   function onSwipeEnd(event: React.PointerEvent) {

@@ -23,6 +23,7 @@ export async function POST(request: Request) {
   if (kind === "beat") {
     if (!fileUrl) return bad("Upload the beat.");
     if (!title) return bad("Name the beat.");
+    if (int(body.price, 0) > 0 && (!previewUrl || previewUrl === fileUrl)) return bad("The preview didn't upload. Try again.");
   } else {
     const side = body.side === "offer" ? "offer" : "need";
     const slot = slotOf(body.slot);

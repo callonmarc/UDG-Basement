@@ -217,6 +217,7 @@ export function ClipWindowPlayer({
   onPlay,
   onClock,
   seekTo,
+  offset = 0,
 }: {
   src: string;
   start: number;
@@ -225,6 +226,8 @@ export function ClipWindowPlayer({
   onClock?: (seconds: number) => void;
   /** Pass a new object for every jump, so the same second can be asked for twice. */
   seekTo?: ClipSeek | null;
+  /** Where in the song this file begins. A preview is cut from the middle, but its times should match the song. */
+  offset?: number;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [position, setPosition] = useState(0);
@@ -233,7 +236,8 @@ export function ClipWindowPlayer({
   const [broken, setBroken] = useState(false);
   const wanted = Math.max(1, length);
   const clip = duration ? Math.min(wanted, duration) : wanted;
-  const from = duration ? clampStart(start, wanted, duration) : start;
+  const begin = Math.max(0, start - offset);
+  const from = duration ? clampStart(begin, wanted, duration) : begin;
   const fromRef = useRef(from);
   const done = position >= clip - 0.25;
 
@@ -283,8 +287,8 @@ export function ClipWindowPlayer({
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio || !seekTo) return;
-    playFrom(audio, Math.max(fromRef.current, seekTo.at));
-  }, [seekTo]);
+    playFrom(audio, Math.max(fromRef.current, seekTo.at - offset));
+  }, [seekTo, offset]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -293,7 +297,7 @@ export function ClipWindowPlayer({
     const show = () => {
       const atEnd = audio.ended || audio.currentTime >= end - 0.01;
       setPosition(atEnd ? clip : Math.max(0, audio.currentTime - from));
-      onClock?.(audio.currentTime);
+      onClock?.(audio.currentTime + offset);
     };
     const onTime = () => {
       if (audio.currentTime < from) audio.currentTime = from;
@@ -311,7 +315,7 @@ export function ClipWindowPlayer({
       audio.removeEventListener("seeking", show);
       audio.removeEventListener("ended", show);
     };
-  }, [from, clip, onClock]);
+  }, [from, clip, onClock, offset]);
 
   function toggle() {
     const audio = audioRef.current;
@@ -346,7 +350,7 @@ export function ClipWindowPlayer({
             <span style={{ width: `${(position / clip) * 100}%` }} />
           </div>
           <p className="muted mt-1 text-[11px]">
-            {clock(from)} · {position.toFixed(0)}s / {clip.toFixed(0)}s
+            {clock(from + offset)} · {position.toFixed(0)}s / {clip.toFixed(0)}s
           </p>
         </div>
       </div>

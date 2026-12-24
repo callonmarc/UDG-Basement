@@ -2297,6 +2297,16 @@ function TakeTrim({
           ref={headRef}
           style={{ left: "0%", visibility: showHead ? "visible" : "hidden" }}
           onPointerDown={(event) => {
+            // The line sweeps over the trim handles as it plays. A handle under the finger wins.
+            const x = event.clientX;
+            const held = [...(trackRef.current?.querySelectorAll(".take-trim-handle") ?? [])].find((handle) => {
+              const box = handle.getBoundingClientRect();
+              return x >= box.left && x <= box.right;
+            });
+            if (held) {
+              drag(event, held.classList.contains("start") ? "start" : "end");
+              return;
+            }
             event.preventDefault();
             event.stopPropagation();
             const target = event.currentTarget;

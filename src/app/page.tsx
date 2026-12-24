@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { ListingCard } from "@/components/Marketplace";
+import { PreviewBackfill } from "@/components/PreviewBackfill";
 import { ShowCard } from "@/components/ShowsBoard";
 import { PostCard, PostComposer } from "@/components/Social";
-import { listListings, listPosts } from "@/lib/queries";
+import { listListings, listMissingPreviews, listPosts } from "@/lib/queries";
 import { attachListingComments, listShows } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 
@@ -19,6 +20,7 @@ export default async function Home() {
   const requests =
     role === "Producer" ? await listListings(stage, "feature", viewer.profile?.id ?? null) : [];
   const shows = role === "Fan" ? await listShows(stage, viewer.profile, 50) : [];
+  const missing = viewer.profile ? await listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [];
   const subtitle =
     role === "Producer"
       ? "beat requests and people looking for a sound."
@@ -29,6 +31,7 @@ export default async function Home() {
           : "talk, record a clip, or drop one.";
   return (
     <>
+      <PreviewBackfill items={missing} />
       <TopBar title="home" subtitle={subtitle} />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
