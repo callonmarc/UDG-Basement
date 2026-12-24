@@ -1,5 +1,6 @@
 import { FX_FADE, type EditFxKey, type FxClip } from "./fx";
 import type { ZoomMark } from "./record";
+import { tapeStop, type TapeSpan } from "./tape";
 import { TRANSITION_SEC, type TransitionDir, type TransitionKey } from "./transitions";
 
 export type Speed = 0.5 | 0.75 | 1 | 1.5 | 2;
@@ -220,6 +221,18 @@ export function cutOut(takes: Take[], index: number, tied: boolean): Take[] {
 export function fitSpan(from: number, to: number | null, total: number) {
   const start = Math.min(from, Math.max(0, total - LEAST));
   return { from: start, to: to === null || to >= total - 0.02 ? null : Math.max(start + LEAST, to) };
+}
+
+export function tapeSpans(effects: ClipEffect[], total: number): TapeSpan[] {
+  const stops = effects
+    .filter((item) => item.key === "tape")
+    .map((item) => ({ ...fitSpan(item.from, item.to, total), amount: item.amount }))
+    .sort((a, b) => a.from - b.from);
+  // The sound can only stop once at a time, so a second one cuts the first short.
+  return stops.flatMap((item, index) => {
+    const to = Math.min(item.to ?? total, (stops[index + 1]?.from ?? Infinity) - 0.05);
+    return to - item.from > 0.1 ? [tapeStop(item.from, to, item.amount)] : [];
+  });
 }
 
 /** Effects are set on the finished clip, but each piece draws its own. */

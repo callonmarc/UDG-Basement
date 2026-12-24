@@ -1,6 +1,7 @@
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { ComposeSpot } from "@/components/ComposeSpot";
-import { ListingCard, ListingComposer } from "@/components/Marketplace";
+import { FeatureBoard } from "@/components/FeatureBoard";
+import { ListingComposer } from "@/components/Marketplace";
 import { WorkTabs } from "@/components/WorkTabs";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
@@ -16,12 +17,7 @@ export default async function FeaturesPage() {
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <ComposeSpot>{viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}</ComposeSpot>
-      <div className="grid gap-3 lg:grid-cols-2">
-        {items.map((item) => (
-          <ListingCard key={item.id} item={item} me={viewer.profile} />
-        ))}
-      </div>
-      {items.length === 0 && <Empty title="no features yet" hint="post one." />}
+      {items.length === 0 ? <Empty title="no features yet" hint="post one." /> : <FeatureBoard items={items} me={viewer.profile} />}
     </>
   );
 }

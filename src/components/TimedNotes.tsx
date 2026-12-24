@@ -47,15 +47,6 @@ export function TimedNotes({
 
   return (
     <div className="timed-notes">
-      {comments.length > 0 ? (
-        <div className="timed-marks" aria-label="Notes on the track">
-          {[...new Set(comments.map((comment) => comment.atSecond))].map((second) => (
-            <button key={second} type="button" onClick={() => onSeek(second)}>
-              {clock(second)}
-            </button>
-          ))}
-        </div>
-      ) : null}
       <div className="timed-list">
         {comments.map((comment) => (
           <p key={comment.id}>
@@ -72,11 +63,11 @@ export function TimedNotes({
             value={body}
             onChange={(event) => setBody(event.target.value)}
             maxLength={280}
-            placeholder={`note at ${clock(atSecond)}`}
+            placeholder={`say something at ${clock(atSecond)}`}
             aria-label="Timestamped note"
           />
           <button disabled={busy || !body.trim()} className="btn btn-ghost">
-            {busy ? "…" : `at ${clock(atSecond)}`}
+            {busy ? "…" : "add note"}
           </button>
           <ErrorNote>{error}</ErrorNote>
         </form>

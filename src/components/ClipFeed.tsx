@@ -16,7 +16,8 @@ export function ClipFeed({
 }: {
   posts: Post[];
   me: Profile | null;
-  tab: "foryou" | "following";
+  /** "person" is one person's clips, opened from their page. */
+  tab: "foryou" | "following" | "person";
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(posts[0]?.id ?? "");

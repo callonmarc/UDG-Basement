@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { AudioLines, Lock, MessageCircle, X } from "lucide-react";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
+import { Launcher } from "./Launcher";
 import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
 import { TimedNotes } from "./TimedNotes";
@@ -20,6 +22,7 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
   const [title, setTitle] = useState("");
   const [start, setStart] = useState(0);
   const [length, setLength] = useState<ClipLength>(20);
+  const [open, setOpen] = useState(false);
   const local = useLocalClip();
   const clipSrc = local.src || audioUrl;
 
@@ -49,17 +52,25 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
     setStart(0);
     setLength(20);
     local.clear();
+    setOpen(false);
     router.refresh();
   }
 
   if (!credit.canSubmit) {
-    return (
-      <p className="muted mb-5 text-sm">play a clip below, then you can drop yours.</p>
-    );
+    return <Launcher icon={Lock} title="play a song first" hint="hear someone out below, then you can drop yours" />;
+  }
+  if (!open) {
+    return <Launcher icon={AudioLines} title="get feedback" hint="drop 20 or 30 seconds and see what people say" onOpen={() => setOpen(true)} />;
   }
 
   return (
-    <form onSubmit={onSubmit} className="card mb-5">
+    <form onSubmit={onSubmit} className="card post-form">
+      <div className="post-form-top">
+        <b>get feedback</b>
+        <button type="button" disabled={busy} onClick={() => setOpen(false)} aria-label="Close">
+          <X size={18} />
+        </button>
+      </div>
       <FileDrop
         kind="audio"
         label="your song"
@@ -102,6 +113,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
   const clip = item.clipSeconds === 30 ? 30 : 20;
   const [atSecond, setAtSecond] = useState(item.startSecond);
   const [seekTo, setSeekTo] = useState<ClipSeek | null>(null);
+  const [open, setOpen] = useState(false);
 
   async function play() {
     if (!me || mine) return;
@@ -127,15 +139,14 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
     router.refresh();
   }
 
+  const notes = item.comments ?? [];
+  const tally = FEEDBACK_EMOJIS.map((emoji) => [emoji, item.reviews.filter((review) => review.reaction === emoji).length] as const).filter(
+    ([, count]) => count > 0,
+  );
+  const said = item.responseCount;
+
   return (
-    <article className="card">
-      <h3 className="truncate text-lg font-semibold">{item.title}</h3>
-      <p className="muted mt-1 flex items-center gap-2 text-sm">
-        <Avatar profile={item.author} size={20} />
-        <NameLink profile={item.author} /> · <Ago at={item.createdAt} /> · {clip}s
-        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : null}
-      </p>
-      {item.prompt ? <p className="mt-3 text-sm leading-6">{item.prompt}</p> : null}
+    <article className="card track-card">
       <ClipWindowPlayer
         src={item.audioUrl}
         start={item.startSecond}
@@ -146,56 +157,78 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
           void play();
           setTimeout(() => setUnlocked(true), Math.max(8, clip - 2) * 1000);
         }}
-      />
-      <TimedNotes
-        comments={item.comments ?? []}
-        me={me}
-        atSecond={atSecond}
-        endpoint={`/api/feedback/${item.id}/comments`}
-        onSeek={(seconds) => setSeekTo({ at: seconds })}
-      />
+        seed={item.id}
+        marks={notes.map((note) => note.atSecond)}
+      >
+        <h3>{item.title}</h3>
+        <p className="muted track-by">
+          <Avatar profile={item.author} size={18} />
+          <NameLink profile={item.author} />
+          <span>
+            · <Ago at={item.createdAt} />
+          </span>
+        </p>
+        <p className="muted track-said">{said ? `${said} ${said === 1 ? "person" : "people"} reacted` : "no reactions yet"}</p>
+      </ClipWindowPlayer>
+      {item.prompt ? <p className="mt-3 text-sm leading-6">{item.prompt}</p> : null}
       {mine ? (
-        <div className="mt-4 space-y-2">
-          {item.reviews.length === 0 && <p className="muted text-sm">no takes yet</p>}
-          {item.reviews.map((review) => (
-            <div key={review.id} className="border border-[var(--line)] p-3">
-              <p className="muted text-xs">
-                {review.reaction ?? ""} <NameLink profile={review.author} /> · <Ago at={review.createdAt} />
-              </p>
-              {review.body ? <p className="mt-1 text-sm">{review.body}</p> : null}
-            </div>
-          ))}
-        </div>
-      ) : item.reviewed ? (
-        <p className="muted mt-4 text-sm">you already left something</p>
-      ) : unlocked ? (
-        <div className="mt-4">
-          <div className="flex flex-wrap gap-2">
-            {FEEDBACK_EMOJIS.map((emoji) => (
-              <button
-                key={emoji}
-                type="button"
-                disabled={busy}
-                onClick={() => {
-                  setReaction(emoji);
-                  void send(emoji);
-                }}
-                className="grid h-10 w-10 place-items-center border text-lg"
-                style={{
-                  borderRadius: "50%",
-                  borderColor: reaction === emoji ? "var(--yellow)" : "var(--line)",
-                  background: reaction === emoji ? "#161200" : "transparent",
-                }}
-              >
-                {emoji}
-              </button>
+        tally.length ? (
+          <div className="react-tally" aria-label="Reactions">
+            {tally.map(([emoji, count]) => (
+              <span key={emoji}>
+                {emoji} <b>{count}</b>
+              </span>
             ))}
           </div>
-          <ErrorNote>{error}</ErrorNote>
+        ) : null
+      ) : item.reviewed ? null : (
+        <div className={`react-row ${unlocked ? "" : "locked"}`} role="group" aria-label="React">
+          {FEEDBACK_EMOJIS.map((emoji) => (
+            <button
+              key={emoji}
+              type="button"
+              disabled={busy || !unlocked || !me}
+              className={reaction === emoji ? "on" : ""}
+              onClick={() => {
+                setReaction(emoji);
+                void send(emoji);
+              }}
+            >
+              {emoji}
+            </button>
+          ))}
         </div>
-      ) : (
-        <p className="muted mt-4 text-sm">play it. tap an emoji after.</p>
       )}
+      <div className="track-foot">
+        <p className="muted track-hint">
+          {mine ? (tally.length ? "what people think" : "waiting on people") : item.reviewed ? "you reacted to this" : unlocked ? "tap one" : "play it to react"}
+        </p>
+        <button type="button" className={`track-notes ${open ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+          <MessageCircle size={17} />
+          {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "note"}
+        </button>
+        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : null}
+      </div>
+      <ErrorNote>{error}</ErrorNote>
+      {open ? (
+        <TimedNotes
+          comments={notes}
+          me={me}
+          atSecond={atSecond}
+          endpoint={`/api/feedback/${item.id}/comments`}
+          onSeek={(seconds) => setSeekTo({ at: seconds })}
+        />
+      ) : null}
+      {mine && open && item.reviews.length ? (
+        <div className="react-who">
+          {item.reviews.map((review) => (
+            <p key={review.id} className="muted">
+              <span>{review.reaction ?? ""}</span> <NameLink profile={review.author} /> <Ago at={review.createdAt} />
+              {review.body ? <em>{review.body}</em> : null}
+            </p>
+          ))}
+        </div>
+      ) : null}
     </article>
   );
 }

@@ -304,6 +304,9 @@ type PostRow = ProfileRow & {
   liked: boolean;
 };
 
+/** How many posts one page loads. */
+export const POST_LIMIT = 80;
+
 export async function listPosts(
   stage: string,
   viewerId: string | null,
@@ -327,7 +330,7 @@ export async function listPosts(
          select 1 from follows f where f.follower_id = $2 and f.following_id = p.user_id
        ))
      order by p.created_at desc
-     limit 80`,
+     limit ${POST_LIMIT}`,
     [stage, viewerId, username ?? null, kind ?? null, followingOnly],
   );
   const posts = rows.map((row) => ({

@@ -17,7 +17,7 @@ export default async function BeatsPage() {
     <>
       <PreviewBackfill items={missing} />
       <WorkTabs />
-      <TopBar title="beats" subtitle="upload the file. drag the 20 or 30 seconds they hear." />
+      <TopBar title="beats" subtitle="hear it, then grab it." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <ComposeSpot>{viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}</ComposeSpot>

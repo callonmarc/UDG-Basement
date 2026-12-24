@@ -18,7 +18,7 @@ export default async function FeedbackPage() {
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <ComposeSpot>{viewer.profile && credit && <FeedbackComposer me={viewer.profile} credit={credit} />}</ComposeSpot>
-      <div className="space-y-3">
+      <div className="track-list">
         {tracks.map((track) => (
           <FeedbackCard key={track.id} item={track} me={viewer.profile} />
         ))}

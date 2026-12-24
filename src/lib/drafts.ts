@@ -1,6 +1,7 @@
 import type { ClipText } from "./fx";
 import type { LookId } from "./looks";
 import type { ClipEffect, Shot, Take } from "./mix";
+import type { Sticker } from "./stickers";
 
 /** An unfinished clip. It stays on the phone it was filmed on. */
 export type Draft = {
@@ -17,6 +18,8 @@ export type Draft = {
   mixed: boolean;
   effects: ClipEffect[];
   text: ClipText;
+  /** Drafts from before stickers don't have any. */
+  stickers?: Sticker[];
   look: { id: LookId; intensity: number; from: number; to: number | null };
   song: { url: string; name: string; start: number; bpm: number; on: boolean };
   reverse: boolean;
@@ -58,7 +61,9 @@ async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, f
 
 const footageOf = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
 
-export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot, "url">[] }) {
+const artKey = (draftId: string, art: string) => `${draftId}/art-${art}`;
+
+export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot, "url">[] }, art: Map<string, Blob>) {
   // Asks the browser not to clear drafts when the phone runs low on space.
   void navigator.storage?.persist?.().catch(() => undefined);
   // Safari can refuse to store video files as files, but it always takes their bytes.
@@ -66,6 +71,12 @@ export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot
     draft.shots.map(async ({ id, file }) => ({
       key: `${draft.id}/${id}`,
       footage: { name: file.name, type: file.type, bytes: await file.arrayBuffer() } satisfies Footage,
+    })),
+  );
+  const pictures = await Promise.all(
+    [...art].map(async ([id, blob]) => ({
+      key: artKey(draft.id, id),
+      footage: { name: id, type: blob.type, bytes: await blob.arrayBuffer() } satisfies Footage,
     })),
   );
   const light: Draft = {
@@ -77,7 +88,7 @@ export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot
   };
   await run("readwrite", (drafts, footage) => {
     footage.delete(footageOf(draft.id));
-    takes.forEach((take) => footage.put(take.footage, take.key));
+    [...takes, ...pictures].forEach((item) => footage.put(item.footage, item.key));
     return drafts.put(light);
   });
 }
@@ -94,6 +105,12 @@ export async function draftShots(draft: Draft): Promise<Omit<Shot, "url">[]> {
     if (kept) found.push({ ...shot, file: new File([kept.bytes], kept.name, { type: kept.type }) });
   }
   return found;
+}
+
+/** A picture someone put on the clip. */
+export async function draftArt(draftId: string, art: string): Promise<Blob | null> {
+  const kept = await run<Footage | undefined>("readonly", (_drafts, footage) => footage.get(artKey(draftId, art)));
+  return kept ? new Blob([kept.bytes], { type: kept.type }) : null;
 }
 
 export async function listDrafts(userId: string): Promise<Draft[]> {

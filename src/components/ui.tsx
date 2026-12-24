@@ -83,6 +83,19 @@ export function When({ at }: { at: string }) {
   });
 }
 
+/** The month over the day, like a tear-off calendar. */
+export function ShowDay({ at }: { at: string }) {
+  const here = useSyncExternalStore(still, () => true, () => false);
+  const timeZone = here ? undefined : "UTC";
+  const date = new Date(at);
+  return (
+    <i className="show-day" aria-hidden>
+      <small>{date.toLocaleString("en-US", { month: "short", timeZone })}</small>
+      <b>{date.toLocaleString("en-US", { day: "numeric", timeZone })}</b>
+    </i>
+  );
+}
+
 export function ErrorNote({ children }: { children: React.ReactNode }) {
   if (!children) return null;
   return (

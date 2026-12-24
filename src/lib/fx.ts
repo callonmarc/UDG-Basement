@@ -1,4 +1,6 @@
 import type { Look } from "./looks";
+import { paintStickers, type Sticker } from "./stickers";
+import { TapeDeck, type HeldFrame, type TapeSpan } from "./tape";
 import { paintTransition, type TransitionDir, type TransitionKey } from "./transitions";
 
 export type EditFxKey =
@@ -129,7 +131,20 @@ export type FrameOpts = {
   nextZoom?: number;
   transition?: { style: TransitionKey; progress: number; mode?: "in" | "out" | "join"; dir?: TransitionDir };
   mark?: string;
+  stickers?: Sticker[];
+  /** The sticker being worked on, which gets an outline. */
+  picked?: string;
+  /** Tape stops, and how far into the finished clip this frame is. */
+  tape?: { spans: TapeSpan[]; at: number };
 };
+
+type Picture = HTMLVideoElement | HTMLCanvasElement;
+
+function sizeOf(picture: Picture) {
+  return picture instanceof HTMLVideoElement
+    ? { vw: picture.videoWidth, vh: picture.videoHeight }
+    : { vw: picture.width, vh: picture.height };
+}
 
 const VERT = `
 attribute vec2 a_pos;
@@ -256,10 +271,6 @@ void main() {
     vec2 block = (floor(uv * cells) + 0.5) / cells;
     uv = mix(uv, block, u_pixel);
   }
-  if (u_tape > 0.0) {
-    float drag = u_tape * (0.35 + 0.65 * abs(sin(u_time * 2.4)));
-    uv.x += sin(uv.y * 18.0 + u_time * 3.0) * 0.01 * drag;
-  }
   float gseed = fract(sin(floor(u_time * 14.0) * 12.9898) * 43758.5453);
   if (u_glitch > 0.0) {
     float row = floor(uv.y * 36.0);
@@ -367,11 +378,9 @@ void main() {
     color *= 1.0 - hole * 0.82 * u_spot;
   }
   if (u_tape > 0.0) {
-    vec3 smear = color;
-    smear += texture2D(u_tex, uv + vec2(0.02 * u_tape, 0.0)).rgb;
-    smear += texture2D(u_tex, uv - vec2(0.028 * u_tape, 0.0)).rgb;
-    color = mix(color, smear / 3.0, u_tape);
-    color *= 1.0 - 0.08 * u_tape;
+    // The power going out: colors drain and it dims as it slows.
+    color = mix(color, vec3(dot(color, vec3(0.299, 0.587, 0.114))), 0.55 * u_tape);
+    color *= 1.0 - (0.14 + 0.3 * smoothstep(0.3, 0.8, dist)) * u_tape;
   }
   gl_FragColor = vec4(color, 1.0);
 }
@@ -436,6 +445,7 @@ export class FxStage {
   private arriving: HTMLCanvasElement | null = null;
   private shown: EditFx = { ...NO_EDIT_FX };
   private shownIntensity = 0;
+  private deck = new TapeDeck();
 
   constructor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
     this.target = canvas;
@@ -531,7 +541,7 @@ export class FxStage {
     return this.out;
   }
 
-  draw(video: HTMLVideoElement, opts: FrameOpts) {
+  draw(source: Picture, shot: FrameOpts) {
     if (this.glCanvas.width !== this.target.width || this.glCanvas.height !== this.target.height) {
       this.glCanvas.width = this.target.width;
       this.glCanvas.height = this.target.height;
@@ -541,7 +551,19 @@ export class FxStage {
       this.overlay.width = this.target.width;
       this.overlay.height = this.target.height;
     }
+    let held: HeldFrame | null = null;
+    if (source instanceof HTMLVideoElement && shot.tape) {
+      const { spans, at } = shot.tape;
+      held = this.deck.hold(source, { spans, at, mirror: shot.mirror, zoom: shot.zoom, steady: Boolean(shot.instant) }, this.target);
+    }
+    const video = held?.picture ?? source;
+    // While it's stopped, a cut underneath waits. What comes next shows when it snaps back.
+    const opts: FrameOpts = held
+      ? { ...shot, mirror: held.mirror, zoom: held.zoom, transition: shot.transition?.mode === "join" ? undefined : shot.transition }
+      : shot;
     const eased = this.ease(opts.edit, opts.instant);
+    // This one follows the slowdown itself, not the usual fade.
+    if (eased) eased.tape = held ? held.drag : 0;
     const targetIntensity = opts.look.id === "none" ? 0 : opts.intensity;
     if (opts.instant) this.shownIntensity = targetIntensity;
     else {
@@ -572,21 +594,24 @@ export class FxStage {
     }
     const time = opts.time ?? performance.now() / 1000;
     if (this.direct) {
-      if (opts.text?.body.trim()) this.stampText(opts);
+      if (opts.text?.body.trim() || opts.stickers?.length) this.stampText(opts);
       if (opts.mark?.trim()) this.stampMark(opts.mark.trim(), time);
       return;
     }
+    if (this.out && opts.stickers?.length) paintStickers(this.out, opts.stickers, this.target.width, this.target.height, opts.picked);
     if (opts.text?.body.trim()) this.drawText(opts);
     if (opts.mark?.trim() && this.out) this.drawMark(opts.mark.trim(), time);
   }
 
   private stampText(opts: FrameOpts) {
     if (!this.overlay) return;
-    const key = [JSON.stringify(opts.text), this.overlay.width, this.overlay.height].join("|");
+    const key = [JSON.stringify([opts.text, opts.stickers, opts.picked]), this.overlay.width, this.overlay.height].join("|");
     const changed = key !== this.textKey;
     if (changed) {
       this.textKey = key;
-      this.overlay.getContext("2d")?.clearRect(0, 0, this.overlay.width, this.overlay.height);
+      const ctx = this.overlay.getContext("2d");
+      ctx?.clearRect(0, 0, this.overlay.width, this.overlay.height);
+      if (ctx && opts.stickers?.length) paintStickers(ctx, opts.stickers, this.overlay.width, this.overlay.height, opts.picked);
       this.drawText(opts);
     }
     this.stamp(this.textTexture, changed ? this.overlay : null);
@@ -636,7 +661,7 @@ export class FxStage {
     gl.disable(gl.BLEND);
   }
 
-  private paintJoin(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
+  private paintJoin(video: Picture, opts: FrameOpts, framed: FrameOpts) {
     if (this.direct) {
       this.paintJoinDirect(video, opts, framed);
       return;
@@ -671,7 +696,7 @@ export class FxStage {
     paintTransition(ctx, this.hold, incoming, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
   }
 
-  private paintJoinDirect(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
+  private paintJoinDirect(video: Picture, opts: FrameOpts, framed: FrameOpts) {
     if (!opts.transition || !this.gl) return;
     if (!this.hold) this.hold = document.createElement("canvas");
     if (this.hold.width !== this.target.width || this.hold.height !== this.target.height) {
@@ -807,7 +832,7 @@ export class FxStage {
     prevCtx.drawImage(this.target, 0, 0);
   }
 
-  private drawGl(video: HTMLVideoElement, opts: FrameOpts) {
+  private drawGl(video: Picture, opts: FrameOpts) {
     const gl = this.gl!;
     const program = this.program!;
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
@@ -819,8 +844,9 @@ export class FxStage {
     } catch {
       return;
     }
-    const vw = video.videoWidth || this.target.width;
-    const vh = video.videoHeight || this.target.height;
+    const size = sizeOf(video);
+    const vw = size.vw || this.target.width;
+    const vh = size.vh || this.target.height;
     const time = opts.time ?? performance.now() / 1000;
     const pulse = 1 + 0.1 * (opts.edit?.pulse ?? 0) * (0.5 + 0.5 * Math.sin(time * 6.2));
     const zoom = Math.max(1, opts.zoom) * pulse;
@@ -857,12 +883,13 @@ export class FxStage {
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
-  private drawPixels(video: HTMLVideoElement, opts: FrameOpts) {
+  private drawPixels(video: Picture, opts: FrameOpts) {
     const ctx = this.out;
     if (!ctx) return;
     const { width, height } = this.target;
-    const vw = video.videoWidth || width;
-    const vh = video.videoHeight || height;
+    const size = sizeOf(video);
+    const vw = size.vw || width;
+    const vh = size.vh || height;
     const zoom = Math.max(1, opts.zoom);
     const scale = Math.max(width / vw, height / vh) * zoom;
     const dw = vw * scale;

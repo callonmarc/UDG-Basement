@@ -2,6 +2,8 @@ import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip, spanAmount, te
 import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import type { Look } from "./looks";
+import { stickersAt, type Sticker } from "./stickers";
+import { tapeBus, tapeDrag, tapeOn, tapeTime, type TapeSpan } from "./tape";
 
 export type CamFacing = "user" | "environment";
 
@@ -232,14 +234,15 @@ export async function playPreview(song: HTMLAudioElement | null) {
   await playSong(song);
 }
 
-export async function decodeSong(url: string): Promise<AudioBuffer | null> {
+/** Pass the file when there is one. Pages aren't allowed to fetch files that only live in the browser. */
+export async function decodeSong(url: string, file?: Blob): Promise<AudioBuffer | null> {
   const cached = songBuffers.get(url);
   if (cached) return cached;
   const ctx = unlockAudio();
   if (!ctx || !url) return null;
   try {
-    const res = await fetch(url);
-    if (!res.ok) return null;
+    const res = file ?? (await fetch(url));
+    if (res instanceof Response && !res.ok) return null;
     const data = await res.arrayBuffer();
     const buffer = await ctx.decodeAudioData(data.slice(0));
     songBuffers.set(url, buffer);
@@ -319,6 +322,53 @@ export async function mixSong(
   }
 }
 
+/** Plays the sound of a tape stop over the preview. The real sound runs on, muted, so it's still in time after. */
+export function tapeVoice() {
+  let on: TapeSpan | null = null;
+  let node: AudioBufferSourceNode | null = null;
+  const quiet = () => {
+    try {
+      node?.stop();
+      node?.disconnect();
+    } catch {
+      /* it already ended */
+    }
+    node = null;
+    on = null;
+  };
+  return {
+    quiet,
+    /** True while the sound underneath has to be silent. `spot` turns a moment of the clip into a moment of the sound. */
+    follow(span: TapeSpan | undefined, at: number, url: string, spot: (time: number) => number, speed = 1) {
+      if (!span) {
+        if (on) quiet();
+        return false;
+      }
+      if (on && on.from === span.from && on.to === span.to && on.slow === span.slow) return true;
+      quiet();
+      on = span;
+      const ctx = unlockAudio();
+      const buffer = songBuffers.get(url);
+      const drag = tapeDrag(span, at);
+      if (!ctx || !buffer || drag > 0.95) return true;
+      const left = span.slow * (1 - drag);
+      const now = ctx.currentTime;
+      node = ctx.createBufferSource();
+      node.buffer = buffer;
+      node.playbackRate.setValueAtTime(speed * (1 - drag), now);
+      node.playbackRate.linearRampToValueAtTime(0.001, now + left);
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(1, now + left * 0.8);
+      gain.gain.linearRampToValueAtTime(0, now + left * 0.98);
+      node.connect(gain);
+      gain.connect(ctx.destination);
+      node.start(now, Math.min(Math.max(0, spot(tapeTime(span, at))), buffer.duration));
+      node.stop(now + left);
+      return true;
+    },
+  };
+}
+
 const stages = new WeakMap<HTMLCanvasElement, FxStage>();
 
 function stageFor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
@@ -388,6 +438,8 @@ type BakeInput = {
   /** The part of the clip the filter is on for. */
   lookSpan: { from: number; to: number | null };
   text: ClipText;
+  stickers: Sticker[];
+  tapes: TapeSpan[];
   edit?: EditFx;
   reverse?: boolean;
   freeze?: boolean;
@@ -457,16 +509,19 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
   let audioTrack: MediaStreamTrack | undefined;
   let songSource: AudioBufferSourceNode | undefined;
   let songZero = 0;
+  let sound: ReturnType<typeof tapeBus> | undefined;
   // Stopping the song to load the next take chops the beat the cut lands on. So with a song, the next take
   // gets ready in the second video while this one plays, and the song runs straight through.
   const relay = Boolean(input.songUrl) && !input.reverse && !input.freeze && !input.ramp;
   if (audioCtx) {
     await audioCtx.resume().catch(() => undefined);
     const dest = audioCtx.createMediaStreamDestination();
+    if (input.tapes.length) sound = tapeBus(audioCtx, dest);
+    const out = sound?.input ?? dest;
     try {
       const takeGain = audioCtx.createGain();
       takeGain.gain.value = !input.songUrl ? 1 : input.mute ? 0 : 0.22;
-      takeGain.connect(dest);
+      takeGain.connect(out);
       audioCtx.createMediaElementSource(video).connect(takeGain);
       if (relay) audioCtx.createMediaElementSource(nextVideo).connect(takeGain);
     } catch {
@@ -481,7 +536,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
         const songGain = audioCtx.createGain();
         songGain.gain.value = 1;
         songSource.connect(songGain);
-        songGain.connect(dest);
+        songGain.connect(out);
         const offset = Math.min(Math.max(0, input.songStart || 0), Math.max(0, buffer.duration - 0.05));
         // The clock is stopped here, so the song waits for the first frame.
         await audioCtx.suspend().catch(() => undefined);
@@ -524,6 +579,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
   const total = input.takes.reduce((sum, take) => sum + Math.max(0.2, take.length / (take.speed || 1)) + (input.freeze ? 1 : 0), 0);
   const report = (time: number) => input.onProgress?.(Math.min(1, Math.max(0, time / total)));
 
+  const wound = new Set<TapeSpan>();
   let markTime = 0;
   let current = input.takes[0];
   let upcoming: (typeof input.takes)[number] | undefined;
@@ -533,6 +589,12 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
     time = markTime,
   ) => {
     report(time);
+    // Lined up a moment early, so a busy phone can't make the sound start late.
+    const tape = tapeOn(input.tapes, time + 0.3) ?? tapeOn(input.tapes, time);
+    if (tape && audioCtx && !wound.has(tape)) {
+      wound.add(tape);
+      sound?.stop(tape, songSource ? songZero : audioCtx.currentTime - time);
+    }
     stageFor(canvas, surface).draw(video, {
       mirror: Boolean(current.mirror),
       zoom: zoomAt(current.zooms, video.currentTime),
@@ -541,6 +603,8 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
       look: input.look,
       intensity: input.intensity * spanAmount(input.lookSpan.from, input.lookSpan.to, time),
       text: textAt(input.text, time),
+      stickers: stickersAt(input.stickers, time),
+      tape: { spans: input.tapes, at: time },
       edit: fx ? fxAt(fx, video.currentTime) : input.edit,
       instant: true,
       next: join ? nextVideo : undefined,
@@ -671,7 +735,6 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
           return;
         }
         drawn = performance.now();
-        const tape = take.fx ? fxAt(take.fx, video.currentTime).tape : 0;
         if (input.ramp) {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
@@ -679,10 +742,9 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
           // The picture catches up to the song in steps too small to see.
           const late = heard - (video.currentTime - take.start) / (take.speed || 1);
           video.playbackRate = (take.speed || 1) * (1 + (Math.abs(late) > 0.02 ? Math.max(-0.12, Math.min(0.12, late)) : 0));
-        } else if (!input.songUrl) {
-          video.playbackRate = (take.speed || 1) * (1 - tape * 0.55);
         }
-        const played = Math.max(0, (performance.now() - started) / 1000);
+        // With a song, everything goes by the song. The picture can start a moment after it.
+        const played = Math.max(0, heard ?? (performance.now() - started) / 1000);
         let join: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join"; dir?: TransitionDir } | undefined;
         if (inStyle !== "cut" && played < inLen) {
           join = { style: inStyle, progress: played / inLen, mode: "in", dir: take.inDir };

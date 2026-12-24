@@ -3,9 +3,12 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
-import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
+import { Drum, MessageCircle, Mic, X } from "lucide-react";
+import { ClipPicker, ClipWindowPlayer, TrackCover, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
+import { moodColor } from "./Cover";
 import { FileDrop } from "./FileDrop";
-import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { Launcher } from "./Launcher";
+import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
 import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
@@ -53,7 +56,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const local = useLocalClip();
   const beatFile = useRef<File | null>(null);
   const isBeat = kind === "beat";
-  const [open, setOpen] = useState(!isBeat);
+  const [open, setOpen] = useState(false);
   const clipSrc = local.src || fileUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -103,20 +106,26 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     setSlot("verse");
     local.clear();
     beatFile.current = null;
-    setOpen(!isBeat);
+    setOpen(false);
     router.refresh();
   }
 
   if (!open) {
-    return (
-      <button type="button" className="btn btn-yellow mb-5" data-compose onClick={() => setOpen(true)}>
-        post a beat
-      </button>
+    return isBeat ? (
+      <Launcher icon={Drum} title="post a beat" hint="upload it, then pick the 20 or 30 seconds they hear" onOpen={() => setOpen(true)} />
+    ) : (
+      <Launcher icon={Mic} title="post a feature" hint="say what you need, or what you can do for someone" onOpen={() => setOpen(true)} />
     );
   }
 
   return (
-    <form onSubmit={onSubmit} className="card mb-5">
+    <form onSubmit={onSubmit} className="card post-form">
+      <div className="post-form-top">
+        <b>{isBeat ? "post a beat" : "post a feature"}</b>
+        <button type="button" disabled={busy} onClick={() => setOpen(false)} aria-label="Close">
+          <X size={18} />
+        </button>
+      </div>
       {isBeat ? (
         <>
           <input
@@ -164,21 +173,19 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         </>
       ) : (
         <>
-          <div className="split-selects">
-            <select value={side} aria-label="Need or offering" onChange={(event) => setSide(event.target.value as FeatureSide)}>
-              {FEATURE_SIDES.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.label}
-                </option>
-              ))}
-            </select>
-            <select value={slot} aria-label="What kind of feature" onChange={(event) => setSlot(event.target.value as FeatureSlot)}>
-              {FEATURE_SLOTS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
+          <div className="seg" role="group" aria-label="Need or offering">
+            {FEATURE_SIDES.map((item) => (
+              <button key={item.id} type="button" aria-pressed={side === item.id} className={side === item.id ? "on on-yellow" : ""} onClick={() => setSide(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="chips mt-3" role="group" aria-label="What kind of feature">
+            {FEATURE_SLOTS.map((item) => (
+              <button key={item} type="button" aria-pressed={slot === item} className={slot === item ? "on" : ""} onClick={() => setSlot(item)}>
+                {item}
+              </button>
+            ))}
           </div>
           <div className="mt-2">
             <FileDrop
@@ -198,11 +205,6 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
-        {isBeat ? (
-          <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setOpen(false)}>
-            close
-          </button>
-        ) : null}
       </div>
       {me.payoutHandle ? (
         <p className="muted mt-2 text-xs">
@@ -219,6 +221,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
+  const [open, setOpen] = useState(false);
   const [note, setNote] = useState("");
   const [refreshing, startRefresh] = useTransition();
   const waiting = busy || refreshing;
@@ -226,14 +229,12 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const [seekTo, setSeekTo] = useState<ClipSeek | null>(null);
   const mine = me?.id === item.userId;
   const free = item.priceCents === null;
-  const lease = item.licenseType === "lease" || (!free && item.kind === "beat");
+  const lease = item.kind === "beat" && !free;
   const listenUrl = item.fileUrl || item.previewUrl;
-  const useWindow = Boolean(listenUrl);
   const track = useMemo(
     () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: item.kind === "beat" ? "/beats" : "/features" }),
     [item.id, item.title, item.author.displayName, item.kind],
   );
-  const sideLabel = item.project === "offer" ? "offering" : item.project === "need" ? "need" : "";
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
@@ -255,30 +256,31 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
     startRefresh(() => router.refresh());
   }
 
-  return (
-    <article className="card card-live">
-      <div className="flex items-start justify-between gap-3">
-        <h3 className="min-w-0 truncate text-lg font-semibold tracking-tight">{item.title}</h3>
-        <p className="shrink-0 text-sm font-semibold" style={{ color: free ? "var(--green)" : "var(--fg)" }}>
-          {free ? "Free" : `${money(item.priceCents)}${lease ? " lease" : ""}`}
-        </p>
-      </div>
-      <p className="muted mt-1 flex items-center gap-2 text-xs">
+  const notes = item.comments ?? [];
+  const words = (
+    <>
+      {item.kind === "feature" ? <FeatureTag item={item} /> : null}
+      <h3>{item.title}</h3>
+      <p className="muted track-by">
         <Avatar profile={item.author} size={18} />
         <NameLink profile={item.author} />
-        {sideLabel && item.genre ? <span>· {sideLabel} · {item.genre}</span> : null}
-        {useWindow ? <span>· {item.clipSeconds}s</span> : null}
-        {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
+        <span>
+          · <Ago at={item.createdAt} />
+        </span>
       </p>
-      {item.kind === "beat" ? (
+      {item.kind === "beat" && (item.bpm || item.musicalKey || item.mood) ? (
         <p className="beat-tags">
+          {item.mood ? <span style={{ color: moodColor(item.mood) }}>{item.mood}</span> : null}
           {item.bpm ? <span>{item.bpm} bpm</span> : null}
           {item.musicalKey ? <span>{item.musicalKey}</span> : null}
-          {item.mood ? <span>{item.mood}</span> : null}
-          <span>{free ? "free" : "lease"}</span>
         </p>
       ) : null}
-      {listenUrl && useWindow ? (
+    </>
+  );
+
+  return (
+    <article className="card track-card" id={`listing-${item.id}`}>
+      {listenUrl ? (
         <ClipWindowPlayer
           src={listenUrl}
           start={item.previewStart}
@@ -287,55 +289,126 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
           seekTo={seekTo}
           onClock={setAtSecond}
           track={track}
-        />
-      ) : listenUrl ? (
-        <audio className="mt-4 w-full" src={listenUrl} controls preload="metadata" />
-      ) : item.locked ? (
-        <p className="muted mt-4 text-xs">preview on the way</p>
+          seed={item.id}
+          mood={item.mood}
+          marks={notes.map((note) => note.atSecond)}
+        >
+          {words}
+        </ClipWindowPlayer>
+      ) : (
+        <div className="track-top">
+          {item.kind === "beat" ? <TrackCover seed={item.id} mood={item.mood} /> : null}
+          <div className="track-words">{words}</div>
+        </div>
+      )}
+      {!listenUrl && item.locked ? <p className="muted mt-3 text-xs">preview on the way</p> : null}
+      {item.description ? <p className="mt-3 text-sm leading-6">{item.description}</p> : null}
+      {asking && !item.inquired ? (
+        <form onSubmit={send} className="row mt-3">
+          <input
+            autoFocus
+            value={note}
+            onChange={(event) => setNote(event.target.value)}
+            maxLength={400}
+            placeholder="say what you need (optional)"
+            aria-label="Note to the seller"
+          />
+          <button disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+            {waiting ? "…" : "send"}
+          </button>
+        </form>
+      ) : (
+        <div className="track-foot">
+          <p className={`price-tag ${free ? "free" : ""}`}>
+            {free ? "free" : money(item.priceCents)}
+            {lease ? <small>lease</small> : null}
+          </p>
+          {item.kind === "beat" ? (
+            <button type="button" className={`track-notes ${open ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>
+              <MessageCircle size={17} />
+              {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "note"}
+            </button>
+          ) : null}
+          {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
+          {!mine && me ? (
+            item.inquired ? (
+              <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
+                {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
+              </Link>
+            ) : (
+              <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+                {item.kind === "feature" ? "hit them up" : free ? "want it" : "book"}
+              </button>
+            )
+          ) : null}
+        </div>
+      )}
+      {!mine && me && item.inquired ? (
+        <p className="track-pay">
+          {payoutLabel(item.author.payoutMethod)}
+          {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : ""}
+        </p>
       ) : null}
-      {item.kind === "beat" ? (
+      <ErrorNote>{error}</ErrorNote>
+      {open ? (
         <TimedNotes
-          comments={item.comments ?? []}
+          comments={notes}
           me={me}
           atSecond={atSecond}
           endpoint={`/api/listings/${item.id}/comments`}
           onSeek={(seconds) => setSeekTo({ at: seconds })}
         />
       ) : null}
-      {!mine && me && (
-        <div className="mt-4">
-          {item.inquired ? (
-            <div className="flex flex-wrap items-center gap-3">
-              <p className="text-sm">
-                {payoutLabel(item.author.payoutMethod)}
-                {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : ""}
-              </p>
-              <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
-                {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
-              </Link>
-            </div>
-          ) : asking ? (
-            <form onSubmit={send} className="row">
-              <input
-                autoFocus
-                value={note}
-                onChange={(event) => setNote(event.target.value)}
-                maxLength={400}
-                placeholder="say what you need (optional)"
-                aria-label="Note to the seller"
-              />
-              <button disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-                {waiting ? "…" : "send"}
-              </button>
-            </form>
-          ) : (
-            <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-              {free ? "want it" : "book"}
-            </button>
-          )}
-          <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
     </article>
+  );
+}
+
+function FeatureTag({ item }: { item: Listing }) {
+  const offer = item.project === "offer";
+  return <span className={`feature-tag ${offer ? "offer" : ""}`}>{offer ? "offering" : "looking for"}</span>;
+}
+
+/** A track small enough to sit in a row you swipe. It plays right there. */
+export function BeatTile({ item }: { item: Listing }) {
+  const listenUrl = item.fileUrl || item.previewUrl;
+  const track = useMemo(
+    () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: "/beats" }),
+    [item.id, item.title, item.author.displayName],
+  );
+  if (!listenUrl) return null;
+  return (
+    <article className="beat-tile">
+      <ClipWindowPlayer
+        tile
+        src={listenUrl}
+        start={item.previewStart}
+        length={item.clipSeconds}
+        offset={item.fileUrl ? 0 : item.previewStart}
+        track={track}
+        seed={item.id}
+        mood={item.mood}
+      >
+        <Link href={`/beats#listing-${item.id}`}>
+          <h3>{item.title}</h3>
+          <p className="muted">{item.author.displayName}</p>
+        </Link>
+        <b className={item.priceCents === null ? "free" : ""}>{item.priceCents === null ? "free" : money(item.priceCents)}</b>
+      </ClipWindowPlayer>
+    </article>
+  );
+}
+
+/** Someone looking for a sound, or offering one, for the same kind of row. */
+export function FeatureTile({ item }: { item: Listing }) {
+  return (
+    <Link href={`/features#listing-${item.id}`} className="feature-tile">
+      <FeatureTag item={item} />
+      <h3>{item.title}</h3>
+      <p className="muted track-by">
+        <Avatar profile={item.author} size={18} />
+        <span>{item.author.displayName}</span>
+      </p>
+      <b className={item.priceCents === null ? "free" : ""}>{item.priceCents === null ? "free" : money(item.priceCents)}</b>
+    </Link>
   );
 }
