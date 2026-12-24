@@ -38,11 +38,28 @@ Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel 
 
 ## Admin
 
-There is no separate admin password. Use your normal account.
+There is no separate admin password. Use your normal account. Admin belongs to one account ID, so changing usernames can't move it to anyone else.
 
-1. In Vercel, open the project → Settings → Environment Variables.
-2. Add `ADMIN_USERNAME` and set it to your existing username (the one you log in with).
-3. Redeploy.
-4. Log in with that account. Open the more menu and tap **admin**, or go to `/admin`.
+1. Open your database's SQL editor (in Neon: your project → **SQL Editor**) and run this with the username you log in with. It lists your account and every account that has the old `is_admin` flag:
+
+   ```sql
+   select id, username, is_admin, created_at, disabled_at
+   from accounts
+   where is_admin or lower(username) = lower('YOUR_USERNAME');
+   ```
+
+2. Check that `created_at` matches when you joined, then copy the `id` from your row. (The `id` in `/api/me` is your profile ID, not this one.)
+3. In Vercel, open the project → Settings → Environment Variables. Set `ADMIN_ACCOUNT_ID` to that `id`. Set `ADMIN_USERNAME` to your username, which stops anyone else from signing up with it or renaming to it.
+4. Redeploy.
+5. Log in with that account. Open the more menu and tap **admin**, or go to `/admin`.
+
+If `ADMIN_ACCOUNT_ID` is missing or wrong, nobody is admin. Fix it in Vercel and redeploy.
+
+The app ignores the old `is_admin` flag. To clear it from every account except yours:
+
+```sql
+update accounts set is_admin = false
+where is_admin and id <> 'YOUR_ACCOUNT_ID';
+```
 
 From there you can disable an account, or delete a post, listing, or feedback clip. A disabled account cannot log in.

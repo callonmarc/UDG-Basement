@@ -1,8 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./ClipPicker";
+import { useState, useTransition } from "react";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
@@ -184,10 +184,11 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
 export function ListingCard({ item, me }: { item: Listing; me: Profile | null }) {
   const router = useRouter();
   const [error, setError] = useState("");
-  const [done, setDone] = useState(item.inquired);
   const [busy, setBusy] = useState(false);
+  const [refreshing, startRefresh] = useTransition();
+  const waiting = busy || refreshing;
   const [atSecond, setAtSecond] = useState(item.previewStart);
-  const [seekTo, setSeekTo] = useState<number | null>(null);
+  const [seekTo, setSeekTo] = useState<ClipSeek | null>(null);
   const mine = me?.id === item.userId;
   const free = item.priceCents === null;
   const lease = item.licenseType === "lease" || (!free && item.kind === "beat");
@@ -196,7 +197,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const sideLabel = item.project === "offer" ? "offering" : item.project === "need" ? "need" : "";
 
   async function send() {
-    if (!me || busy) return;
+    if (!me || waiting) return;
     setBusy(true);
     setError("");
     const res = await fetch(`/api/listings/${item.id}/inquire`, {
@@ -210,8 +211,8 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
       setError(payload.error ?? "Could not send.");
       return;
     }
-    setDone(true);
-    router.refresh();
+    // The seller's payout details only arrive with the refreshed listing.
+    startRefresh(() => router.refresh());
   }
 
   return (
@@ -254,19 +255,19 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
           me={me}
           atSecond={atSecond}
           endpoint={`/api/listings/${item.id}/comments`}
-          onSeek={(seconds) => setSeekTo(seconds)}
+          onSeek={(seconds) => setSeekTo({ at: seconds })}
         />
       ) : null}
       {!mine && me && (
         <div className="mt-4">
-          {done ? (
+          {item.inquired ? (
             <p className="text-sm">
               {payoutLabel(item.author.payoutMethod)}
               {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : " · dms"}
             </p>
           ) : (
-            <button onClick={send} disabled={busy} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-              {busy ? "…" : free ? "want it" : "book"}
+            <button onClick={send} disabled={waiting} className={`btn ${free ? "btn-green" : "btn-red"}`}>
+              {waiting ? "…" : free ? "want it" : "book"}
             </button>
           )}
           <ErrorNote>{error}</ErrorNote>

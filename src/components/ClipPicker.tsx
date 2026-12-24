@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { clock } from "@/lib/format";
+import { ErrorNote } from "./ui";
 
 export function useLocalClip() {
   const [src, setSrc] = useState("");
@@ -47,6 +48,20 @@ function mediaSeconds(audio: HTMLAudioElement): number {
     if (Number.isFinite(end) && end > 0) return end;
   }
   return 0;
+}
+
+function pauseOthers(current: HTMLMediaElement) {
+  for (const media of document.querySelectorAll<HTMLMediaElement>("audio, video")) {
+    if (media !== current && !media.paused && !media.muted) media.pause();
+  }
+}
+
+function playFrom(audio: HTMLAudioElement, at: number) {
+  if (audio.error) audio.load();
+  if (audio.currentTime !== at) audio.currentTime = at;
+  // Pause the rest right away: "play" events arrive late, so two quick taps could stop each other.
+  pauseOthers(audio);
+  void audio.play().catch(() => undefined);
 }
 
 export function ClipPicker({
@@ -131,7 +146,7 @@ export function ClipPicker({
     onStart(clampStart(frac * duration - window / 2, length, duration));
   }
 
-  async function togglePlay() {
+  function togglePlay() {
     const audio = audioRef.current;
     if (!audio) return;
     if (playing) {
@@ -139,8 +154,7 @@ export function ClipPicker({
       setPlaying(false);
       return;
     }
-    audio.currentTime = start;
-    await audio.play().catch(() => undefined);
+    playFrom(audio, start);
   }
 
   const windowLen = duration ? Math.min(length, duration) : length;
@@ -194,6 +208,8 @@ export function ClipPicker({
   );
 }
 
+export type ClipSeek = { at: number };
+
 export function ClipWindowPlayer({
   src,
   start,
@@ -207,75 +223,134 @@ export function ClipWindowPlayer({
   length: number;
   onPlay?: () => void;
   onClock?: (seconds: number) => void;
-  seekTo?: number | null;
+  /** Pass a new object for every jump, so the same second can be asked for twice. */
+  seekTo?: ClipSeek | null;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
-  const [heard, setHeard] = useState(0);
-  const maxHeard = useRef(0);
-  const clip = Math.max(1, length);
-  const done = heard >= clip - 0.25;
+  const [position, setPosition] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [broken, setBroken] = useState(false);
+  const wanted = Math.max(1, length);
+  const clip = duration ? Math.min(wanted, duration) : wanted;
+  const from = duration ? clampStart(start, wanted, duration) : start;
+  const fromRef = useRef(from);
+  const done = position >= clip - 0.25;
 
   useEffect(() => {
-    const audio = audioRef.current;
-    if (!audio || seekTo == null) return;
-    audio.currentTime = Math.max(start, seekTo);
-    void audio.play().catch(() => undefined);
-  }, [seekTo, start]);
+    fromRef.current = from;
+  }, [from]);
 
   useEffect(() => {
     const audio = audioRef.current;
     if (!audio) return;
+    const ready = () => {
+      const seconds = mediaSeconds(audio);
+      if (seconds) setDuration(seconds);
+      setBroken(false);
+    };
+    const fail = () => {
+      setBroken(true);
+      setPlaying(false);
+    };
+    const go = () => setPlaying(!audio.paused);
+    const stop = () => setPlaying(false);
+    const yieldTo = (event: Event) => {
+      const other = event.target;
+      if (other instanceof HTMLMediaElement && other !== audio && !other.paused && !other.muted) audio.pause();
+    };
+    audio.addEventListener("loadedmetadata", ready);
+    audio.addEventListener("durationchange", ready);
+    audio.addEventListener("error", fail);
+    audio.addEventListener("play", go);
+    audio.addEventListener("pause", stop);
+    audio.addEventListener("ended", stop);
+    document.addEventListener("play", yieldTo, true);
+    // The file can load or fail before React attaches these listeners.
+    if (audio.error) fail();
+    else if (audio.readyState >= 1) ready();
+    return () => {
+      audio.removeEventListener("loadedmetadata", ready);
+      audio.removeEventListener("durationchange", ready);
+      audio.removeEventListener("error", fail);
+      audio.removeEventListener("play", go);
+      audio.removeEventListener("pause", stop);
+      audio.removeEventListener("ended", stop);
+      document.removeEventListener("play", yieldTo, true);
+    };
+  }, [src]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || !seekTo) return;
+    playFrom(audio, Math.max(fromRef.current, seekTo.at));
+  }, [seekTo]);
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio) return;
+    const end = from + clip;
+    const show = () => {
+      const atEnd = audio.ended || audio.currentTime >= end - 0.01;
+      setPosition(atEnd ? clip : Math.max(0, audio.currentTime - from));
+      onClock?.(audio.currentTime);
+    };
     const onTime = () => {
-      if (audio.currentTime < start) audio.currentTime = start;
-      const end = start + clip;
-      if (audio.currentTime > end) {
+      if (audio.currentTime < from) audio.currentTime = from;
+      if (audio.currentTime >= end && !audio.paused) {
         audio.pause();
         audio.currentTime = end;
       }
-      const seconds = Math.min(clip, Math.max(0, audio.currentTime - start));
-      if (seconds > maxHeard.current) maxHeard.current = seconds;
-      setHeard(maxHeard.current);
-      onClock?.(audio.currentTime);
+      show();
     };
     audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("seeking", onTime);
+    audio.addEventListener("seeking", show);
+    audio.addEventListener("ended", show);
     return () => {
       audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("seeking", onTime);
+      audio.removeEventListener("seeking", show);
+      audio.removeEventListener("ended", show);
     };
-  }, [start, clip, onClock]);
+  }, [from, clip, onClock]);
 
-  async function play() {
-    onPlay?.();
+  function toggle() {
     const audio = audioRef.current;
     if (!audio) return;
-    audio.currentTime = start;
-    await audio.play().catch(() => undefined);
+    if (!audio.paused && !audio.error) {
+      audio.pause();
+      return;
+    }
+    onPlay?.();
+    const at = audio.currentTime;
+    playFrom(audio, audio.ended || at < from || at >= from + clip - 0.05 ? from : at);
   }
 
   return (
-    <div className="mt-4 flex items-center gap-3">
-      <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
-      <button
-        type="button"
-        onClick={play}
-        className="grid h-11 w-11 place-items-center text-black"
-        style={{
-          background: done ? "var(--green)" : "var(--yellow)",
-          borderRadius: "50%",
-        }}
-        aria-label="Play clip"
-      >
-        ▶
-      </button>
-      <div className="min-w-0 flex-1">
-        <div className={`progress ${done ? "done" : ""}`}>
-          <span style={{ width: `${(heard / clip) * 100}%` }} />
+    <>
+      <div className="mt-4 flex items-center gap-3">
+        <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
+        <button
+          type="button"
+          onClick={toggle}
+          className="grid h-11 w-11 place-items-center text-black"
+          style={{
+            background: done ? "var(--green)" : "var(--yellow)",
+            borderRadius: "50%",
+          }}
+          aria-label={playing ? "Pause clip" : "Play clip"}
+        >
+          {playing ? "❚❚" : "▶"}
+        </button>
+        <div className="min-w-0 flex-1">
+          <div className={`progress ${done ? "done" : ""}`}>
+            <span style={{ width: `${(position / clip) * 100}%` }} />
+          </div>
+          <p className="muted mt-1 text-[11px]">
+            {clock(from)} · {position.toFixed(0)}s / {clip.toFixed(0)}s
+          </p>
         </div>
-        <p className="muted mt-1 text-[11px]">
-          {clock(start)} · {heard.toFixed(0)}s / {clip}s
-        </p>
       </div>
-    </div>
+      <ErrorNote>{broken ? "This clip won't load. Tap play to try again." : ""}</ErrorNote>
+    </>
   );
 }
