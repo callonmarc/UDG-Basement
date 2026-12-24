@@ -4,19 +4,24 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Camera,
+  Check,
   ChevronRight,
-  FlipHorizontal2,
+  Copy,
+  SwitchCamera,
+  Gauge,
   Music2,
+  Palette,
   Pause,
-  Redo2,
   Play,
   Plus,
-  RefreshCcw,
+  Redo2,
+  Scissors,
   Sparkles,
-  Undo2,
+  SplitSquareHorizontal,
   Timer,
+  Trash2,
   Type,
-  Volume2,
+  Undo2,
   VolumeX,
   X,
   Zap,
@@ -26,11 +31,26 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
-import { ClipTimeline, TextRange } from "./ClipTimeline";
+import { ClipTimeline, TimeRange } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
-import { FxTimeline } from "./FxTimeline";
-import { clampFxClip, fxAt, FX_FADE, FX_LABEL, nearestBeat, type EditFxKey, type FxClip, textAt, type ClipText } from "@/lib/fx";
+import { fxAt, FX_LABEL, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
+import {
+  clipTimeAt,
+  cutOut,
+  mixShots,
+  piece,
+  songHits,
+  spreadEffects,
+  swapShot,
+  takePlay,
+  takeSpan,
+  trimTake,
+  type ClipEffect,
+  type Shot,
+  type Speed,
+  type Take,
+} from "@/lib/mix";
 import {
   bakeClip,
   cameraStream,
@@ -61,55 +81,18 @@ import {
   TRANSITIONS,
   TRANSITION_MAX,
   TRANSITION_MIN,
-  TRANSITION_SEC,
   type TransitionDir,
   type TransitionKey,
 } from "@/lib/transitions";
 import type { Listing, Profile } from "@/lib/types";
 
 type MaxLen = 15 | 30;
-type Speed = 0.5 | 0.75 | 1 | 1.5 | 2;
-type Phase = "pick" | "live" | "count" | "rec" | "takes" | "edit";
+type Phase = "pick" | "live" | "count" | "rec" | "edit";
 type Mode = "music" | "social";
 
-type Take = {
-  id: string;
-  file: File;
-  url: string;
-  duration: number;
-  start: number;
-  length: number;
-  speed: Speed;
-  fx: FxClip[];
-  inStyle: TransitionKey;
-  outStyle: TransitionKey;
-  inLen: number;
-  outLen: number;
-  inDir: TransitionDir;
-  outDir: TransitionDir;
-  mirror: boolean;
-  zooms: ZoomMark[];
-};
-
-const CUT_DEFAULTS = {
-  inStyle: "cut" as TransitionKey,
-  outStyle: "cut" as TransitionKey,
-  inLen: TRANSITION_SEC,
-  outLen: TRANSITION_SEC,
-  inDir: "left" as TransitionDir,
-  outDir: "left" as TransitionDir,
-};
-
-type Snapshot = { takes: Take[]; text: ClipText };
-
-function takeSpan(take: Take) {
-  if (!take.duration) return Math.max(0.2, take.length);
-  return Math.min(take.length, Math.max(0.2, take.duration - take.start));
-}
-
-function takePlay(take: Take) {
-  return takeSpan(take) / (take.speed || 1);
-}
+type Tool = "cut" | "text" | "filters" | "effects" | "take" | "post";
+type CutPlace = "all" | "this" | "start" | "end";
+type Snapshot = { takes: Take[]; text: ClipText; effects: ClipEffect[]; shots: Shot[]; mixed: boolean };
 
 const TEXT_MIN = 0.5;
 const TEXT_MAX = 3;
@@ -131,8 +114,10 @@ function smoothMarkTime(_target: number, playing: boolean) {
   return markClock.shown;
 }
 
-function songOffset(takes: Take[], index: number) {
-  return takes.slice(0, index).reduce((sum, take) => sum + takeSpan(take) * (take.speed || 1), 0);
+/** Seconds into the song that a piece of the clip starts, counted from where the song was set to start. */
+function songSpot(takes: Take[], index: number, tied: boolean) {
+  const lead = tied && takes[0] ? takes[0].start / takes[0].speed : 0;
+  return lead + clipTimeAt(takes, index);
 }
 
 export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
@@ -158,7 +143,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const takeUrls = useRef(new Set<string>());
   const lastEdit = useRef({ tag: "", at: 0 });
   const recStarted = useRef(0);
-  const sheetRef = useRef<HTMLDivElement>(null);
   const mixPrep = useRef<Awaited<ReturnType<typeof mixSong>> | null>(null);
   const mixArm = useRef<Promise<Awaited<ReturnType<typeof mixSong>>> | null>(null);
   const pumpStop = useRef<() => void>(() => undefined);
@@ -166,11 +150,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const timerLabel = useRef<HTMLParagraphElement>(null);
   const recBtn = useRef<HTMLButtonElement>(null);
   const songMeter = useRef<HTMLElement>(null);
+  const trimFrom = useRef<Take[]>([]);
+  const labelTimer = useRef(0);
   const previewPaused = useRef(false);
   const pinch = useRef<{ dist: number; zoom: number } | null>(null);
   const lookRef = useRef({ id: "none" as LookId, intensity: 1, zoom: 1, digital: true, mirror: true });
   const fxRef = useRef<FxClip[]>([]);
   const takesRef = useRef<Take[]>([]);
+  const shotsRef = useRef<Shot[]>([]);
+  const mixedRef = useRef(true);
   const joinRef = useRef<{ style: TransitionKey; progress: number; mode: "in" | "out" | "join"; dir?: TransitionDir } | null>(null);
   const compareRef = useRef(false);
   const freezeRef = useRef(false);
@@ -180,14 +168,20 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const textRef = useRef<ClipText>(PLAIN_TEXT);
   const clipTime = useRef<HTMLSpanElement>(null);
   const fingers = useRef(new Map<number, { x: number; y: number }>());
-  const grip = useRef<{ mode: "move" | "size"; gap: number; size: number; dx: number; dy: number } | null>(null);
+  const grip = useRef<{ mode: "move" | "size"; gap: number; size: number; dx: number; dy: number; moved: boolean } | null>(null);
+  const swipe = useRef<{ x: number; y: number } | null>(null);
 
   const [mode, setMode] = useState<Mode | null>(null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
   const [max, setMax] = useState<MaxLen>(15);
   const [phase, setPhase] = useState<Phase>("pick");
   const [count, setCount] = useState(3);
-  const [takes, setTakes] = useState<Take[]>([]);
+  const [cuts, setTakes] = useState<Take[]>([]);
+  const [shots, setShots] = useState<Shot[]>([]);
+  /** The app is choosing the cuts. It stops as soon as someone moves one by hand. */
+  const [mixed, setMixed] = useState(true);
+  const [effects, setEffects] = useState<ClipEffect[]>([]);
+  const [shotPick, setShotPick] = useState("");
   const [activeTake, setActiveTake] = useState(0);
   const [caption, setCaption] = useState("");
   const [songUrl, setSongUrl] = useState("");
@@ -212,14 +206,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [lookId, setLookId] = useState<LookId>("none");
   const [intensity, setIntensity] = useState(1);
   const [text, setText] = useState<ClipText>(PLAIN_TEXT);
-  const [finishing, setFinishing] = useState(false);
-  const [fxOpen, setFxOpen] = useState(false);
+  const [tool, setTool] = useState<Tool | null>(null);
+  const [fxTab, setFxTab] = useState<"effects" | "transitions">("effects");
   const [fxPick, setFxPick] = useState<string | null>(null);
+  const [holding, setHolding] = useState<"" | "text" | "trash">("");
+  const [lookLabel, setLookLabel] = useState("");
   const [previewOn, setPreviewOn] = useState(true);
-  const [sheetSnap, setSheetSnap] = useState<"peek" | "mid" | "full">("mid");
-  const [transOpen, setTransOpen] = useState(false);
-  const [editTool, setEditTool] = useState<"trim" | "speed" | "filters" | "fx" | "cuts" | "text">("trim");
-  const [cutSide, setCutSide] = useState<"in" | "join" | "out">("in");
+  const [place, setPlace] = useState<CutPlace>("all");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
   const undoRef = useRef<Snapshot[]>([]);
@@ -233,7 +226,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [ramp, setRamp] = useState(false);
   const withSong = beats.filter((item) => item.fileUrl || item.previewUrl);
   const look = lookById(lookId);
-  void me;
+  // In a music video every take plays the same part of the song, so cuts stay tied to it.
+  const tied = mode === "music";
+  const takes = spreadEffects(cuts, effects);
+  const picking = takes.length > 0 && phase === "edit";
 
   lookRef.current = {
     id: lookId,
@@ -244,6 +240,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   };
   fxRef.current = takes[playingTake]?.fx ?? takes[activeTake]?.fx ?? [];
   takesRef.current = takes;
+  shotsRef.current = shots;
+  mixedRef.current = mixed;
   freezeRef.current = freeze;
   reverseRef.current = reverse;
   rampRef.current = ramp;
@@ -262,7 +260,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const onHide = () => {
       if (document.visibilityState === "hidden") hush();
       else if (songOnRef.current && phaseRef.current === "rec") mixHear.current(true);
-      else if (songOnRef.current && songRef.current && (phaseRef.current === "live" || phaseRef.current === "takes" || phaseRef.current === "edit")) {
+      else if (songOnRef.current && songRef.current && (phaseRef.current === "live" || phaseRef.current === "edit")) {
         void hearSong(songRef.current);
       }
     };
@@ -284,21 +282,20 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   }, []);
 
   useEffect(() => {
-    if (phase === "pick" || phase === "takes" || phase === "edit") return;
+    if (phase === "pick" || phase === "edit") return;
     void startCam();
     return () => stopCam();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [facing, phase === "pick" || phase === "takes" || phase === "edit"]);
+  }, [facing, phase === "pick" || phase === "edit"]);
 
   useEffect(() => {
-    if (phase !== "takes" && phase !== "edit") return;
+    if (phase !== "edit") return;
     const video = takeRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
     // The preview is shown small, so a smaller canvas looks the same and runs smoother.
     canvas.width = 540;
     canvas.height = 960;
-    video.playbackRate = takes[activeTake]?.speed || 1;
     pumpStop.current();
     const shown = () => takesRef.current[playIndexRef.current];
     const after = () => takesRef.current[playIndexRef.current + 1] ?? takesRef.current[0];
@@ -306,20 +303,16 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       const part = shown();
       if (!part) return 0;
       const before = takesRef.current.slice(0, playIndexRef.current).reduce((sum, item) => sum + takePlay(item), 0);
-      return before + Math.max(0, video.currentTime - part.start) / (part.speed || 1);
+      return before + Math.max(0, (takeRef.current?.currentTime ?? 0) - part.start) / (part.speed || 1);
     };
     pumpStop.current = startCanvasPump(video, canvas, () => ({
       mirror: Boolean(shown()?.mirror),
-      zoom: zoomAt(shown()?.zooms, video.currentTime),
+      zoom: zoomAt(shown()?.zooms, takeRef.current?.currentTime ?? 0),
       nextMirror: Boolean(after()?.mirror),
       nextZoom: zoomAt(after()?.zooms, nextRef.current?.currentTime ?? 0),
       look: lookById(lookRef.current.id),
       intensity: lookRef.current.intensity,
-      edit: compareRef.current
-        ? undefined
-        : phase === "edit" || phase === "takes"
-          ? fxAt(fxRef.current, takeRef.current?.currentTime ?? 0)
-          : undefined,
+      edit: compareRef.current ? undefined : fxAt(fxRef.current, takeRef.current?.currentTime ?? 0),
       next: joinRef.current?.mode === "join" ? nextRef.current : undefined,
       nextEdit: nextRef.current ? fxAt(after()?.fx, nextRef.current.currentTime) : undefined,
       transition: joinRef.current ?? undefined,
@@ -327,19 +320,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       text: grip.current ? textRef.current : textAt(textRef.current, clipNow()),
       mark: `UDG  @${me.username}`,
       time: smoothMarkTime(0, !previewPaused.current),
-    }));
+    }), "screen", () => takeRef.current);
     return () => {
       pumpStop.current();
       pumpStop.current = () => undefined;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, activeTake, takes[activeTake]?.url, takes[activeTake]?.speed, previewEpoch]);
+  }, [phase, previewEpoch]);
 
   useEffect(() => {
-    if (phase !== "edit" && phase !== "takes") return;
-    const video = takeRef.current;
-    const incoming = nextRef.current;
-    if (!video) return;
+    if (phase !== "edit") return;
+    if (!takeRef.current) return;
     let dead = false;
     void seqJump;
     const landed = (node: HTMLVideoElement) =>
@@ -355,7 +346,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const playFrom = async (takeIndex: number, from?: number | null) => {
       const list = takesRef.current;
       const current = list[takeIndex];
-      if (!current || dead) return;
+      const video = takeRef.current;
+      const incoming = nextRef.current;
+      if (!current || !video || dead) return;
       const entry = Math.max(current.start, Math.min(from ?? current.start, current.start + takeSpan(current) - 0.05));
       const sameFile = video.src === current.url;
       playIndexRef.current = takeIndex;
@@ -381,7 +374,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       joinRef.current = null;
       const song = songRef.current;
       if (song && songUrl && songOnRef.current) {
-        void cueSong(song, songStart + songOffset(takesRef.current, takeIndex) + Math.max(0, entry - current.start), current.speed || 1);
+        const spot = songStart + songSpot(takesRef.current, takeIndex, tied) + Math.max(0, entry - current.start) / current.speed;
+        // A cut must not be heard, so a song that's already in the right place is left alone.
+        if (song.paused || Math.abs(song.currentTime - spot) > 0.35) void cueSong(song, spot, 1);
       } else {
         holdSong(song);
       }
@@ -394,11 +389,31 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         ? joinStyle(current.outStyle, following.inStyle)
         : current.outStyle;
       const outDir = current.outDir || following?.inDir || "left";
-      if (incoming && following && outStyle !== "cut") {
-        if (incoming.src !== following.url) incoming.src = following.url;
-        incoming.playbackRate = following.speed || 1;
+      const upNext = following ?? list[0];
+      const onward =
+        upNext.url === current.url && Math.abs(upNext.start - current.start - takeSpan(current)) < 0.12 && outStyle === "cut";
+      // With the song covering the sound, the next piece waits in the second video and is on screen the
+      // moment the cut comes. Phones won't let a second video start with its own sound, so that case reloads.
+      const relay = Boolean(incoming && video.muted && !onward);
+      if (incoming && (relay || (following && outStyle !== "cut"))) {
+        const loaded = incoming.src === upNext.url;
+        if (!loaded) incoming.src = upNext.url;
+        incoming.playbackRate = upNext.speed || 1;
         incoming.muted = true;
-        incoming.currentTime = following.start;
+        incoming.currentTime = upNext.start;
+        // iPhones load nothing until a video has been played once.
+        if (!loaded) {
+          void incoming
+            .play()
+            .then(() => {
+              if (nextRef.current !== incoming) return;
+              incoming.pause();
+              incoming.currentTime = upNext.start;
+            })
+            .catch(() => undefined);
+        }
+      }
+      if (incoming && following && outStyle !== "cut") {
         await new Promise<void>((resolve) => {
           if (incoming.readyState >= 2) {
             resolve();
@@ -427,12 +442,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           if (video.paused) void video.play().catch(() => undefined);
           const liveTake = takesRef.current[takeIndex] ?? current;
           const tape = fxAt(liveTake.fx, video.currentTime).tape;
-          const rate = (liveTake.speed || 1) * (songUrl && songOnRef.current ? 1 : 1 - tape * 0.55);
+          const withSong = Boolean(song && songUrl && songOnRef.current);
+          const want =
+            songStart + songSpot(takesRef.current, takeIndex, tied) + Math.max(0, video.currentTime - liveTake.start) / liveTake.speed;
+          // The picture catches up to the song in tiny steps nobody can see. The song never skips.
+          const late = withSong && song && !song.paused ? song.currentTime - want : 0;
+          const nudge = Math.abs(late) > 0.03 && Math.abs(late) < 0.55 ? Math.max(-0.12, Math.min(0.12, late * 0.8)) : 0;
+          const rate = (liveTake.speed || 1) * (withSong ? 1 + nudge : 1 - tape * 0.55);
           if (!rampRef.current && Math.abs(video.playbackRate - rate) > 0.01) video.playbackRate = rate;
           const liveEnd = liveTake.start + takeSpan(liveTake);
           if (video.currentTime < liveTake.start) video.currentTime = liveTake.start;
           const played = (video.currentTime - liveTake.start) / (liveTake.speed || 1);
-          const heard = Math.max(0, video.currentTime - liveTake.start);
           const span = takePlay(liveTake);
           if (openIn && current.inStyle !== "cut" && played < inLen) {
             joinRef.current = { style: current.inStyle, progress: played / inLen, mode: "in", dir: current.inDir };
@@ -454,9 +474,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             joinRef.current = null;
           }
           if (song && songUrl && songOnRef.current) {
-            if (song.playbackRate !== (liveTake.speed || 1)) song.playbackRate = liveTake.speed || 1;
-            const want = songStart + songOffset(takesRef.current, takeIndex) + heard;
-            const seqEnd = songStart + takesRef.current.reduce((sum, item) => sum + takeSpan(item) * (item.speed || 1), 0);
+            if (song.playbackRate !== 1) song.playbackRate = 1;
+            const seqEnd = songStart + songSpot(takesRef.current, takesRef.current.length, tied);
             if (want >= seqEnd - 0.03) holdSong(song, seqEnd);
             else {
               if (song.paused) void hearSong(song);
@@ -476,6 +495,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       });
       if (dead) return;
       const nextIndex = takeIndex + 1 < list.length ? takeIndex + 1 : 0;
+      const ready = takesRef.current[nextIndex];
+      if (relay && incoming && video.muted && ready && incoming.src === ready.url && incoming.readyState >= 2 && !incoming.seeking) {
+        video.pause();
+        takeRef.current = incoming;
+        nextRef.current = video;
+        joinRef.current = null;
+      }
       void playFrom(nextIndex);
     };
     const from = startAt.current;
@@ -484,8 +510,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     return () => {
       dead = true;
       joinRef.current = null;
-      video.pause();
-      incoming?.pause();
+      takeRef.current?.pause();
+      nextRef.current?.pause();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, seqJump, takes.map((take) => `${take.id}:${take.url}:${take.inStyle}:${take.outStyle}:${take.inLen}:${take.outLen}:${take.inDir}:${take.outDir}`).join("|"), songUrl, songStart]);
@@ -520,7 +546,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     let raf = 0;
     const step = (now: number) => {
       const p = ((now - started) / 3200) % 1;
-      video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
+      if (takeRef.current) takeRef.current.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
       raf = window.requestAnimationFrame(step);
     };
     raf = window.requestAnimationFrame(step);
@@ -541,11 +567,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     }
     setSongLive(true);
     if (phase === "live") {
-      void cueSong(song, songStart + songOffset(takesRef.current, takesRef.current.length), 1);
+      void cueSong(song, recordFrom(), 1);
       return;
     }
     if (phase === "count") {
-      holdSong(song, songStart + songOffset(takesRef.current, takesRef.current.length));
+      holdSong(song, recordFrom());
       return;
     }
     if (phase === "rec") {
@@ -553,7 +579,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       if (!songOn) holdSong(song);
       return;
     }
-    if (phase === "takes" || phase === "edit") {
+    if (phase === "edit") {
       if (!previewOn || freeze) {
         holdSong(song);
         return;
@@ -561,11 +587,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       const index = playIndexRef.current;
       const current = takesRef.current[index];
       const video = takeRef.current;
-      const heard = current && video ? Math.max(0, video.currentTime - current.start) : 0;
-      void cueSong(song, songStart + songOffset(takesRef.current, index) + heard, current?.speed || 1);
+      const heard = current && video ? Math.max(0, video.currentTime - current.start) / current.speed : 0;
+      void cueSong(song, songStart + songSpot(takesRef.current, index, tied) + heard, 1);
       return;
     }
     song.pause();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, songUrl, songStart, songsOpen, songOn, previewOn, freeze]);
 
   useEffect(() => {
@@ -574,39 +601,33 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const tick = () => {
       const song = songRef.current;
       const meter = songMeter.current;
-      const offset = songOffset(takesRef.current, takesRef.current.length);
-      const rate = phase === "rec" ? speed : 1;
-      const windowLen = max * rate;
+      const from = recordFrom();
       const played =
         phase === "rec"
-          ? Math.max(0, ((performance.now() - recStarted.current) / 1000) * rate)
+          ? Math.max(0, (performance.now() - recStarted.current) / 1000 / speed)
           : song && songUrl && songOn
-            ? Math.max(0, song.currentTime - songStart - offset)
+            ? Math.max(0, song.currentTime - from)
             : 0;
-      if (meter) meter.style.transform = `scaleX(${Math.min(1, played / Math.max(0.2, windowLen))})`;
-      if (phase === "live" && song && songOn && song.currentTime >= songStart + offset + max - 0.03) {
-        holdSong(song, songStart + offset + max);
-      }
-      if (phase === "rec" && song && song.currentTime >= songStart + offset + max * rate - 0.03) {
-        holdSong(song, songStart + offset + max * rate);
-      }
+      if (meter) meter.style.transform = `scaleX(${Math.min(1, played / max)})`;
+      if (phase !== "count" && song && songOn && song.currentTime >= from + max - 0.03) holdSong(song, from + max);
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, songUrl, songOn, songStart, max, speed]);
 
   useEffect(() => {
-    if (phase !== "takes" && phase !== "edit") return;
+    if (phase !== "edit") return;
     const song = songRef.current;
     if (!song || !songUrl || !songOn) return;
-    const end = songStart + takesRef.current.reduce((sum, take) => sum + takeSpan(take) * (take.speed || 1), 0);
+    const end = songStart + songSpot(takesRef.current, takesRef.current.length, tied);
     const onTime = () => {
       if (song.currentTime >= end - 0.03) holdSong(song, end);
     };
     song.addEventListener("timeupdate", onTime);
     return () => song.removeEventListener("timeupdate", onTime);
-  }, [phase, songUrl, songOn, songStart, takes]);
+  }, [phase, songUrl, songOn, songStart, cuts, tied]);
 
   useEffect(() => {
     if (songUrl) void decodeSong(songUrl);
@@ -615,6 +636,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   useEffect(() => {
     if (takeRef.current) takeRef.current.muted = Boolean(songUrl && songOn);
   }, [songUrl, songOn, phase]);
+
+  /** Where in the song the next recording begins. */
+  function recordFrom() {
+    return tied ? songStart : songStart + songSpot(takesRef.current, takesRef.current.length, false);
+  }
 
   async function startCam() {
     setCamError("");
@@ -686,8 +712,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       mixArm.current = null;
       return;
     }
-    const songAt = songStart + songOffset(takesRef.current, takesRef.current.length);
-    const pending = mixSong(cam, songUrl && songOn ? songUrl : "", songAt, speed);
+    // For slow motion the song plays fast while filming, so it is back to normal in the clip.
+    const pending = mixSong(cam, songUrl && songOn ? songUrl : "", recordFrom(), 1 / speed);
     mixArm.current = pending;
     const mixed = await pending;
     if (mixArm.current === pending) mixPrep.current = mixed;
@@ -700,24 +726,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     recRef.current = null;
     mixHear.current(false);
     holdSong(songRef.current);
-  }
-
-  function toggleSong() {
-    if (!songUrl) {
-      setSongsOpen(true);
-      return;
-    }
-    const next = !songOnRef.current;
-    songOnRef.current = next;
-    setSongOn(next);
-    setSongLive(next);
-    if (!next) {
-      holdSong(songRef.current);
-      mixHear.current(false);
-      return;
-    }
-    mixHear.current(phaseRef.current === "rec");
-    if (phaseRef.current !== "rec" && songRef.current) void hearSong(songRef.current);
   }
 
   async function applyZoom(next: number) {
@@ -751,7 +759,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       return;
     }
     if (!camRef.current) await startCam();
-    holdSong(songRef.current, songStart + songOffset(takesRef.current, takesRef.current.length));
+    holdSong(songRef.current, recordFrom());
     await armMix();
     void beginRec();
   }
@@ -771,7 +779,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   }
 
   async function beginCount() {
-    if ((phase !== "live" && phase !== "takes") || !camRef.current) {
+    if ((phase !== "live") || !camRef.current) {
       setPhase("live");
       await startCam();
       if (!camRef.current) return;
@@ -779,7 +787,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setError("");
     setCount(3);
     setPhase("count");
-    holdSong(songRef.current, songStart + songOffset(takesRef.current, takesRef.current.length));
+    holdSong(songRef.current, recordFrom());
     void armMix();
     let n = 3;
     const id = window.setInterval(() => {
@@ -800,8 +808,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       return;
     }
     const song = songUrl && songOn ? songRef.current : null;
-    const songAt = songStart + songOffset(takes, takes.length);
-    const mixed = mixPrep.current ?? (mixArm.current ? await mixArm.current : await mixSong(cam, song ? songUrl : "", songAt, speed));
+    const songAt = recordFrom();
+    const mixed = mixPrep.current ?? (mixArm.current ? await mixArm.current : await mixSong(cam, song ? songUrl : "", songAt, 1 / speed));
     mixPrep.current = null;
     mixArm.current = null;
     mixClose.current = mixed.close;
@@ -832,43 +840,51 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       const url = URL.createObjectURL(file);
       takeUrls.current.add(url);
       const duration = await measureDuration(url, elapsed);
-      addTake({
-        id: crypto.randomUUID(),
-        file,
-        url,
-        duration,
-        start: 0,
-        length: Math.min(max, duration),
-        speed,
-        fx: [],
-        ...CUT_DEFAULTS,
-        mirror,
-        zooms,
-      });
+      addShot({ id: crypto.randomUUID(), file, url, duration, speed, mirror, zooms });
     };
     recRef.current = rec;
     rec.start(200);
     mixed.start();
     mixed.hear(Boolean(song));
-    if (song && !mixed.monitored) void cueSong(song, songAt, speed);
+    if (song && !mixed.monitored) void cueSong(song, songAt, 1 / speed);
     else holdSong(songRef.current);
     recStarted.current = performance.now();
     setPhase("rec");
     const started = recStarted.current;
     timer.current = window.setInterval(() => {
       const sec = (performance.now() - started) / 1000;
-      if (timerLabel.current) timerLabel.current.textContent = `${clock(sec)} / ${clock(max)}`;
-      if (recBtn.current) recBtn.current.style.setProperty("--p", String(Math.min(100, (sec / max) * 100)));
-      if (sec >= max) stopRec();
+      if (timerLabel.current) timerLabel.current.textContent = `${clock(sec / speed)} / ${clock(max)}`;
+      if (recBtn.current) recBtn.current.style.setProperty("--p", String(Math.min(100, (sec / speed / max) * 100)));
+      if (sec >= max * speed) stopRec();
     }, 80);
   }
 
-  function addTake(take: Take) {
-    const next = [...takesRef.current, take];
-    setTakes(next);
-    setActiveTake(next.length - 1);
-    setEditTool("trim");
+  /** Finds the song's hits, so cuts land on them. */
+  async function hits() {
+    const buffer = songUrl ? await decodeSong(songUrl) : null;
+    return buffer ? songHits(buffer, songStart, max) : [];
+  }
+
+  async function addShot(shot: Shot) {
+    const all = [...shotsRef.current, shot];
+    if (shotsRef.current.length > 0) rememberTakes();
+    setShots(all);
     setPreviewOn(true);
+    setTool(null);
+    if (tied) {
+      if (mixedRef.current) {
+        setTakes(mixShots(all, max, await hits(), songBpm, takesRef.current));
+        setActiveTake(0);
+      } else {
+        setShotPick(shot.id);
+        setTool("take");
+      }
+    } else {
+      setTakes([...takesRef.current, piece(shot, 0, Math.min(max, shot.duration / shot.speed))]);
+      setActiveTake(takesRef.current.length);
+    }
+    startAt.current = null;
+    setSeqJump((n) => n + 1);
     setPhase("edit");
   }
 
@@ -884,28 +900,21 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       setError("This phone can't open that video. Try an mp4 or mov.");
       return;
     }
-    addTake({
-      id: crypto.randomUUID(),
-      file,
-      url,
-      duration,
-      start: 0,
-      length: Math.min(max, duration),
-      speed: 1,
-      fx: [],
-      ...CUT_DEFAULTS,
-      mirror: false,
-      zooms: [],
-    });
+    if (!mode) setMode("social");
+    void addShot({ id: crypto.randomUUID(), file, url, duration, speed: 1, mirror: false, zooms: [] });
   }
 
   function anotherTake() {
+    setTool(null);
     setPhase("live");
   }
 
   function snapshotTakes(): Snapshot {
     return {
       text: textRef.current,
+      effects,
+      shots: shotsRef.current,
+      mixed: mixedRef.current,
       takes: takesRef.current.map((take) => ({ ...take, fx: take.fx.map((clip) => ({ ...clip })) })),
     };
   }
@@ -923,14 +932,21 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setCanRedo(false);
   }
 
+  function restore(from: Snapshot) {
+    setTakes(from.takes);
+    setText(from.text);
+    setEffects(from.effects);
+    setShots(from.shots);
+    setMixed(from.mixed);
+    setActiveTake((index) => Math.min(index, Math.max(0, from.takes.length - 1)));
+  }
+
   function undoEdit() {
     const previous = undoRef.current.pop();
     if (!previous) return;
     lastEdit.current.tag = "";
     redoRef.current.push(snapshotTakes());
-    setTakes(previous.takes);
-    setText(previous.text);
-    setActiveTake((index) => Math.min(index, Math.max(0, previous.takes.length - 1)));
+    restore(previous);
     setCanUndo(undoRef.current.length > 0);
     setCanRedo(true);
   }
@@ -939,20 +955,87 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const next = redoRef.current.pop();
     if (!next) return;
     undoRef.current.push(snapshotTakes());
-    setTakes(next.takes);
-    setText(next.text);
-    setActiveTake((index) => Math.min(index, Math.max(0, next.takes.length - 1)));
+    restore(next);
     setCanUndo(true);
     setCanRedo(redoRef.current.length > 0);
   }
 
-  function dropTake(id: string) {
-    rememberTakes();
-    const next = takes.filter((take) => take.id !== id);
-    // The file stays open until the editor closes, so undo can bring the part back.
+  /** Changes the cuts by hand, which stops the app from redoing them on the next take. */
+  function setCuts(next: Take[], active = activeTake) {
+    setMixed(false);
     setTakes(next);
-    setActiveTake(Math.max(0, Math.min(activeTake, next.length - 1)));
-    if (next.length === 0) setPhase(mode ? "live" : "pick");
+    setActiveTake(Math.max(0, Math.min(active, next.length - 1)));
+  }
+
+  function dropPart() {
+    if (takes.length < 2) return;
+    rememberTakes();
+    const left = cutOut(takes, activeTake, tied);
+    setCuts(left);
+    if (!tied) setShots(shots.filter((shot) => left.some((item) => item.shotId === shot.id)));
+  }
+
+  async function dropShot(id: string) {
+    const left = shots.filter((shot) => shot.id !== id);
+    setTool(null);
+    if (left.length === 0) {
+      if (!window.confirm("Delete your only take and start over?")) return;
+      startOver();
+      return;
+    }
+    rememberTakes();
+    // The file stays open until the editor closes, so undo can bring the take back.
+    setShots(left);
+    if (!tied) setTakes(takes.filter((take) => take.shotId !== id));
+    else if (takes.some((take) => take.shotId === id)) {
+      setMixed(true);
+      setTakes(mixShots(left, max, await hits(), songBpm, takes));
+    }
+    setActiveTake(0);
+  }
+
+  function keepOnly(shot: Shot) {
+    rememberTakes();
+    setCuts([piece(shot, 0, Math.min(max, shot.duration / shot.speed))], 0);
+    setTool(null);
+  }
+
+  async function mixAgain() {
+    rememberTakes();
+    setMixed(true);
+    setTakes(mixShots(shots, max, await hits(), songBpm, takes));
+    setActiveTake(0);
+    setTool(null);
+  }
+
+  function showShot(shot: Shot) {
+    const next = take && swapShot(take, shot);
+    if (!next) {
+      setError("That take stops before this part of the song.");
+      return;
+    }
+    setError("");
+    rememberTakes();
+    setCuts(takes.map((item, i) => (i === activeTake ? next : item)));
+    startAt.current = null;
+    setPreviewOn(true);
+  }
+
+  function onTrim(edge: "start" | "end", by: number, step: "begin" | "drag" | "end") {
+    if (step === "begin") {
+      rememberTakes();
+      trimFrom.current = takesRef.current;
+      scrubStart();
+    }
+    const next = trimTake(trimFrom.current, activeTake, edge, by, tied);
+    const part = next[activeTake];
+    const at = edge === "start" ? part.start : part.start + takeSpan(part) - 0.05;
+    if (by !== 0) setCuts(next);
+    if (step === "end") {
+      scrubEnd(edge === "start" ? at : Math.max(part.start, at - part.speed));
+      return;
+    }
+    seekTake(at);
   }
 
   function moveTake(from: number, to: number) {
@@ -960,17 +1043,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const next = [...takes];
     const [held] = next.splice(from, 1);
     next.splice(to, 0, held);
-    setTakes(next);
-    setActiveTake(to);
+    setCuts(next, to);
   }
 
   function copyTake() {
     const current = takes[activeTake];
     if (!current) return;
     rememberTakes();
-    const copy: Take = { ...current, id: crypto.randomUUID(), fx: current.fx.map((clip) => ({ ...clip, id: crypto.randomUUID() })) };
-    setTakes([...takes.slice(0, activeTake + 1), copy, ...takes.slice(activeTake + 1)]);
-    setActiveTake(activeTake + 1);
+    const copy: Take = { ...current, id: crypto.randomUUID(), fx: [] };
+    setCuts([...takes.slice(0, activeTake + 1), copy, ...takes.slice(activeTake + 1)], activeTake + 1);
   }
 
   function splitTake() {
@@ -985,69 +1066,59 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const at = playhead > start + 0.35 && playhead < end - 0.35 ? playhead : start + (end - start) / 2;
     if (end - start < 0.8) return;
     rememberTakes();
-    const head: Take = { ...current, id: crypto.randomUUID(), length: at - start, outStyle: "cut", fx: current.fx.map((clip) => ({ ...clip })) };
+    const head: Take = { ...current, id: crypto.randomUUID(), length: at - start, outStyle: "cut" };
     const tail: Take = {
       ...current,
       id: crypto.randomUUID(),
       start: at,
       length: end - at,
       inStyle: "cut",
-      fx: current.fx.map((clip) => ({ ...clip })),
     };
-    setTakes((list) => list.flatMap((take, i) => (i === index ? [head, tail] : [take])));
-    setActiveTake(index + 1);
+    setCuts(takes.flatMap((item, i) => (i === index ? [head, tail] : [item])), index + 1);
+    startAt.current = at;
   }
 
-  function retakeAll() {
-    if (!window.confirm("Start over? This deletes every part you filmed.")) return;
+  function startOver() {
     undoRef.current = [];
     redoRef.current = [];
     setCanUndo(false);
     setCanRedo(false);
     setTakes([]);
+    setShots([]);
+    setMixed(true);
+    setEffects([]);
     setText(PLAIN_TEXT);
-    setFinishing(false);
+    setTool(null);
     setActiveTake(0);
     setPhase("live");
   }
 
-  function patchTake(partial: Partial<Take>, tag = "") {
-    rememberTakes(tag);
-    setTakes((list) => list.map((take, i) => (i === activeTake ? { ...take, ...partial } : take)));
+  function setPartSpeed(value: Speed) {
+    rememberTakes();
+    setCuts(takes.map((item, i) => (i === activeTake ? { ...item, speed: value } : item)));
   }
 
-  function addFx(key: EditFxKey) {
-    const current = takes[activeTake];
-    if (!current) return;
-    const duration = current.duration || current.length || max;
-    const start = Math.min(takeRef.current?.currentTime ?? current.start, Math.max(0, duration - 0.4));
-    const clip = clampFxClip(
-      {
-        id: crypto.randomUUID(),
-        key,
-        amount: 0.8,
-        fade: FX_FADE,
-        start,
-        end: Math.min(duration, start + Math.max(1.2, duration * 0.4)),
-      },
-      duration,
-    );
-    patchTake({ fx: [...current.fx, clip] });
-    setFxPick(clip.id);
+  function tapEffect(key: EditFxKey) {
+    const on = effects.find((item) => item.key === key);
+    if (on && fxPick !== on.id) {
+      setFxPick(on.id);
+      return;
+    }
+    rememberTakes();
+    if (on) {
+      setEffects(effects.filter((item) => item !== on));
+      setFxPick(null);
+      return;
+    }
+    const added = { id: crypto.randomUUID(), key, amount: 0.8, from: 0, to: null };
+    setEffects([...effects, added]);
+    setFxPick(added.id);
+    setPreviewOn(true);
   }
 
-  function patchFx(id: string, next: FxClip, tag = "") {
-    const current = takes[activeTake];
-    if (!current) return;
-    const duration = current.duration || current.length || max;
-    patchTake({ fx: current.fx.map((clip) => (clip.id === id ? clampFxClip(next, duration) : clip)) }, tag);
-  }
-
-  function dropFx(id: string) {
-    const current = takes[activeTake];
-    if (!current) return;
-    patchTake({ fx: current.fx.filter((clip) => clip.id !== id) });
-    setFxPick((picked) => (picked === id ? null : picked));
+  function patchEffect(partial: Partial<ClipEffect>, tag: string) {
+    rememberTakes(`${tag}:${fxPick}`);
+    setEffects((list) => list.map((item) => (item.id === fxPick ? { ...item, ...partial } : item)));
   }
 
   /** Seeks one at a time and always lands on the latest spot, so a fast drag never falls behind. */
@@ -1102,59 +1173,49 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     router.push("/clips");
   }
 
-  function songTimeAt(takeIndex: number, videoTime: number) {
-    const current = takes[takeIndex];
-    if (!current) return songStart;
-    return songStart + songOffset(takes, takeIndex) + Math.max(0, videoTime - current.start);
+  /** The part whose ending (or opening, for the start) a transition belongs to. */
+  function cutAt(where: CutPlace) {
+    if (where === "start") return 0;
+    if (where === "end") return takes.length - 1;
+    return Math.max(0, Math.min(activeTake, takes.length - 2));
   }
 
-  function snapFxToBeat() {
-    const current = takes[activeTake];
-    const clip = current?.fx.find((item) => item.id === fxPick);
-    if (!current || !clip || songBpm <= 0) return;
-    const length = clip.end - clip.start;
-    const beat = nearestBeat(songTimeAt(activeTake, clip.start), songStart, songBpm);
-    const start = current.start + (beat - songStart - songOffset(takes, activeTake));
-    patchFx(clip.id, { ...clip, start, end: start + length });
-  }
-
-  function snapCutToBeat() {
-    const current = takes[activeTake];
-    if (!current || songBpm <= 0 || !current.duration) return;
-    const end = current.start + takeSpan(current);
-    const beat = nearestBeat(songTimeAt(activeTake, end), songStart, songBpm);
-    const nextEnd = current.start + (beat - songStart - songOffset(takes, activeTake));
-    const length = Math.min(current.duration - current.start, Math.max(0.4, nextEnd - current.start));
-    patchTake({ length });
-    startAt.current = Math.max(current.start, current.start + length - 1);
-    setSeqJump((n) => n + 1);
-  }
-
-  function previewCut(which: "in" | "join" | "out") {
-    const current = takes[activeTake];
-    if (!current) return;
-    const span = takePlay(current);
-    const len = cutLength(which === "in" ? current.inLen : current.outLen, span);
-    const at = which === "in" ? current.start : current.start + takeSpan(current) - len * (current.speed || 1);
-    // Start a moment early so the cut can be seen coming.
-    startAt.current = Math.max(current.start, which === "in" ? at : at - 0.6);
-    setPreviewOn(true);
-    setSeqJump((n) => n + 1);
-  }
-
-  function setJoin(style: TransitionKey) {
-    const current = takes[activeTake];
-    const next = takes[activeTake + 1];
-    if (!current) return;
-    rememberTakes();
-    setTakes((list) =>
-      list.map((take, index) => {
-        if (index === activeTake) return { ...take, outStyle: style };
-        if (next && index === activeTake + 1) return { ...take, inStyle: style };
-        return take;
+  function setTransition(partial: { style?: TransitionKey; len?: number; dir?: TransitionDir }, tag = "") {
+    rememberTakes(tag);
+    const at = cutAt(where);
+    const into = (item: Take): Take => ({
+      ...item,
+      inStyle: partial.style ?? item.inStyle,
+      inLen: partial.len ?? item.inLen,
+      inDir: partial.dir ?? item.inDir,
+    });
+    const outOf = (item: Take): Take => ({
+      ...item,
+      outStyle: partial.style ?? item.outStyle,
+      outLen: partial.len ?? item.outLen,
+      outDir: partial.dir ?? item.outDir,
+    });
+    setTakes(
+      takes.map((item, i) => {
+        if (where === "start") return i === 0 ? into(item) : item;
+        if (where === "end") return i === at ? outOf(item) : item;
+        const every = where === "all";
+        let next = item;
+        if (i < takes.length - 1 && (every || i === at)) next = outOf(next);
+        if (i > 0 && (every || i === at + 1)) next = into(next);
+        return next;
       }),
     );
-    previewCut("join");
+    if (partial.len === undefined) previewCut();
+  }
+
+  /** Starts a moment early so the cut can be seen coming. */
+  function previewCut() {
+    const index = cutAt(where);
+    const current = takes[index];
+    const len = cutLength(current.outLen, takePlay(current)) * current.speed;
+    setPreviewOn(true);
+    jumpTake(index, where === "start" ? current.start : Math.max(current.start, current.start + takeSpan(current) - len - 0.6));
   }
 
   function jumpTake(index: number, time?: number) {
@@ -1175,26 +1236,34 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
   }
 
-  /** With the text tool open, the words can be dragged around, or pinched bigger and smaller. */
+  function pickLook(id: LookId) {
+    setLookId(id);
+    setLookLabel(lookById(id).label);
+    window.clearTimeout(labelTimer.current);
+    labelTimer.current = window.setTimeout(() => setLookLabel(""), 900);
+  }
+
+  /** Everything happens on the video: drag or pinch the words, swipe for a filter, tap to pause. */
   function pressCanvas(event: React.PointerEvent<HTMLCanvasElement>) {
     if (phase !== "edit" || busy) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     const spot = canvasSpot(event);
     fingers.current.set(event.pointerId, spot);
-    if (editTool === "text" && !finishing && text.body.trim()) {
+    if (tool !== "post" && textShown()) {
       const pair = [...fingers.current.values()];
-      const near = Math.abs(spot.y - text.y) < 0.05 + 0.03 * text.size;
       if (pair.length === 2) {
         window.clearTimeout(press.current);
         press.current = 0;
-        grip.current = { mode: "size", gap: fingerGap(pair), size: text.size, dx: 0, dy: 0 };
+        swipe.current = null;
+        grip.current = { mode: "size", gap: fingerGap(pair), size: text.size, dx: 0, dy: 0, moved: true };
         return;
       }
-      if (near) {
-        grip.current = { mode: "move", gap: 0, size: text.size, dx: text.x - spot.x, dy: text.y - spot.y };
+      if (Math.abs(spot.y - text.y) < 0.03 + 0.03 * text.size && Math.abs(spot.x - text.x) < 0.45) {
+        grip.current = { mode: "move", gap: 0, size: text.size, dx: text.x - spot.x, dy: text.y - spot.y, moved: false };
         return;
       }
     }
+    swipe.current = spot;
     window.clearTimeout(press.current);
     press.current = window.setTimeout(() => {
       press.current = 0;
@@ -1202,12 +1271,26 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     }, 220);
   }
 
+  function textShown() {
+    return Boolean(text.body.trim()) && (tool === "text" || Boolean(textAt(textRef.current, playhead())));
+  }
+
+  function playhead() {
+    const index = playIndexRef.current;
+    const part = takes[index];
+    if (!part) return 0;
+    return clipTimeAt(takes, index) + Math.max(0, (takeRef.current?.currentTime ?? 0) - part.start) / part.speed;
+  }
+
   function dragCanvas(event: React.PointerEvent<HTMLCanvasElement>) {
     if (!fingers.current.has(event.pointerId)) return;
     const spot = canvasSpot(event);
-    fingers.current.set(event.pointerId, spot);
+    const from = fingers.current.get(event.pointerId);
     const held = grip.current;
     if (!held) return;
+    if (held.mode === "move" && !held.moved && from && Math.hypot(spot.x - from.x, spot.y - from.y) < 0.012) return;
+    held.moved = true;
+    fingers.current.set(event.pointerId, spot);
     if (held.mode === "size") {
       const pair = [...fingers.current.values()];
       if (pair.length < 2 || !held.gap) return;
@@ -1218,14 +1301,32 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const snap = (value: number) => (Math.abs(value - 0.5) < 0.02 ? 0.5 : value);
     const keep = (value: number) => Math.min(0.96, Math.max(0.04, value));
     patchText({ x: snap(keep(spot.x + held.dx)), y: snap(keep(spot.y + held.dy)) }, "text-drag");
+    setHolding(spot.y > 0.88 && Math.abs(spot.x - 0.5) < 0.2 ? "trash" : "text");
   }
 
   function releaseCanvas(event: React.PointerEvent<HTMLCanvasElement>, tapped: boolean) {
     fingers.current.delete(event.pointerId);
     compareRef.current = false;
-    if (grip.current) {
+    setHolding("");
+    const held = grip.current;
+    if (held) {
       if (fingers.current.size === 0) grip.current = null;
+      if (holding === "trash" && tapped) setText(PLAIN_TEXT);
+      else if (!held.moved && tapped) setTool("text");
       return;
+    }
+    const from = swipe.current;
+    swipe.current = null;
+    const spot = canvasSpot(event);
+    if (from && tapped && phase === "edit" && !busy && tool !== "post") {
+      const across = spot.x - from.x;
+      if (Math.abs(across) > 0.15 && Math.abs(across) > Math.abs(spot.y - from.y) * 1.2) {
+        const at = LOOKS.findIndex((item) => item.id === lookId);
+        pickLook(LOOKS[(at + (across < 0 ? 1 : -1) + LOOKS.length) % LOOKS.length].id);
+        window.clearTimeout(press.current);
+        press.current = 0;
+        return;
+      }
     }
     if (tapped && press.current && phase === "edit" && !busy) setPreviewOn((on) => !on);
     window.clearTimeout(press.current);
@@ -1270,7 +1371,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           freeze,
           ramp,
           songUrl: songUrl && songOn ? songUrl : undefined,
-          songStart,
+          songStart: songStart + songSpot(takes, 0, tied),
+          mute: tied,
           mark: `UDG  @${me.username}`,
           onProgress: (ratio) => setProgress(Math.round(ratio * 100)),
         });
@@ -1292,7 +1394,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           kind: "triller",
           clipUrl,
           startSecond: baked ? 0 : Math.floor(first.start),
-          clipSeconds: baked ? Math.max(1, Math.ceil(takes.reduce((n, take) => n + takePlay(take), 0))) : Math.max(1, Math.round(windowLen)),
+          clipSeconds: baked ? Math.max(1, Math.ceil(clipLength)) : Math.max(1, Math.round(windowLen)),
           song: songName,
         }),
       });
@@ -1307,7 +1409,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     }
   }
 
-  const clipLength = Math.max(0.3, takes.reduce((sum, item) => sum + takePlay(item), 0));
+  const clipLength = Math.max(0.3, clipTimeAt(takes, takes.length));
   // Trimming can leave the clip shorter than the text's own times.
   const textFrom = Math.min(text.from, Math.max(0, clipLength - 0.3));
   const textSpan = { from: textFrom, to: text.to === null || text.to >= clipLength ? null : Math.max(textFrom + 0.3, text.to) };
@@ -1320,20 +1422,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     start: item.start,
     span: takeSpan(item),
     speed: item.speed,
+    label: shots.length > 1 ? String(shots.findIndex((shot) => shot.id === item.shotId) + 1) : "",
   }));
   const live = phase === "live" || phase === "count" || phase === "rec";
   const take = takes[activeTake];
-  const cutSideNow =
-    activeTake === 0 && takes.length === 1
-      ? cutSide === "out"
-        ? "out"
-        : "in"
-      : activeTake === 0
-        ? "in"
-        : activeTake < takes.length - 1
-          ? "join"
-          : "out";
-  const windowLen = take?.duration ? Math.min(take.length, take.duration) : take?.length ?? max;
+  const where: CutPlace = takes.length > 1 ? place : place === "end" ? "end" : "start";
+  const cutTake = takes[cutAt(where)];
+  const cutStyle = where === "start" ? cutTake?.inStyle : cutTake?.outStyle;
+  const cutLen = (where === "start" ? cutTake?.inLen : cutTake?.outLen) ?? 0;
+  const cutDir = where === "start" ? cutTake?.inDir : cutTake?.outDir;
+  const effect = effects.find((item) => item.id === fxPick);
+  const shown = shots.find((shot) => shot.id === shotPick);
 
   function onPinchStart(event: React.TouchEvent) {
     if (event.touches.length !== 2) return;
@@ -1348,37 +1447,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const dy = event.touches[0].clientY - event.touches[1].clientY;
     const dist = Math.hypot(dx, dy);
     void applyZoom(pinch.current.zoom * (dist / pinch.current.dist));
-  }
-
-  function dragSheet(event: React.PointerEvent) {
-    if ((event.target as HTMLElement).closest("button") && !(event.target as HTMLElement).closest(".studio-sheet-handle")) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const sheet = sheetRef.current;
-    if (!sheet) return;
-    const startY = event.clientY;
-    const startH = sheet.getBoundingClientRect().height;
-    sheet.classList.add("dragging");
-    const move = (next: PointerEvent) => {
-      const height = Math.min(window.innerHeight * 0.8, Math.max(window.innerHeight * 0.28, startH - (next.clientY - startY)));
-      sheet.style.height = `${height}px`;
-      sheet.style.maxHeight = `${height}px`;
-      sheet.style.overflow = "hidden";
-    };
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-      const ratio = sheet.getBoundingClientRect().height / window.innerHeight;
-      sheet.classList.remove("dragging");
-      sheet.style.height = "";
-      sheet.style.maxHeight = "";
-      sheet.style.overflow = "";
-      setSheetSnap(ratio < 0.4 ? "peek" : ratio > 0.62 ? "full" : "mid");
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
   }
 
   if (phase === "pick") {
@@ -1415,7 +1483,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             </i>
             <span>
               <b>music video</b>
-              pick a song, then film takes
+              pick a song and film a few takes. they get cut together
             </span>
             <ChevronRight size={18} aria-hidden />
           </button>
@@ -1489,6 +1557,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             onMax={setMax}
             film={() => {
               unlockAudio();
+              // Without a song there's nothing to line takes up with, so they play one after another.
+              if (!songUrl) setMode("social");
               setSongLive(true);
               setSongOn(true);
               setSongsOpen(false);
@@ -1505,17 +1575,14 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
 
   return (
     <div
-      className={`studio-shell ${phase === "edit" || phase === "takes" ? "editing" : ""}`}
+      className={`studio-shell ${phase === "edit" ? "editing" : ""} ${tool ? "tooling" : ""}`}
       onPointerDown={() => {
         unlockAudio();
         const song = songRef.current;
-        const end =
-          phase === "live"
-            ? songStart + songOffset(takesRef.current, takesRef.current.length) + max
-            : songStart + takesRef.current.reduce((sum, item) => sum + takeSpan(item) * (item.speed || 1), 0);
+        const end = phase === "live" ? recordFrom() + max : songStart + songSpot(takesRef.current, takesRef.current.length, tied);
         const shouldHear =
           Boolean(songUrl && songOnRef.current && song?.paused && song.currentTime < end - 0.05) &&
-          (phase === "live" || ((phase === "takes" || phase === "edit") && previewOn && !freeze));
+          (phase === "live" || ((phase === "edit") && previewOn && !freeze));
         if (shouldHear) void hearSong(song);
       }}
       onTouchStart={live ? onPinchStart : undefined}
@@ -1542,7 +1609,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       />
       {take && !live ? (
         <>
-          <video ref={takeRef} className="studio-video-src" playsInline muted={Boolean(songUrl && songOn)} />
+          <video ref={takeRef} className="studio-video-src" playsInline muted />
           <video ref={nextRef} className="studio-video-src" playsInline muted />
         </>
       ) : null}
@@ -1558,15 +1625,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         />
       ) : null}
       <div className="studio-top">
-        <button
-          type="button"
-          className="studio-icon"
-          onClick={closeStudio}
-          aria-label="Close"
-        >
+        <button type="button" className="studio-icon" onClick={closeStudio} aria-label="Close">
           <X size={22} />
         </button>
-        {phase === "edit" && !finishing ? (
+        {picking && tool !== "post" && (canUndo || canRedo) ? (
           <>
             <button type="button" className="studio-icon" disabled={!canUndo} onClick={undoEdit} aria-label="undo">
               <Undo2 size={20} />
@@ -1576,543 +1638,402 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             </button>
           </>
         ) : null}
-        <Wordmark height={16} />
-        {live ? (
-        <div className="seg clip-len" role="tablist" aria-label="Clip length">
-          <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => setMax(15)}>
-            15s
-          </button>
-          <button type="button" className={max === 30 ? "on on-yellow" : ""} onClick={() => setMax(30)}>
-            30s
-          </button>
-        </div>
+        <span className="studio-gap" />
+        {live && phase !== "rec" && shots.length === 0 ? (
+          <div className="seg clip-len" role="tablist" aria-label="Clip length">
+            <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => setMax(15)}>
+              15s
+            </button>
+            <button type="button" className={max === 30 ? "on on-yellow" : ""} onClick={() => setMax(30)}>
+              30s
+            </button>
+          </div>
         ) : null}
-        {live || finishing ? (
-          <span className="studio-icon ghost" aria-hidden />
-        ) : (
-          <button type="button" className="studio-icon" onClick={retakeAll} aria-label="Retake">
-            <RefreshCcw size={20} />
+        {phase === "live" && shots.length > 0 ? (
+          <button type="button" className="btn btn-ghost studio-next" onClick={() => setPhase("edit")}>
+            done filming
           </button>
-        )}
-        {phase === "edit" && !finishing ? (
-          <button type="button" className="btn btn-yellow studio-next" onClick={() => setFinishing(true)}>
+        ) : null}
+        {picking && tool !== "post" ? (
+          <button type="button" className="btn btn-yellow studio-next" onClick={() => setTool("post")}>
             next
           </button>
         ) : null}
       </div>
-      {live && (
-        <div className="studio-tools">
-          <button type="button" className="studio-tool" disabled={phase === "rec"} onClick={() => setFacing((v) => (v === "user" ? "environment" : "user"))}>
-            <FlipHorizontal2 size={20} />
+      {live && phase !== "rec" && (
+        <div className="studio-tools studio-rail">
+          <button type="button" className="studio-tool" onClick={() => setFacing((v) => (v === "user" ? "environment" : "user"))}>
+            <SwitchCamera size={24} />
             flip
           </button>
-          <button type="button" className={`studio-tool ${timerOn ? "on" : ""}`} onClick={() => setTimerOn((v) => !v)}>
-            <Timer size={20} />
-            {timerOn ? "3s" : "off"}
+          <button
+            type="button"
+            className={`studio-tool ${speed !== 1 ? "on" : ""}`}
+            onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}
+          >
+            <Gauge size={24} />
+            {speed === 1 ? "normal" : speed === 2 ? "fast" : "slow-mo"}
           </button>
-          <div className="studio-speed live" role="group" aria-label="Record speed">
-            {([0.5, 1, 2] as Speed[]).map((value) => (
-              <button
-                type="button"
-                key={value}
-                className={speed === value ? "on" : ""}
-                onClick={() => setSpeed(value)}
-              >
-                {value}x
-              </button>
-            ))}
-          </div>
           <button type="button" className={`studio-tool ${lookId !== "none" ? "on" : ""}`} onClick={() => setLooksOpen((v) => !v)}>
-            <Sparkles size={20} />
-            effects
+            <Palette size={24} />
+            filters
+          </button>
+          <button type="button" className={`studio-tool ${timerOn ? "on" : ""}`} onClick={() => setTimerOn((v) => !v)}>
+            <Timer size={24} />
+            {timerOn ? "3s" : "off"}
           </button>
           {facing === "environment" ? (
             <button type="button" className={`studio-tool ${flash ? "on" : ""}`} onClick={() => void toggleFlash()}>
-              <Zap size={20} />
+              <Zap size={24} />
               flash
             </button>
           ) : null}
         </div>
       )}
       {live && !looksOpen && (
-        <div className="studio-zoom">
-          <button type="button" onClick={() => void applyZoom(hardwareZoom ? zoomRange(camRef.current).min : 1)}>
-            1x
-          </button>
-          <input
-            type="range"
-            min={hardwareZoom ? zoomRange(camRef.current).min : 1}
-            max={zoomMax}
-            step={0.05}
-            value={zoom}
-            onChange={(event) => void applyZoom(Number(event.target.value))}
-            aria-label="Zoom"
-          />
-          <span>{zoom.toFixed(1)}x</span>
-        </div>
+        <button
+          type="button"
+          className="studio-zoom-chip"
+          aria-label="Zoom"
+          onClick={() => {
+            const least = hardwareZoom ? zoomRange(camRef.current).min : 1;
+            void applyZoom(zoom > least * 1.5 ? least : least * 2);
+          }}
+        >
+          {zoom.toFixed(1).replace(".0", "")}x
+        </button>
       )}
       {live && songUrl ? (
         <div className="studio-song-meter" aria-hidden>
           <i ref={songMeter} />
         </div>
       ) : null}
+      {live ? <p className="studio-take-count">take {shots.length + 1}</p> : null}
       {phase === "count" && <p className="studio-count">{count}</p>}
       {phase === "rec" && (
         <p ref={timerLabel} className="studio-timer">
           {clock(0)} / {clock(max)}
         </p>
       )}
-      {phase === "takes" && (
-        <div ref={sheetRef} className={`studio-edit ${sheetSnap}`}>
-          <button type="button" className="studio-sheet-handle" aria-label="Drag editor" onPointerDown={dragSheet} />
-          <div className="studio-edit-head" onPointerDown={dragSheet}>
-            <div>
-              <b>takes</b>
-              <span>
-                {takes.length} take{takes.length === 1 ? "" : "s"} · playing {playingTake + 1}
-              </span>
-            </div>
-            <div className="studio-edit-song">
-              <button
-                type="button"
-                className={`studio-song-chip ${songUrl && songOn ? "on" : ""}`}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => toggleSong()}
-              >
-                {songUrl && songOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                {!songUrl ? "add song" : songOn ? "song on" : "song off"}
+      {picking && !tool ? (
+        <>
+          {!previewOn && !holding ? (
+            <span className="studio-big-play" aria-hidden>
+              <Play size={64} fill="currentColor" />
+            </span>
+          ) : null}
+          {holding ? null : (
+            <div className="studio-tools studio-rail">
+              <button type="button" className="studio-tool" onClick={() => setTool("cut")}>
+                <Scissors size={24} />
+                trim
               </button>
-              <button
-                type="button"
-                className="studio-icon"
-                onClick={() => setPreviewOn((on) => !on)}
-                aria-label={previewOn ? "Pause preview" : "Play preview"}
-              >
-                {previewOn ? <Pause size={18} /> : <Play size={18} />}
+              <button type="button" className={`studio-tool ${text.body.trim() ? "on" : ""}`} onClick={() => setTool("text")}>
+                <Type size={24} />
+                text
+              </button>
+              <button type="button" className={`studio-tool ${lookId !== "none" ? "on" : ""}`} onClick={() => setTool("filters")}>
+                <Palette size={24} />
+                filters
+              </button>
+              <button type="button" className={`studio-tool ${effects.length ? "on" : ""}`} onClick={() => setTool("effects")}>
+                <Sparkles size={24} />
+                effects
+              </button>
+              <button type="button" className={`studio-tool ${songUrl && songOn ? "on" : ""}`} onClick={() => setSongsOpen(true)}>
+                <Music2 size={24} />
+                song
               </button>
             </div>
-          </div>
-          <div className="studio-takes">
-            {takes.map((item, i) => (
+          )}
+          <div className="studio-takes-bar">
+            {shots.map((shot, index) => (
               <button
                 type="button"
-                key={item.id}
-                className={`${i === activeTake ? "on" : ""} ${i === playingTake ? "playing" : ""}`}
-                onClick={() => jumpTake(i)}
+                key={shot.id}
+                className={`studio-shot ${takes[playingTake]?.shotId === shot.id ? "on" : ""}`}
+                aria-label={`Take ${index + 1}`}
+                onClick={() => {
+                  setShotPick(shot.id);
+                  setTool("take");
+                }}
               >
-                take {i + 1}
+                <Filmstrip url={shot.url} duration={shot.duration} mirror={shot.mirror} />
+                <b>{index + 1}</b>
               </button>
             ))}
-          </div>
-          <p className="muted text-center text-xs">
-            trim this take, edit it, or record more first
-          </p>
-          {take ? (
-            <TakeTrim
-              take={take}
-              videoRef={takeRef}
-              onTrim={(start, length) => patchTake({ start, length })}
-            />
-          ) : null}
-          <div className="studio-take-actions">
-            <button type="button" className="btn btn-ghost" onClick={anotherTake}>
-              record more
+            <button type="button" className="studio-shot add" onClick={anotherTake}>
+              <Plus size={20} />
+              film more
             </button>
-            <button
-              type="button"
-              className="btn btn-yellow"
-              onClick={() => {
-                setSheetSnap("mid");
-                setPhase("edit");
-              }}
-            >
-              edit this take
-            </button>
-          </div>
-          {take ? (
-            <button type="button" className="muted text-sm" onClick={() => dropTake(take.id)}>
-              drop this take
-            </button>
-          ) : null}
-        </div>
-      )}
-      {phase === "edit" && take && finishing ? (
-        <div className="studio-edit studio-finish">
-          <b>post it</b>
-          <textarea
-            value={caption}
-            maxLength={200}
-            rows={3}
-            placeholder="caption this"
-            aria-label="Caption"
-            disabled={busy}
-            onChange={(event) => setCaption(event.target.value)}
-          />
-          {songName ? (
-            <p className="muted text-sm">
-              <Music2 size={13} className="inline" /> {songName}
-            </p>
-          ) : null}
-          <ErrorNote>{error}</ErrorNote>
-          <div className="studio-take-actions">
-            <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setFinishing(false)}>
-              back to editing
-            </button>
-            <button type="button" disabled={busy} className="btn btn-yellow" onClick={() => void post()}>
-              {!busy ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
-            </button>
-          </div>
-        </div>
-      ) : null}
-      {phase === "edit" && take && !finishing && (
-        <div ref={sheetRef} className={`studio-edit ${sheetSnap} ${fxOpen || transOpen || looksOpen ? "tall" : ""}`}>
-          <button type="button" className="studio-sheet-handle" aria-label="Drag editor" onPointerDown={dragSheet} />
-          <div className="studio-edit-bar">
-            <button
-              type="button"
-              className="studio-icon"
-              onClick={() => setPreviewOn((on) => !on)}
-              aria-label={previewOn ? "Pause preview" : "Play preview"}
-            >
-              {previewOn ? <Pause size={18} /> : <Play size={18} />}
-            </button>
-            <span ref={clipTime} className="studio-clip-time" />
-            <button type="button" className={`studio-song-chip ${songUrl && songOn ? "on" : ""}`} onClick={() => toggleSong()}>
-              {songUrl && songOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
-              <span className="truncate">{!songUrl ? "add song" : songOn ? songName || "song on" : "song off"}</span>
-            </button>
-            {songUrl ? (
-              <button type="button" className="studio-song-chip" onClick={() => setSongsOpen(true)}>
-                change
-              </button>
+            {shots.length === 1 ? (
+              <p className="studio-shot-hint">
+                {tied ? "film another take and they get cut together to the song" : "film more and it gets added on the end"}
+              </p>
             ) : null}
           </div>
-          <ClipTimeline
-            parts={timelineParts}
-            active={activeTake}
-            playing={playingTake}
-            videoRef={takeRef}
-            timeRef={clipTime}
-            onJump={jumpTake}
-            onMove={moveTake}
-            onAdd={anotherTake}
-          />
-          <div className="studio-edit-tools" role="tablist" aria-label="Edit tools">
-            {(
-              [
-                ["trim", "trim"],
-                ["speed", "speed"],
-                ["filters", "filters"],
-                ["fx", "fx"],
-                ["cuts", "cuts"],
-                ["text", "text"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                type="button"
-                key={id}
-                role="tab"
-                aria-selected={editTool === id}
-                className={editTool === id ? "on" : ""}
-                onClick={() => setEditTool(id)}
-              >
-                {label}
+        </>
+      ) : null}
+      {picking && lookLabel ? <span className="studio-look-label">{lookLabel}</span> : null}
+      {holding ? (
+        <span className={`studio-trash ${holding === "trash" ? "hot" : ""}`} aria-hidden>
+          <Trash2 size={22} />
+        </span>
+      ) : null}
+      {picking && take && tool ? (
+        <div className={`studio-edit ${tool === "post" ? "studio-finish" : ""}`}>
+          <div className="studio-sheet-title">
+            <b>{tool === "post" ? "post it" : tool === "cut" ? "trim" : tool === "take" ? `take ${shots.findIndex((shot) => shot === shown) + 1}` : tool}</b>
+            {tool === "post" ? null : (
+              <button type="button" className="studio-done" onClick={() => setTool(null)}>
+                done
               </button>
-            ))}
+            )}
           </div>
-          <div className="studio-panel-head">
-            <span>
-              {editTool === "trim"
-                ? "drag the ends to trim. drag parts above to move them"
-                : editTool === "speed"
-                  ? "slow the part down or speed it up"
-                  : editTool === "filters"
-                    ? "pick a look for the whole clip"
-                      : editTool === "fx"
-                      ? "tap an effect, drag it, hold the preview to compare"
-                      : editTool === "cuts"
-                        ? "pick the cut, set its length, then play it"
-                        : "drag the words on the video. pinch to resize"}
-            </span>
-          </div>
-          {editTool === "filters" && (
-            <div className="studio-tray studio-looks">
-              <EffectTray grid lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
-            </div>
-          )}
-          {editTool === "speed" && (
-            <div className="studio-tray">
-              <div className="studio-speed" role="group" aria-label="Take speed">
-                {([0.5, 0.75, 1, 1.5, 2] as Speed[]).map((value) => (
-                  <button
-                    type="button"
-                    key={value}
-                    className={take.speed === value ? "on" : ""}
-                    onClick={() => patchTake({ speed: value })}
-                  >
-                    {value}x
-                  </button>
-                ))}
-              </div>
-              <div className="studio-fx-grid">
-                <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
-                  <i aria-hidden />
-                  speed ramp
-                </button>
-                <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
-                  <i aria-hidden />
-                  reverse
-                </button>
-                <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
-                  <i aria-hidden />
-                  freeze frame
-                </button>
-              </div>
-            </div>
-          )}
-          {editTool === "fx" && (
-            <div className="studio-tray">
-              <div className="studio-fx-grid">
-              {(Object.keys(FX_LABEL) as EditFxKey[]).map((key) => (
+          {tool === "cut" ? (
+            <>
+              <ClipTimeline
+                parts={timelineParts}
+                active={activeTake}
+                playing={playingTake}
+                videoRef={takeRef}
+                timeRef={clipTime}
+                onJump={jumpTake}
+                onMove={tied ? undefined : moveTake}
+                onTrim={onTrim}
+              />
+              <div className="studio-edit-bar">
                 <button
                   type="button"
-                  key={key}
-                  className={`fx-pad fx-${key} ${take.fx.some((clip) => clip.key === key) ? "on" : ""}`}
-                  onClick={() => addFx(key)}
+                  className="studio-icon"
+                  onClick={() => setPreviewOn((on) => !on)}
+                  aria-label={previewOn ? "Pause preview" : "Play preview"}
                 >
-                  <i aria-hidden />
-                  {FX_LABEL[key]}
+                  {previewOn ? <Pause size={18} /> : <Play size={18} />}
                 </button>
-              ))}
+                <span ref={clipTime} className="studio-clip-time" />
               </div>
-              <FxTimeline
-                duration={take.duration || take.length || max}
-                videoRef={takeRef}
-                clips={take.fx}
-                selectedId={fxPick}
-                onSelect={setFxPick}
-                onChange={patchFx}
-                onSeek={seekTake}
-                onScrubStart={scrubStart}
-                onScrubEnd={scrubEnd}
-              />
-              {take.fx.find((clip) => clip.id === fxPick) ? (
-                <div className="studio-fx-edit">
-                  <label className="studio-fx-amount">
-                    <span>
-                      {FX_LABEL[take.fx.find((clip) => clip.id === fxPick)!.key]}{" "}
-                      {Math.round(take.fx.find((clip) => clip.id === fxPick)!.amount * 100)}
-                    </span>
-                    <input
-                      type="range"
-                      min={0.15}
-                      max={1}
-                      step={0.05}
-                      value={take.fx.find((clip) => clip.id === fxPick)!.amount}
-                      onChange={(event) => {
-                        const clip = take.fx.find((item) => item.id === fxPick);
-                        if (clip) patchFx(clip.id, { ...clip, amount: Number(event.target.value) }, `amount:${clip.id}`);
-                      }}
-                      aria-label="Effect strength"
-                    />
-                  </label>
-                  <label className="studio-fx-amount">
-                    <span>fade {Math.round((take.fx.find((clip) => clip.id === fxPick)!.fade ?? FX_FADE) * 100) / 100}s</span>
-                    <input
-                      type="range"
-                      min={0}
-                      max={0.8}
-                      step={0.02}
-                      value={take.fx.find((clip) => clip.id === fxPick)!.fade ?? FX_FADE}
-                      onChange={(event) => {
-                        const clip = take.fx.find((item) => item.id === fxPick);
-                        if (clip) patchFx(clip.id, { ...clip, fade: Number(event.target.value) }, `fade:${clip.id}`);
-                      }}
-                      aria-label="Effect fade"
-                    />
-                  </label>
-                  <div className="studio-beat-row">
-                    {songUrl && songBpm <= 0 ? (
-                      <label>
-                        tempo
-                        <input
-                          type="number"
-                          min={40}
-                          max={220}
-                          value={songBpm || ""}
-                          placeholder="bpm"
-                          onChange={(event) => setSongBpm(Number(event.target.value) || 0)}
-                          aria-label="Song tempo"
-                        />
-                      </label>
-                    ) : null}
-                    <button type="button" className="studio-undo" disabled={!songUrl || songBpm <= 0} onClick={snapFxToBeat}>
-                      snap to beat
-                    </button>
+              {tied && shots.length > 1 ? (
+                <>
+                  <p className="muted text-xs">pick the take this part shows</p>
+                  <div className="studio-swap">
+                    {shots.map((shot, index) => (
+                      <button
+                        type="button"
+                        key={shot.id}
+                        className={`studio-shot small ${take.shotId === shot.id ? "on" : ""}`}
+                        aria-label={`Show take ${index + 1}`}
+                        onClick={() => showShot(shot)}
+                      >
+                        <Filmstrip url={shot.url} duration={shot.duration} mirror={shot.mirror} />
+                        <b>{index + 1}</b>
+                      </button>
+                    ))}
                   </div>
-                  <button type="button" className="muted text-sm" onClick={() => fxPick && dropFx(fxPick)}>
-                    remove effect
+                </>
+              ) : null}
+              <div className="studio-actions">
+                <button type="button" onClick={splitTake}>
+                  <SplitSquareHorizontal size={20} />
+                  split
+                </button>
+                {tied ? null : (
+                  <button type="button" onClick={copyTake}>
+                    <Copy size={20} />
+                    copy
                   </button>
-                </div>
-              ) : (
-                <p className="studio-compare-hint">hold the preview to see the clip without effects</p>
-              )}
-            </div>
-          )}
-          {editTool === "cuts" && (
-            <div className="studio-tray">
-              <div className="cut-strip">
-                {activeTake === 0 ? <span>in {take.inStyle} {take.inLen.toFixed(2)}s</span> : null}
-                {activeTake < takes.length - 1 ? <span>join {take.outStyle} {take.outLen.toFixed(2)}s</span> : null}
-                {activeTake === takes.length - 1 ? <span>out {take.outStyle} {take.outLen.toFixed(2)}s</span> : null}
+                )}
+                <button type="button" disabled={takes.length < 2} onClick={dropPart}>
+                  <Trash2 size={20} />
+                  delete
+                </button>
               </div>
-              {activeTake === 0 ? (
-                <>
-                  <p className="studio-trans-label">in</p>
-                  <div className="studio-trans-grid">
-                    {TRANSITIONS.map((item) => (
-                      <button
-                        type="button"
-                        key={`in-${item.id}`}
-                        className={`trans-pad trans-${item.id} ${take.inStyle === item.id ? "on" : ""}`}
-                        onClick={() => {
-                          setCutSide("in");
-                          patchTake({ inStyle: item.id });
-                          previewCut("in");
-                        }}
-                      >
-                        <i aria-hidden />
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              {activeTake < takes.length - 1 ? (
-                <>
-                  <p className="studio-trans-label">to next part</p>
-                  <div className="studio-trans-grid">
-                    {TRANSITIONS.map((item) => (
-                      <button
-                        type="button"
-                        key={`join-${item.id}`}
-                        className={`trans-pad trans-${item.id} ${take.outStyle === item.id ? "on" : ""}`}
-                        onClick={() => {
-                          setCutSide("join");
-                          setJoin(item.id);
-                        }}
-                      >
-                        <i aria-hidden />
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              {activeTake === takes.length - 1 ? (
-                <>
-                  <p className="studio-trans-label">out</p>
-                  <div className="studio-trans-grid">
-                    {TRANSITIONS.map((item) => (
-                      <button
-                        type="button"
-                        key={`out-${item.id}`}
-                        className={`trans-pad trans-${item.id} ${take.outStyle === item.id ? "on" : ""}`}
-                        onClick={() => {
-                          setCutSide("out");
-                          patchTake({ outStyle: item.id });
-                          previewCut("out");
-                        }}
-                      >
-                        <i aria-hidden />
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                </>
-              ) : null}
-              <label className="studio-fx-amount">
-                <span>length {(cutSideNow === "in" ? take.inLen : take.outLen).toFixed(2)}s</span>
-                <input
-                  type="range"
-                  min={TRANSITION_MIN}
-                  max={TRANSITION_MAX}
-                  step={0.05}
-                  value={cutSideNow === "in" ? take.inLen : take.outLen}
-                  onChange={(event) => {
-                    const len = Number(event.target.value);
-                    if (cutSideNow === "in") patchTake({ inLen: len }, "cut-length");
-                    else {
-                      rememberTakes("cut-length");
-                      setTakes((list) =>
-                        list.map((item, index) => {
-                          if (index === activeTake) return { ...item, outLen: len };
-                          if (cutSideNow === "join" && index === activeTake + 1) return { ...item, inLen: len };
-                          return item;
-                        }),
-                      );
-                    }
-                  }}
-                  aria-label="Cut length"
-                />
-              </label>
-              {directedCut(cutSideNow === "in" ? take.inStyle : take.outStyle) ? (
-                <div className="studio-dir-row" role="group" aria-label="Cut direction">
-                  {TRANSITION_DIRS.map((item) => (
-                    <button
-                      type="button"
-                      key={item.id}
-                      className={(cutSideNow === "in" ? take.inDir : take.outDir) === item.id ? "on" : ""}
-                      onClick={() => {
-                        if (cutSideNow === "in") patchTake({ inDir: item.id });
-                        else {
-                          rememberTakes();
-                          setTakes((list) =>
-                            list.map((entry, index) => {
-                              if (index === activeTake) return { ...entry, outDir: item.id };
-                              if (cutSideNow === "join" && index === activeTake + 1) return { ...entry, inDir: item.id };
-                              return entry;
-                            }),
-                          );
-                        }
-                      }}
-                    >
-                      {item.label}
+              {tied ? null : (
+                <div className="studio-speed" role="group" aria-label="Part speed">
+                  {([0.5, 0.75, 1, 1.5, 2] as Speed[]).map((value) => (
+                    <button type="button" key={value} className={take.speed === value ? "on" : ""} onClick={() => setPartSpeed(value)}>
+                      {value}x
                     </button>
                   ))}
                 </div>
-              ) : null}
-              <div className="studio-beat-row">
-                <button type="button" className="studio-undo" onClick={() => previewCut(cutSideNow === "join" ? "join" : cutSideNow)}>
-                  play this cut
-                </button>
-                {songUrl && songBpm <= 0 ? (
-                  <label>
-                    tempo
-                    <input
-                      type="number"
-                      min={40}
-                      max={220}
-                      value={songBpm || ""}
-                      placeholder="bpm"
-                      onChange={(event) => setSongBpm(Number(event.target.value) || 0)}
-                      aria-label="Song tempo"
-                    />
-                  </label>
+              )}
+            </>
+          ) : null}
+          {tool === "take" && shown ? (
+            <>
+              <p className="muted text-sm">
+                {tied && !mixed ? "you changed the cuts yourself, so new takes don't get mixed in on their own." : "what do you want to do with this take?"}
+              </p>
+              <div className="studio-actions">
+                {tied && shots.length > 1 ? (
+                  <button type="button" onClick={() => keepOnly(shown)}>
+                    <Check size={20} />
+                    use only this
+                  </button>
                 ) : null}
-                <button type="button" className="studio-undo" disabled={!songUrl || songBpm <= 0} onClick={snapCutToBeat}>
-                  snap cut to beat
+                {tied && shots.length > 1 && !mixed ? (
+                  <button type="button" onClick={() => void mixAgain()}>
+                    <Scissors size={20} />
+                    cut all together
+                  </button>
+                ) : null}
+                <button type="button" onClick={() => void dropShot(shown.id)}>
+                  <Trash2 size={20} />
+                  delete take
                 </button>
               </div>
+            </>
+          ) : null}
+          {tool === "filters" ? (
+            <div className="studio-tray studio-looks">
+              <EffectTray grid lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
             </div>
-          )}
-          {editTool === "text" && (
+          ) : null}
+          {tool === "effects" ? (
+            <>
+              <div className="seg">
+                {(["effects", "transitions"] as const).map((tab) => (
+                  <button type="button" key={tab} className={fxTab === tab ? "on on-yellow" : ""} onClick={() => setFxTab(tab)}>
+                    {tab}
+                  </button>
+                ))}
+              </div>
+              {fxTab === "effects" ? (
+                <>
+                  {effect ? (
+                    <div className="studio-text-edit">
+                      <label className="studio-fx-amount">
+                        <span>{FX_LABEL[effect.key]}</span>
+                        <input
+                          type="range"
+                          min={0.15}
+                          max={1}
+                          step={0.05}
+                          value={effect.amount}
+                          onChange={(event) => patchEffect({ amount: Number(event.target.value) }, "amount")}
+                          aria-label="Effect strength"
+                        />
+                      </label>
+                      <TimeRange
+                        total={clipLength}
+                        from={Math.min(effect.from, clipLength - 0.3)}
+                        to={Math.min(effect.to ?? clipLength, clipLength)}
+                        onChange={(from, to) => patchEffect({ from, to: to >= clipLength - 0.05 ? null : to }, "effect-time")}
+                      />
+                    </div>
+                  ) : null}
+                  <div className="studio-fx-grid">
+                    {(Object.keys(FX_LABEL) as EditFxKey[]).map((key) => (
+                      <button
+                        type="button"
+                        key={key}
+                        className={`fx-pad fx-${key} ${effects.some((item) => item.key === key) ? "on" : ""}`}
+                        onClick={() => tapEffect(key)}
+                      >
+                        <i aria-hidden />
+                        {FX_LABEL[key]}
+                      </button>
+                    ))}
+                    {tied ? null : (
+                      <>
+                        <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
+                          <i aria-hidden />
+                          speed ramp
+                        </button>
+                        <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
+                          <i aria-hidden />
+                          reverse
+                        </button>
+                        <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
+                          <i aria-hidden />
+                          freeze frame
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="studio-dir-row" role="group" aria-label="Which cut">
+                    {(
+                      [
+                        ["all", "every cut"],
+                        ["this", "one cut"],
+                        ["start", "start"],
+                        ["end", "end"],
+                      ] as const
+                    )
+                      .filter(([id]) => takes.length > 1 || id === "start" || id === "end")
+                      .map(([id, label]) => (
+                        <button type="button" key={id} className={where === id ? "on" : ""} onClick={() => setPlace(id)}>
+                          {label}
+                        </button>
+                      ))}
+                  </div>
+                  {where === "this" && takes.length > 2 ? (
+                    <div className="studio-dir-row" role="group" aria-label="Cut number">
+                      {takes.slice(1).map((item, index) => (
+                        <button
+                          type="button"
+                          key={item.id}
+                          className={cutAt("this") === index ? "on" : ""}
+                          aria-label={`Cut ${index + 1}`}
+                          onClick={() => jumpTake(index, Math.max(takes[index].start, takes[index].start + takeSpan(takes[index]) - 1))}
+                        >
+                          {index + 1}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                  <div className="studio-trans-grid">
+                    {TRANSITIONS.map((item) => (
+                      <button
+                        type="button"
+                        key={item.id}
+                        className={`trans-pad trans-${item.id} ${cutStyle === item.id ? "on" : ""}`}
+                        onClick={() => setTransition({ style: item.id })}
+                      >
+                        <i aria-hidden />
+                        {where === "start" || where === "end" ? (item.id === "cut" ? "none" : item.label) : item.label}
+                      </button>
+                    ))}
+                  </div>
+                  {cutStyle && cutStyle !== "cut" ? (
+                    <label className="studio-fx-amount">
+                      <span>length</span>
+                      <input
+                        type="range"
+                        min={TRANSITION_MIN}
+                        max={TRANSITION_MAX}
+                        step={0.05}
+                        value={cutLen}
+                        onChange={(event) => setTransition({ len: Number(event.target.value) }, "cut-length")}
+                        aria-label="Cut length"
+                      />
+                    </label>
+                  ) : null}
+                  {cutStyle && directedCut(cutStyle) ? (
+                    <div className="studio-dir-row" role="group" aria-label="Cut direction">
+                      {TRANSITION_DIRS.map((item) => (
+                        <button type="button" key={item.id} className={cutDir === item.id ? "on" : ""} onClick={() => setTransition({ dir: item.id })}>
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </>
+          ) : null}
+          {tool === "text" ? (
             <div className="studio-text-edit">
               <input
                 value={text.body}
                 maxLength={40}
+                autoFocus={!text.body}
                 onChange={(event) => patchText({ body: event.target.value }, "text-body")}
-                placeholder="text on the clip"
+                placeholder="type here, then drag it on the video"
+                aria-label="Text on the clip"
               />
               <div className="studio-text-colors">
                 {["#ffffff", "#ffd60a", "#ff4d8d", "#bf5af2", "#64d2ff"].map((color) => (
@@ -2128,62 +2049,60 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   </button>
                 ))}
               </div>
-              <label className="studio-fx-amount">
-                <span>size</span>
-                <input
-                  type="range"
-                  min={TEXT_MIN}
-                  max={TEXT_MAX}
-                  step={0.05}
-                  value={text.size}
-                  onChange={(event) => patchText({ size: Number(event.target.value) }, "text-size")}
-                  aria-label="Text size"
-                />
-              </label>
-              <TextRange
-                total={clipLength}
-                from={textSpan.from}
-                to={textSpan.to ?? clipLength}
-                onChange={(from, to) => patchText({ from, to: to >= clipLength - 0.05 ? null : to }, "text-time")}
-              />
+              {text.body.trim() ? (
+                <>
+                  <label className="studio-fx-amount">
+                    <span>size</span>
+                    <input
+                      type="range"
+                      min={TEXT_MIN}
+                      max={TEXT_MAX}
+                      step={0.05}
+                      value={text.size}
+                      onChange={(event) => patchText({ size: Number(event.target.value) }, "text-size")}
+                      aria-label="Text size"
+                    />
+                  </label>
+                  <TimeRange
+                    total={clipLength}
+                    from={textSpan.from}
+                    to={textSpan.to ?? clipLength}
+                    onChange={(from, to) => patchText({ from, to: to >= clipLength - 0.05 ? null : to }, "text-time")}
+                  />
+                </>
+              ) : null}
             </div>
-          )}
-          {editTool === "trim" ? (
+          ) : null}
+          {tool === "post" ? (
             <>
-              <TakeTrim
-                take={take}
-                videoRef={takeRef}
-                onTrim={(start, length) => patchTake({ start, length })}
-                onSeek={seekTake}
-                onScrubStart={scrubStart}
-                onScrubEnd={scrubEnd}
-                showHead={playingTake === activeTake}
+              <textarea
+                value={caption}
+                maxLength={200}
+                rows={3}
+                placeholder="caption this"
+                aria-label="Caption"
+                disabled={busy}
+                onChange={(event) => setCaption(event.target.value)}
               />
-              <div className="studio-trim-actions">
-                <button type="button" className="btn btn-ghost" onClick={splitTake}>
-                  split here
+              {songName && songUrl && songOn ? (
+                <p className="muted text-sm">
+                  <Music2 size={13} className="inline" /> {songName}
+                </p>
+              ) : null}
+              <ErrorNote>{error}</ErrorNote>
+              <div className="studio-take-actions">
+                <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setTool(null)}>
+                  back to editing
                 </button>
-                <button
-                  type="button"
-                  className="btn btn-ghost"
-                  onClick={() => patchTake({ start: 0, length: take.duration || take.length })}
-                >
-                  reset trim
+                <button type="button" disabled={busy} className="btn btn-yellow" onClick={() => void post()}>
+                  {!busy ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
                 </button>
-                <button type="button" className="btn btn-ghost" onClick={copyTake}>
-                  copy part
-                </button>
-                {takes.length > 1 ? (
-                  <button type="button" className="btn btn-ghost" onClick={() => dropTake(take.id)}>
-                    drop part
-                  </button>
-                ) : null}
               </div>
             </>
           ) : null}
         </div>
-      )}
-      {live && looksOpen && (
+      ) : null}
+      {live && phase !== "rec" && looksOpen && (
         <div className="studio-looks live">
           <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
         </div>
@@ -2191,20 +2110,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       {live && (
         <div className="studio-bottom">
           <div className="studio-song-stack">
-            <button
-              type="button"
-              className={`studio-song ${songUrl && songOn ? "on" : ""}`}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={() => toggleSong()}
-            >
-              {songUrl && !songOn ? <VolumeX size={18} /> : <Music2 size={18} />}
-              <span className="truncate">{!songUrl ? "song" : songOn ? songName || "song on" : "song off"}</span>
-            </button>
-            {songUrl ? (
-              <button type="button" className="studio-song-change" onClick={() => setSongsOpen(true)}>
-                change
+            {phase === "rec" ? null : (
+              <button
+                type="button"
+                className={`studio-song ${songUrl && songOn ? "on" : ""}`}
+                onPointerDown={(event) => event.stopPropagation()}
+                onClick={() => setSongsOpen(true)}
+              >
+                {songUrl && !songOn ? <VolumeX size={18} /> : <Music2 size={18} />}
+                <span className="truncate">{songUrl ? songName || "song" : "add song"}</span>
               </button>
-            ) : null}
+            )}
           </div>
           <button
             ref={recBtn}
@@ -2215,7 +2131,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           >
             <span />
           </button>
-          <label className="studio-roll">
+          <label className="studio-roll" style={phase === "rec" ? { visibility: "hidden" } : undefined}>
             <Camera size={18} />
             roll
             <input
@@ -2231,7 +2147,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           </label>
         </div>
       )}
-      {songsOpen && (live || phase === "edit" || phase === "takes") && (
+      {songsOpen && (live || phase === "edit") && (
         <SongSheet
           beats={withSong}
           songUrl={songUrl}
@@ -2255,7 +2171,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           }}
           onSongMeta={setSongDur}
           onSongStart={setSongStart}
-          onMax={setMax}
+          onMax={shots.length ? undefined : setMax}
         />
       )}
       {camError && phase === "live" && (
@@ -2266,171 +2182,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           </button>
         </div>
       )}
-      {phase !== "edit" && (
+      {!(tool === "post" && phase === "edit") && (
         <div className="studio-err">
           <ErrorNote>{error}</ErrorNote>
         </div>
       )}
-    </div>
-  );
-}
-
-function TakeTrim({
-  take,
-  videoRef,
-  onTrim,
-  onSeek,
-  onScrubStart,
-  onScrubEnd,
-  showHead = true,
-}: {
-  take: Take;
-  videoRef: { current: HTMLVideoElement | null };
-  onTrim: (start: number, length: number) => void;
-  onSeek?: (time: number) => void;
-  onScrubStart?: () => void;
-  onScrubEnd?: (time: number) => void;
-  showHead?: boolean;
-}) {
-  const trackRef = useRef<HTMLDivElement>(null);
-  const headRef = useRef<HTMLElement>(null);
-  const duration = take.duration || take.length || 1;
-  const start = take.start;
-  const end = Math.min(duration, take.start + takeSpan(take));
-
-  useEffect(() => {
-    let raf = 0;
-    const tick = () => {
-      const next = videoRef.current?.currentTime ?? 0;
-      if (headRef.current) headRef.current.style.left = `${(next / duration) * 100}%`;
-      raf = window.requestAnimationFrame(tick);
-    };
-    raf = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(raf);
-  }, [duration, videoRef]);
-
-  function timeAt(clientX: number) {
-    const rect = trackRef.current?.getBoundingClientRect();
-    if (!rect?.width) return 0;
-    return Math.min(duration, Math.max(0, ((clientX - rect.left) / rect.width) * duration));
-  }
-
-  function drag(event: React.PointerEvent, mode: "start" | "end" | "move") {
-    event.preventDefault();
-    event.stopPropagation();
-    const origin = timeAt(event.clientX);
-    const from = start;
-    const to = end;
-    const target = event.currentTarget as HTMLElement;
-    target.setPointerCapture(event.pointerId);
-    onScrubStart?.();
-    let latest = { start: from, length: to - from };
-    const paint = (nextStart: number, nextLen: number) => {
-      latest = { start: nextStart, length: nextLen };
-      const win = trackRef.current?.querySelector(".take-trim-window") as HTMLElement | null;
-      if (!win) return;
-      win.style.left = `${(nextStart / duration) * 100}%`;
-      win.style.width = `${(nextLen / duration) * 100}%`;
-    };
-    const move = (next: PointerEvent) => {
-      const now = timeAt(next.clientX);
-      if (mode === "start") {
-        const nextStart = Math.min(now, to - 0.25);
-        const startAt = Math.max(0, nextStart);
-        paint(startAt, to - startAt);
-        onSeek?.(startAt);
-        return;
-      }
-      if (mode === "end") {
-        const nextEnd = Math.max(now, from + 0.25);
-        const endAt = Math.min(duration, nextEnd);
-        paint(from, endAt - from);
-        onSeek?.(endAt);
-        return;
-      }
-      const length = to - from;
-      const delta = now - origin;
-      const nextStart = Math.min(Math.max(0, from + delta), Math.max(0, duration - length));
-      paint(nextStart, length);
-      onSeek?.(nextStart);
-    };
-    const stop = () => {
-      if (latest.start !== from || latest.length !== to - from) onTrim(latest.start, latest.length);
-      // After moving the end, play the last second so the new cut can be heard.
-      const still = latest.start === from && latest.length === to - from;
-      if (mode === "move" && still) onScrubEnd?.(origin);
-      else onScrubEnd?.(mode === "end" ? Math.max(latest.start, latest.start + latest.length - 1) : latest.start);
-      target.releasePointerCapture(event.pointerId);
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-  }
-
-  return (
-    <div className="take-trim">
-        <div
-        ref={trackRef}
-        className="take-trim-track"
-        onPointerDown={(event) => {
-          if ((event.target as HTMLElement).closest(".take-trim-window")) {
-            drag(event, "move");
-            return;
-          }
-          onScrubStart?.();
-          onSeek?.(timeAt(event.clientX));
-          onScrubEnd?.(Math.min(end - 0.05, Math.max(start, timeAt(event.clientX))));
-        }}
-      >
-        <Filmstrip url={take.url} duration={take.duration} mirror={take.mirror} />
-        <i className="take-trim-window" style={{ left: `${(start / duration) * 100}%`, width: `${((end - start) / duration) * 100}%` }}>
-          <button type="button" className="take-trim-handle start" aria-label="Trim take start" onPointerDown={(event) => drag(event, "start")} />
-          <button type="button" className="take-trim-handle end" aria-label="Trim take end" onPointerDown={(event) => drag(event, "end")} />
-        </i>
-        <b
-          ref={headRef}
-          style={{ left: "0%", visibility: showHead ? "visible" : "hidden" }}
-          onPointerDown={(event) => {
-            // The line sweeps over the trim handles as it plays. A handle under the finger wins.
-            const x = event.clientX;
-            const held = [...(trackRef.current?.querySelectorAll(".take-trim-handle") ?? [])].find((handle) => {
-              const box = handle.getBoundingClientRect();
-              return x >= box.left && x <= box.right;
-            });
-            if (held) {
-              drag(event, held.classList.contains("start") ? "start" : "end");
-              return;
-            }
-            event.preventDefault();
-            event.stopPropagation();
-            const target = event.currentTarget;
-            target.setPointerCapture(event.pointerId);
-            onScrubStart?.();
-            let at = timeAt(event.clientX);
-            const scrub = (next: PointerEvent) => {
-              at = timeAt(next.clientX);
-              onSeek?.(at);
-            };
-            const stop = () => {
-              onScrubEnd?.(Math.min(end - 0.05, Math.max(start, at)));
-              target.releasePointerCapture(event.pointerId);
-              window.removeEventListener("pointermove", scrub);
-              window.removeEventListener("pointerup", stop);
-              window.removeEventListener("pointercancel", stop);
-            };
-            window.addEventListener("pointermove", scrub);
-            window.addEventListener("pointerup", stop);
-            window.addEventListener("pointercancel", stop);
-            onSeek?.(timeAt(event.clientX));
-          }}
-        />
-      </div>
-      <p className="muted text-center text-xs">
-        {take.duration ? `${clock(start)} – ${clock(end)} · drag the line to scrub` : "reading the take…"}
-      </p>
     </div>
   );
 }
@@ -2461,7 +2217,8 @@ function SongSheet({
   onClear: () => void;
   onSongMeta: (n: number) => void;
   onSongStart: (n: number) => void;
-  onMax: (n: MaxLen) => void;
+  /** Left out once something is filmed, because the takes already have a length. */
+  onMax?: (n: MaxLen) => void;
   film?: () => void;
 }) {
   const previewRef = useRef<HTMLAudioElement>(null);
@@ -2546,14 +2303,16 @@ function SongSheet({
             onChange={(event) => onSongStart(Number(event.target.value))}
             aria-label="Song start"
           />
-          <div className="seg clip-len mt-3">
-            <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => onMax(15)}>
-              15s
-            </button>
-            <button type="button" className={max === 30 ? "on on-yellow" : ""} onClick={() => onMax(30)}>
-              30s
-            </button>
-          </div>
+          {onMax ? (
+            <div className="seg clip-len mt-3">
+              <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => onMax(15)}>
+                15s
+              </button>
+              <button type="button" className={max === 30 ? "on on-yellow" : ""} onClick={() => onMax(30)}>
+                30s
+              </button>
+            </div>
+          ) : null}
           {film ? (
             <button
               type="button"
