@@ -264,10 +264,10 @@ export async function mixSong(
 
 const stages = new WeakMap<HTMLCanvasElement, FxStage>();
 
-function stageFor(canvas: HTMLCanvasElement) {
+function stageFor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
   let stage = stages.get(canvas);
   if (!stage) {
-    stage = new FxStage(canvas);
+    stage = new FxStage(canvas, surface);
     stages.set(canvas, stage);
   }
   return stage;
@@ -326,14 +326,26 @@ export async function bakeClip(input: {
   const canvas = document.createElement("canvas");
   canvas.width = 720;
   canvas.height = 1280;
-  if (!canvas.getContext("2d")) throw new Error("Couldn't edit this clip.");
+  canvas.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.appendChild(canvas);
+  const graded = input.look.id !== "none" && input.intensity > 0;
+  const effected = Boolean(input.edit && Object.values(input.edit).some((value) => value > 0)) || input.takes.some((take) => take.fx?.length);
+  const surface = graded || effected || input.reverse || input.freeze || input.ramp ? "gl" : "2d";
+  const probe = document.createElement("canvas");
+  if (!probe.getContext("webgl") && !probe.getContext("2d")) throw new Error("Couldn't edit this clip.");
   const video = document.createElement("video");
   video.playsInline = true;
+  video.muted = false;
+  video.setAttribute("playsinline", "true");
   if (!input.takes[0]?.url.startsWith("blob:")) video.crossOrigin = "anonymous";
   const nextVideo = document.createElement("video");
   nextVideo.playsInline = true;
   nextVideo.crossOrigin = "anonymous";
   nextVideo.muted = true;
+  for (const node of [video, nextVideo]) {
+    node.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+    document.body.appendChild(node);
+  }
   const canvasStream = canvas.captureStream(30);
   const audioCtx = unlockAudio();
   let audioTrack: MediaStreamTrack | undefined;
@@ -387,7 +399,7 @@ export async function bakeClip(input: {
     join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" },
     time = markTime,
   ) => {
-    drawCover(canvas, video, {
+    stageFor(canvas, surface).draw(video, {
       mirror: false,
       zoom: 1,
       look: input.look,
@@ -460,7 +472,7 @@ export async function bakeClip(input: {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
         }
-        const played = (video.currentTime - take.start) / (take.speed || 1);
+        const played = Math.max(0, (performance.now() - started) / 1000);
         let join: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" } | undefined;
         if (inStyle !== "cut" && played < joinLen) {
           join = { style: inStyle, progress: played / joinLen, mode: "in" };
@@ -477,7 +489,7 @@ export async function bakeClip(input: {
           resolve();
           return;
         }
-        window.requestAnimationFrame(step);
+        window.setTimeout(step, 1000 / 30);
       };
       step();
     });
@@ -492,6 +504,10 @@ export async function bakeClip(input: {
   rec.stop();
   await stopped;
   nextVideo.pause();
+  video.pause();
+  video.remove();
+  nextVideo.remove();
+  canvas.remove();
   canvasStream.getTracks().forEach((track) => track.stop());
   const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
   if (!blob.size) throw new Error("Couldn't edit this clip.");

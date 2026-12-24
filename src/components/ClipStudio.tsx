@@ -50,7 +50,7 @@ import { joinStyle, TRANSITIONS, TRANSITION_SEC, type TransitionKey } from "@/li
 import type { Listing, Profile } from "@/lib/types";
 
 type MaxLen = 15 | 30;
-type Speed = 0.5 | 1 | 2;
+type Speed = 0.5 | 0.75 | 1 | 1.5 | 2;
 type Phase = "pick" | "live" | "count" | "rec" | "takes" | "edit";
 type Mode = "music" | "social";
 
@@ -76,11 +76,15 @@ function takePlay(take: Take) {
   return takeSpan(take) / (take.speed || 1);
 }
 
-function previewMarkTime(takes: Take[], index: number, video: HTMLVideoElement | null) {
-  const prior = takes.slice(0, index).reduce((sum, take) => sum + takePlay(take), 0);
-  const current = takes[index];
-  if (!current || !video) return prior;
-  return prior + Math.max(0, video.currentTime - current.start) / (current.speed || 1);
+const markClock = { shown: 0, at: 0 };
+
+function smoothMarkTime(_target: number, playing: boolean) {
+  const now = performance.now();
+  if (!markClock.at) markClock.at = now;
+  const dt = Math.min(0.08, Math.max(0, (now - markClock.at) / 1000));
+  markClock.at = now;
+  if (playing) markClock.shown += dt;
+  return markClock.shown;
 }
 
 function songOffset(takes: Take[], index: number) {
@@ -156,7 +160,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [previewOn, setPreviewOn] = useState(true);
   const [sheetSnap, setSheetSnap] = useState<"peek" | "mid" | "full">("mid");
   const [transOpen, setTransOpen] = useState(false);
+  const [editTool, setEditTool] = useState<"trim" | "speed" | "filters" | "fx" | "cuts" | "text">("trim");
+  const [canUndo, setCanUndo] = useState(false);
+  const [canRedo, setCanRedo] = useState(false);
+  const undoRef = useRef<Take[][]>([]);
+  const redoRef = useRef<Take[][]>([]);
   const [seqJump, setSeqJump] = useState(0);
+  const [previewEpoch, setPreviewEpoch] = useState(0);
   const [playingTake, setPlayingTake] = useState(0);
   const playIndexRef = useRef(0);
   const [reverse, setReverse] = useState(false);
@@ -242,14 +252,14 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       textPos: markRef.current.textPos,
       textColor: markRef.current.textColor,
       mark: markRef.current.mark,
-      time: previewMarkTime(takesRef.current, playIndexRef.current, takeRef.current),
+      time: smoothMarkTime(0, !previewPaused.current),
     }));
     return () => {
       pumpStop.current();
       pumpStop.current = () => undefined;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, activeTake, takes[activeTake]?.url, takes[activeTake]?.speed]);
+  }, [phase, activeTake, takes[activeTake]?.url, takes[activeTake]?.speed, previewEpoch]);
 
   useEffect(() => {
     if (phase !== "edit" && phase !== "takes") return;
@@ -781,15 +791,70 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setPhase("live");
   }
 
+  function snapshotTakes(list = takesRef.current) {
+    return list.map((take) => ({ ...take, fx: take.fx.map((clip) => ({ ...clip })) }));
+  }
+
+  function rememberTakes() {
+    undoRef.current.push(snapshotTakes());
+    if (undoRef.current.length > 24) undoRef.current.shift();
+    redoRef.current = [];
+    setCanUndo(true);
+    setCanRedo(false);
+  }
+
+  function undoEdit() {
+    const previous = undoRef.current.pop();
+    if (!previous) return;
+    redoRef.current.push(snapshotTakes());
+    setTakes(previous);
+    setActiveTake((index) => Math.min(index, Math.max(0, previous.length - 1)));
+    setCanUndo(undoRef.current.length > 0);
+    setCanRedo(true);
+  }
+
+  function redoEdit() {
+    const next = redoRef.current.pop();
+    if (!next) return;
+    undoRef.current.push(snapshotTakes());
+    setTakes(next);
+    setActiveTake((index) => Math.min(index, Math.max(0, next.length - 1)));
+    setCanUndo(true);
+    setCanRedo(redoRef.current.length > 0);
+  }
+
   function dropTake(id: string) {
+    rememberTakes();
     setTakes((list) => {
       const gone = list.find((take) => take.id === id);
-      if (gone) URL.revokeObjectURL(gone.url);
       const next = list.filter((take) => take.id !== id);
+      if (gone && !next.some((take) => take.url === gone.url)) URL.revokeObjectURL(gone.url);
       setActiveTake(0);
       if (next.length === 0) setPhase(mode ? "live" : "pick");
       return next;
     });
+  }
+
+  function splitTake() {
+    const current = takes[activeTake];
+    const video = takeRef.current;
+    if (!current || !video) return;
+    const start = current.start;
+    const end = current.start + takeSpan(current);
+    const playhead = video.currentTime;
+    const at = playhead > start + 0.35 && playhead < end - 0.35 ? playhead : start + (end - start) / 2;
+    if (end - start < 0.8) return;
+    rememberTakes();
+    const head: Take = { ...current, id: crypto.randomUUID(), length: at - start, fx: current.fx.map((clip) => ({ ...clip })) };
+    const tail: Take = {
+      ...current,
+      id: crypto.randomUUID(),
+      start: at,
+      length: end - at,
+      fx: current.fx.map((clip) => ({ ...clip })),
+    };
+    setTakes((list) => list.flatMap((take, index) => (index === activeTake ? [head, tail] : [take])));
+    setActiveTake(activeTake + 1);
   }
 
   function retakeAll() {
@@ -799,7 +864,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setPhase("live");
   }
 
-  function patchTake( partial: Partial<Take>) {
+  function patchTake(partial: Partial<Take>) {
+    rememberTakes();
     setTakes((list) => list.map((take, i) => (i === activeTake ? { ...take, ...partial } : take)));
   }
 
@@ -853,6 +919,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     unlockAudio();
     setBusy(true);
     setError("");
+    pumpStop.current();
+    pumpStop.current = () => undefined;
+    takeRef.current?.pause();
+    nextRef.current?.pause();
+    songRef.current?.pause();
     try {
       let file = takes[0].file;
       try {
@@ -881,6 +952,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       } catch {
         setError("Couldn't apply the effect. Try posting again.");
         setBusy(false);
+        setPreviewEpoch((n) => n + 1);
         return;
       }
       const clipUrl = await uploadMedia(file, "video");
@@ -1321,80 +1393,100 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               ) : null}
             </div>
           </div>
-          <div className="studio-speed" role="group" aria-label="Take speed">
-            {([0.5, 1, 2] as Speed[]).map((value) => (
+          {takes.length > 1 ? (
+            <div className="studio-takes">
+              {takes.map((item, i) => (
+                <button type="button" key={item.id} className={`${i === activeTake ? "on" : ""} ${i === playingTake ? "playing" : ""}`} onClick={() => jumpTake(i)}>
+                  part {i + 1} · {clock(takePlay(item))}
+                </button>
+              ))}
+            </div>
+          ) : null}
+          <div className="studio-history">
+            <button type="button" className="studio-undo" disabled={!canUndo} onClick={undoEdit}>
+              undo
+            </button>
+            <button type="button" className="studio-undo" disabled={!canRedo} onClick={redoEdit}>
+              redo
+            </button>
+          </div>
+          <div className="studio-edit-tools" role="tablist" aria-label="Edit tools">
+            {(
+              [
+                ["trim", "trim"],
+                ["speed", "speed"],
+                ["filters", "filters"],
+                ["fx", "fx"],
+                ["cuts", "cuts"],
+                ["text", "text"],
+              ] as const
+            ).map(([id, label]) => (
               <button
                 type="button"
-                key={value}
-                className={take.speed === value ? "on" : ""}
-                onClick={() => patchTake({ speed: value })}
+                key={id}
+                role="tab"
+                aria-selected={editTool === id}
+                className={editTool === id ? "on" : ""}
+                onClick={() => setEditTool(id)}
               >
-                {value}x
+                {label}
               </button>
             ))}
           </div>
-          <div className="studio-edit-tools">
-            <button
-              type="button"
-              className={looksOpen ? "on" : ""}
-              onClick={() => {
-                setLooksOpen((v) => !v);
-                setFxOpen(false);
-                setTextOpen(false);
-                setTransOpen(false);
-                setSheetSnap("full");
-              }}
-            >
-              <Sparkles size={16} /> filters
-            </button>
-            <button
-              type="button"
-              className={fxOpen || fxClipsOn(take.fx) || reverse || freeze || ramp ? "on" : ""}
-              onClick={() => {
-                setFxOpen((v) => !v);
-                setLooksOpen(false);
-                setTextOpen(false);
-                setTransOpen(false);
-                setSheetSnap("full");
-              }}
-            >
-              fx
-            </button>
-            <button
-              type="button"
-              className={transOpen || take.inStyle !== "cut" || take.outStyle !== "cut" ? "on" : ""}
-              onClick={() => {
-                setTransOpen((v) => !v);
-                setLooksOpen(false);
-                setFxOpen(false);
-                setTextOpen(false);
-                setSheetSnap("full");
-              }}
-            >
-              cuts
-            </button>
-            <button
-              type="button"
-              className={textOpen || overlay ? "on" : ""}
-              onClick={() => {
-                setTextOpen((v) => !v);
-                setLooksOpen(false);
-                setFxOpen(false);
-                setTransOpen(false);
-                setSheetSnap("full");
-              }}
-            >
-              <Type size={16} /> text
-            </button>
+          <div className="studio-panel-head">
+            <b>{editTool}</b>
+            <span>
+              {editTool === "trim"
+                ? "drag the ends, or split at the playhead"
+                : editTool === "speed"
+                  ? "slow the part down or speed it up"
+                  : editTool === "filters"
+                    ? "pick a look for the whole clip"
+                    : editTool === "fx"
+                      ? "tap an effect, then drag it on the timeline"
+                      : editTool === "cuts"
+                        ? "choose how this part starts and ends"
+                        : "type on the clip and place it"}
+            </span>
           </div>
-          {looksOpen && (
+          {editTool === "filters" && (
             <div className="studio-tray studio-looks">
-              <EffectTray lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
+              <EffectTray grid lookId={lookId} intensity={intensity} onLook={setLookId} onIntensity={setIntensity} />
             </div>
           )}
-          {fxOpen && (
+          {editTool === "speed" && (
             <div className="studio-tray">
-              <div className="studio-fx-row">
+              <div className="studio-speed" role="group" aria-label="Take speed">
+                {([0.5, 0.75, 1, 1.5, 2] as Speed[]).map((value) => (
+                  <button
+                    type="button"
+                    key={value}
+                    className={take.speed === value ? "on" : ""}
+                    onClick={() => patchTake({ speed: value })}
+                  >
+                    {value}x
+                  </button>
+                ))}
+              </div>
+              <div className="studio-fx-grid">
+                <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
+                  <i aria-hidden />
+                  speed ramp
+                </button>
+                <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
+                  <i aria-hidden />
+                  reverse
+                </button>
+                <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
+                  <i aria-hidden />
+                  freeze frame
+                </button>
+              </div>
+            </div>
+          )}
+          {editTool === "fx" && (
+            <div className="studio-tray">
+              <div className="studio-fx-grid">
               {(Object.keys(FX_LABEL) as EditFxKey[]).map((key) => (
                 <button
                   type="button"
@@ -1406,22 +1498,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   {FX_LABEL[key]}
                 </button>
               ))}
-              <button type="button" className={`fx-pad fx-slow ${take.speed === 0.5 ? "on" : ""}`} onClick={() => patchTake({ speed: 0.5 })}>
-                <i aria-hidden />
-                slow motion
-              </button>
-              <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
-                <i aria-hidden />
-                speed ramp
-              </button>
-              <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
-                <i aria-hidden />
-                reverse
-              </button>
-              <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
-                <i aria-hidden />
-                freeze frame
-              </button>
               </div>
               <FxTimeline
                 duration={take.duration || take.length || max}
@@ -1459,10 +1535,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               ) : null}
             </div>
           )}
-          {transOpen && (
+          {editTool === "cuts" && (
             <div className="studio-tray">
               <p className="studio-trans-label">in</p>
-              <div className="studio-trans-row">
+              <div className="studio-trans-grid">
                 {TRANSITIONS.map((item) => (
                   <button
                     type="button"
@@ -1476,7 +1552,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 ))}
               </div>
               <p className="studio-trans-label">out</p>
-              <div className="studio-trans-row">
+              <div className="studio-trans-grid">
                 {TRANSITIONS.map((item) => (
                   <button
                     type="button"
@@ -1491,7 +1567,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               </div>
             </div>
           )}
-          {textOpen && (
+          {editTool === "text" && (
             <div className="studio-text-edit">
               <input
                 value={overlay}
@@ -1506,7 +1582,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                     {pos}
                   </button>
                 ))}
-                {["#ffffff", "#ffd60a", "#ff3b30"].map((color) => (
+                {["#ffffff", "#ffd60a", "#ff4d8d", "#bf5af2", "#64d2ff"].map((color) => (
                   <button
                     type="button"
                     key={color}
@@ -1520,21 +1596,32 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               </div>
             </div>
           )}
-          {takes.length > 1 ? (
-            <div className="studio-takes">
-              {takes.map((item, i) => (
-                <button type="button" key={item.id} className={i === activeTake ? "on" : ""} onClick={() => jumpTake(i)}>
-                  part {i + 1}
+          {editTool === "trim" ? (
+            <>
+              <TakeTrim
+                take={take}
+                videoRef={takeRef}
+                onTrim={(start, length) => patchTake({ start, length })}
+                onSeek={seekTake}
+              />
+              <div className="studio-trim-actions">
+                <button type="button" className="btn btn-ghost" onClick={splitTake}>
+                  split here
                 </button>
-              ))}
-            </div>
-          ) : null}
-          <p className="muted text-center text-xs">trim this part if the recording ran long</p>
-          <TakeTrim take={take} videoRef={takeRef} onTrim={(start, length) => patchTake({ start, length })} />
-          {takes.length > 1 ? (
-            <button type="button" className="muted text-sm" onClick={() => dropTake(take.id)}>
-              drop this part
-            </button>
+                <button
+                  type="button"
+                  className="btn btn-ghost"
+                  onClick={() => patchTake({ start: 0, length: take.duration || take.length })}
+                >
+                  reset trim
+                </button>
+                {takes.length > 1 ? (
+                  <button type="button" className="btn btn-ghost" onClick={() => dropTake(take.id)}>
+                    drop this part
+                  </button>
+                ) : null}
+              </div>
+            </>
           ) : null}
           <input
             value={caption}
@@ -1644,10 +1731,12 @@ function TakeTrim({
   take,
   videoRef,
   onTrim,
+  onSeek,
 }: {
   take: Take;
   videoRef: { current: HTMLVideoElement | null };
   onTrim: (start: number, length: number) => void;
+  onSeek?: (time: number) => void;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLElement>(null);
@@ -1692,21 +1781,27 @@ function TakeTrim({
       const now = timeAt(next.clientX);
       if (mode === "start") {
         const nextStart = Math.min(now, to - 0.25);
-        paint(Math.max(0, nextStart), to - Math.max(0, nextStart));
+        const startAt = Math.max(0, nextStart);
+        paint(startAt, to - startAt);
+        onSeek?.(startAt);
         return;
       }
       if (mode === "end") {
         const nextEnd = Math.max(now, from + 0.25);
-        paint(from, Math.min(duration, nextEnd) - from);
+        const endAt = Math.min(duration, nextEnd);
+        paint(from, endAt - from);
+        onSeek?.(endAt);
         return;
       }
       const length = to - from;
       const delta = now - origin;
       const nextStart = Math.min(Math.max(0, from + delta), Math.max(0, duration - length));
       paint(nextStart, length);
+      onSeek?.(nextStart);
     };
     const stop = () => {
       onTrim(latest.start, latest.length);
+      onSeek?.(mode === "end" ? latest.start + latest.length : latest.start);
       target.releasePointerCapture(event.pointerId);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
@@ -1719,19 +1814,45 @@ function TakeTrim({
 
   return (
     <div className="take-trim">
-      <div
+        <div
         ref={trackRef}
         className="take-trim-track"
-        onPointerDown={(event) => drag(event, "move")}
+        onPointerDown={(event) => {
+          if ((event.target as HTMLElement).closest(".take-trim-window")) {
+            drag(event, "move");
+            return;
+          }
+          onSeek?.(timeAt(event.clientX));
+        }}
       >
         <i className="take-trim-window" style={{ left: `${(start / duration) * 100}%`, width: `${((end - start) / duration) * 100}%` }}>
           <button type="button" className="take-trim-handle start" aria-label="Trim take start" onPointerDown={(event) => drag(event, "start")} />
           <button type="button" className="take-trim-handle end" aria-label="Trim take end" onPointerDown={(event) => drag(event, "end")} />
         </i>
-        <b ref={headRef} style={{ left: "0%" }} />
+        <b
+          ref={headRef}
+          style={{ left: "0%" }}
+          onPointerDown={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            const target = event.currentTarget;
+            target.setPointerCapture(event.pointerId);
+            const scrub = (next: PointerEvent) => onSeek?.(timeAt(next.clientX));
+            const stop = () => {
+              target.releasePointerCapture(event.pointerId);
+              window.removeEventListener("pointermove", scrub);
+              window.removeEventListener("pointerup", stop);
+              window.removeEventListener("pointercancel", stop);
+            };
+            window.addEventListener("pointermove", scrub);
+            window.addEventListener("pointerup", stop);
+            window.addEventListener("pointercancel", stop);
+            onSeek?.(timeAt(event.clientX));
+          }}
+        />
       </div>
       <p className="muted text-center text-xs">
-        {take.duration ? `${clock(start)} – ${clock(end)}` : "reading the take…"}
+        {take.duration ? `${clock(start)} – ${clock(end)} · drag the line to scrub` : "reading the take…"}
       </p>
     </div>
   );
@@ -1901,15 +2022,17 @@ function EffectTray({
   intensity,
   onLook,
   onIntensity,
+  grid = false,
 }: {
   lookId: LookId;
   intensity: number;
   onLook: (id: LookId) => void;
   onIntensity: (value: number) => void;
+  grid?: boolean;
 }) {
   return (
     <>
-      <div className="studio-looks-row">
+      <div className={grid ? "studio-looks-grid" : "studio-looks-row"}>
         {LOOKS.map((item) => (
           <button
             type="button"
