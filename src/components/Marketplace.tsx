@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState, useTransition } from "react";
+import { useMemo, useRef, useState, useTransition } from "react";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
@@ -53,6 +53,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const local = useLocalClip();
   const beatFile = useRef<File | null>(null);
   const isBeat = kind === "beat";
+  const [open, setOpen] = useState(!isBeat);
   const clipSrc = local.src || fileUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -102,7 +103,16 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     setSlot("verse");
     local.clear();
     beatFile.current = null;
+    setOpen(!isBeat);
     router.refresh();
+  }
+
+  if (!open) {
+    return (
+      <button type="button" className="btn btn-yellow mb-5" onClick={() => setOpen(true)}>
+        post a beat
+      </button>
+    );
   }
 
   return (
@@ -188,6 +198,11 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
+        {isBeat ? (
+          <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setOpen(false)}>
+            close
+          </button>
+        ) : null}
       </div>
       {me.payoutHandle ? (
         <p className="muted mt-2 text-xs">
@@ -214,6 +229,10 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const lease = item.licenseType === "lease" || (!free && item.kind === "beat");
   const listenUrl = item.fileUrl || item.previewUrl;
   const useWindow = Boolean(listenUrl);
+  const track = useMemo(
+    () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: item.kind === "beat" ? "/beats" : "/features" }),
+    [item.id, item.title, item.author.displayName, item.kind],
+  );
   const sideLabel = item.project === "offer" ? "offering" : item.project === "need" ? "need" : "";
 
   async function send(event: React.FormEvent) {
@@ -267,6 +286,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
           offset={item.fileUrl ? 0 : item.previewStart}
           seekTo={seekTo}
           onClock={setAtSecond}
+          track={track}
         />
       ) : listenUrl ? (
         <audio className="mt-4 w-full" src={listenUrl} controls preload="metadata" />

@@ -3,10 +3,12 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { AudioLines, CalendarDays, Clapperboard, Compass, Drum, House, Menu, Mic, Plus, UserRound } from "lucide-react";
+import { AudioLines, CalendarDays, Clapperboard, Compass, Drum, House, MessageCircle, Menu, Mic, Plus, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
+import { useUnread } from "@/lib/unread";
 import { BrandLockup } from "./Logo";
 import { InstallApp } from "./InstallApp";
+import { MiniPlayer } from "./MiniPlayer";
 import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
 
@@ -95,6 +97,10 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
 export function AppShell({ children, viewer }: { children: React.ReactNode; viewer: Viewer }) {
   const pathname = usePathname();
   const router = useRouter();
+  const unread = useUnread(Boolean(viewer.profile));
+  const waiting = unread.requests + unread.messages;
+  // Open the side that has something new.
+  const inbox = unread.messages && !unread.requests ? "/inbox?tab=messages" : "/inbox";
   const studio = pathname === "/studio";
   const clips = pathname === "/clips";
   const film = clips || studio;
@@ -131,7 +137,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
 
   function onSwipeStart(event: React.PointerEvent) {
     if (studio || window.matchMedia("(min-width: 768px)").matches) return;
-    if ((event.target as HTMLElement).closest("input, textarea, select, .take-trim, .fx-timeline, .clip-track")) return;
+    if ((event.target as HTMLElement).closest("input, textarea, select, .take-trim, .fx-timeline, .clip-track, .mini-player")) return;
     const nav = event.currentTarget instanceof HTMLElement && event.currentTarget.classList.contains("mobile-nav");
     swipe.current = { x: event.clientX, y: event.clientY, axis: null, nav };
     swiped.current = false;
@@ -162,7 +168,12 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
     swipeNav(dx < 0 ? 1 : -1);
   }
   if (studio) {
-    return <div className="min-h-screen bg-black">{children}</div>;
+    return (
+      <div className="min-h-screen bg-black">
+        {children}
+        <MiniPlayer />
+      </div>
+    );
   }
   return (
     <div
@@ -190,8 +201,9 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               <Link href="/activity" className="btn btn-ghost mt-2">
                 activity
               </Link>
-              <Link href="/inbox" className="btn btn-ghost mt-2">
+              <Link href={inbox} className="btn btn-ghost mt-2">
                 requests
+                {waiting ? <b className="unread-count">{waiting > 9 ? "9+" : waiting}</b> : null}
               </Link>
             </>
           )}
@@ -217,6 +229,16 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               <BrandLockup compact />
             </Link>
             <div className="flex items-center gap-1">
+              {viewer.profile ? (
+                <Link
+                  href={inbox}
+                  className="inbox-btn"
+                  aria-label={waiting ? `Requests and messages, ${waiting} new` : "Requests and messages"}
+                >
+                  <MessageCircle size={21} />
+                  {waiting ? <b className="unread-count">{waiting > 9 ? "9+" : waiting}</b> : null}
+                </Link>
+              ) : null}
               <details className="more-menu">
                 <summary aria-label="More">
                   <Menu size={20} />
@@ -316,6 +338,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
       >
         <NavLinks mobile viewer={viewer} />
       </nav>
+      <MiniPlayer />
     </div>
   );
 }

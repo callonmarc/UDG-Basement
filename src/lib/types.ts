@@ -169,8 +169,20 @@ export type Inquiry = {
   side: "selling" | "buying";
   other: Profile;
   canDownload: boolean;
+  unread: boolean;
   messages: InquiryMessage[];
 };
+
+export type Conversation = {
+  id: string;
+  person: Pick<Profile, "id" | "username" | "displayName" | "avatarHue" | "avatarUrl">;
+  last: string;
+  mine: boolean;
+  createdAt: string;
+  unread: boolean;
+};
+
+export type DirectMessage = InquiryMessage;
 
 export type InquiryMessage = {
   id: string;

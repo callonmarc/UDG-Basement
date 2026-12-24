@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { requireProfile } from "../../../../../lib/api";
 import { bad, json, readBody, str } from "../../../../../lib/http";
+import { notify } from "../../../../../lib/push";
 import { addInquiryMessage } from "../../../../../lib/queries";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -9,7 +11,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const body = str((await readBody(request)).body, 1000);
   if (!body) return bad("Write something first.");
   try {
-    await addInquiryMessage(id, ctx.profile.id, body);
+    const news = await addInquiryMessage(id, ctx.profile.id, body);
+    after(() => notify(news.userId, { title: `${ctx.profile.displayName} · ${news.listingTitle}`, body, url: "/inbox" }));
     return json({ ok: true });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Could not send." }, 400);

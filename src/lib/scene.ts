@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
+import { refuseBlocked } from "./queries";
 import { cityKey, geocodePlace, milesBetween } from "./geo";
 import type { ActivityItem, Listing, Profile, Show, TimedComment } from "./types";
 
@@ -133,6 +134,7 @@ export async function sendCollab(fromId: string, toUsername: string, stage: stri
   );
   if (!target[0]) throw new Error("That profile is gone.");
   if (target[0].id === fromId) throw new Error("That's you.");
+  await refuseBlocked(target[0].id, fromId);
   await sql(
     `insert into collab_requests (id, from_id, to_id, kind, note) values ($1,$2,$3,$4,$5)
      on conflict (from_id, to_id, kind) do update set note = excluded.note, created_at = now()`,

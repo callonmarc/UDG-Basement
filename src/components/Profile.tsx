@@ -61,6 +61,9 @@ export function ProfileHeader({
         </div>
         {!mine && me ? (
           <div className="mt-3 flex flex-wrap gap-2">
+            <Link href={`/messages/${user.username}`} className="btn btn-blue">
+              message
+            </Link>
             <button type="button" className="btn btn-yellow" onClick={() => void collab("collab")}>
               down to collab
             </button>

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
+import { NotifySwitch } from "@/components/NotifySwitch";
 import { SetupForm } from "@/components/SetupForm";
 import { SignOut } from "@/components/SignOut";
 import { pageViewer } from "@/lib/session";
@@ -31,6 +32,7 @@ export default async function SetupPage() {
         subtitle={viewer.profile?.onboarded ? "name, role, how you get paid." : "artist, producer, or fan first."}
       />
       <SetupForm profile={viewer.profile} heading={viewer.profile?.onboarded ? "your page" : "set it up"} />
+      {viewer.profile?.onboarded ? <NotifySwitch /> : null}
       <SignOut />
     </>
   );

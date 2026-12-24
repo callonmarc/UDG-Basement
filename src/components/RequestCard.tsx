@@ -78,7 +78,10 @@ export function RequestCard({ item }: { item: Inquiry }) {
       <div className="flex items-center gap-3">
         <Avatar profile={item.other} />
         <div className="min-w-0">
-          <NameLink profile={item.other} />
+          <span className="flex items-center gap-2">
+            <NameLink profile={item.other} />
+            {item.unread ? <i className="unread-dot" aria-label="new" /> : null}
+          </span>
           <p className="muted text-xs">
             {item.listingKind} · {item.listingTitle} · {timeAgo(item.createdAt)}
           </p>

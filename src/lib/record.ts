@@ -1,4 +1,4 @@
-import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip } from "./fx";
+import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip, textAt, type ClipText } from "./fx";
 import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import type { Look } from "./looks";
@@ -382,9 +382,7 @@ export async function bakeClip(input: {
   }[];
   look: Look;
   intensity: number;
-  text: string;
-  textPos: "top" | "mid" | "bottom";
-  textColor: string;
+  text: ClipText;
   edit?: EditFx;
   reverse?: boolean;
   freeze?: boolean;
@@ -496,9 +494,7 @@ export async function bakeClip(input: {
       nextZoom: zoomAt(upcoming?.zooms, nextVideo.currentTime),
       look: input.look,
       intensity: input.intensity,
-      text: input.text,
-      textPos: input.textPos,
-      textColor: input.textColor,
+      text: textAt(input.text, time),
       edit: fx ? fxAt(fx, video.currentTime) : input.edit,
       instant: true,
       next: join ? nextVideo : undefined,

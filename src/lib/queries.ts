@@ -638,21 +638,36 @@ export async function addListingPreview(id: string, userId: string, previewUrl: 
   if (!rows[0]) throw new Error("That beat doesn't need a preview.");
 }
 
-export async function createInquiry(listingId: string, buyerId: string, note: string): Promise<void> {
-  const listing = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [listingId]);
+/** Who to tell about something that happened on a request. */
+export type InquiryNews = { userId: string; listingTitle: string };
+
+export async function createInquiry(listingId: string, buyerId: string, note: string): Promise<InquiryNews | null> {
+  const listing = await sql<{ user_id: string; title: string }>(`select user_id, title from listings where id = $1`, [listingId]);
   if (!listing[0]) throw new Error("Listing is gone.");
   if (listing[0].user_id === buyerId) throw new Error("That's your own listing.");
-  await sql(
-    `insert into inquiries (id, listing_id, buyer_id, note) values ($1,$2,$3,$4)
-     on conflict (listing_id, buyer_id) do nothing`,
+  await refuseBlocked(listing[0].user_id, buyerId);
+  const made = await sql<{ id: string }>(
+    `insert into inquiries (id, listing_id, buyer_id, note, buyer_seen_at) values ($1,$2,$3,$4,now())
+     on conflict (listing_id, buyer_id) do nothing
+     returning id`,
     [randomUUID(), listingId, buyerId, note],
   );
+  return made[0] ? { userId: listing[0].user_id, listingTitle: listing[0].title } : null;
+}
+
+/** Stops notes and messages when either person has blocked the other. */
+export async function refuseBlocked(one: string, two: string) {
+  const rows = await sql(
+    `select 1 from blocks where (blocker_id = $1 and blocked_id = $2) or (blocker_id = $2 and blocked_id = $1)`,
+    [one, two],
+  );
+  if (rows.length > 0) throw new Error("You can't message this person.");
 }
 
 /** Only the two people in a request can touch it. */
 async function inquiryParties(id: string, userId: string) {
-  const rows = await sql<{ buyer_id: string; seller_id: string }>(
-    `select i.buyer_id, l.user_id as seller_id
+  const rows = await sql<{ buyer_id: string; seller_id: string; title: string }>(
+    `select i.buyer_id, l.user_id as seller_id, l.title
      from inquiries i join listings l on l.id = i.listing_id
      where i.id = $1 and (i.buyer_id = $2 or l.user_id = $2)`,
     [id, userId],
@@ -661,20 +676,26 @@ async function inquiryParties(id: string, userId: string) {
   return rows[0];
 }
 
-export async function setInquiryStatus(id: string, userId: string, status: InquiryStatus): Promise<void> {
-  const { seller_id } = await inquiryParties(id, userId);
+export async function setInquiryStatus(id: string, userId: string, status: InquiryStatus): Promise<InquiryNews | null> {
+  const { seller_id, buyer_id, title } = await inquiryParties(id, userId);
   if (seller_id !== userId) throw new Error("Only the seller can change that.");
-  await sql(`update inquiries set status = $2, status_at = now() where id = $1 and status <> $2`, [id, status]);
+  const changed = await sql<{ id: string }>(
+    `update inquiries set status = $2, status_at = now() where id = $1 and status <> $2 returning id`,
+    [id, status],
+  );
+  return changed[0] ? { userId: buyer_id, listingTitle: title } : null;
 }
 
-export async function addInquiryMessage(id: string, userId: string, body: string): Promise<void> {
-  await inquiryParties(id, userId);
+export async function addInquiryMessage(id: string, userId: string, body: string): Promise<InquiryNews> {
+  const { seller_id, buyer_id, title } = await inquiryParties(id, userId);
+  await refuseBlocked(seller_id, buyer_id);
   await sql(`insert into inquiry_messages (id, inquiry_id, user_id, body) values ($1,$2,$3,$4)`, [
     randomUUID(),
     id,
     userId,
     body,
   ]);
+  return { userId: userId === seller_id ? buyer_id : seller_id, listingTitle: title };
 }
 
 /** Requests on both sides: ones people sent you, and ones you sent. */
@@ -691,9 +712,12 @@ export async function listInquiries(userId: string): Promise<Inquiry[]> {
       note: string;
       status: InquiryStatus;
       inquiry_created: Date | string;
+      status_at: Date | string | null;
+      seen_at: Date | string | null;
     }
   >(
-    `select i.id as inquiry_id, i.listing_id, i.buyer_id, i.note, i.status, i.created_at as inquiry_created,
+    `select i.id as inquiry_id, i.listing_id, i.buyer_id, i.note, i.status, i.created_at as inquiry_created, i.status_at,
+      case when i.buyer_id = $1 then coalesce(i.buyer_seen_at, i.created_at) else i.seller_seen_at end as seen_at,
       l.title as listing_title, l.kind as listing_kind, l.price_cents, l.file_url is not null as has_file,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
@@ -722,6 +746,11 @@ export async function listInquiries(userId: string): Promise<Inquiry[]> {
     const buying = row.buyer_id === userId;
     const createdAt = iso(row.inquiry_created);
     const free = row.price_cents === null;
+    const thread = threads.get(row.inquiry_id) ?? [];
+    const seen = row.seen_at ? iso(row.seen_at) : "";
+    const unread =
+      thread.some((message) => !message.mine && message.createdAt > seen) ||
+      (buying ? row.status_at !== null && iso(row.status_at) > seen : createdAt > seen);
     const first = row.note ? [{ id: `${row.inquiry_id}-note`, mine: buying, body: row.note, createdAt }] : [];
     return {
       id: row.inquiry_id,
@@ -735,7 +764,8 @@ export async function listInquiries(userId: string): Promise<Inquiry[]> {
       // Whoever booked gets the seller's payout details. It never goes the other way.
       other: buying ? mapProfile(row) : visibleProfile(mapProfile(row), userId),
       canDownload: buying && row.has_file && row.listing_kind === "beat" && (free || unlocks(row.status)),
-      messages: [...first, ...(threads.get(row.inquiry_id) ?? [])],
+      unread,
+      messages: [...first, ...thread],
     };
   });
 }

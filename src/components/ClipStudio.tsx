@@ -8,10 +8,12 @@ import {
   FlipHorizontal2,
   Music2,
   Pause,
+  Redo2,
   Play,
   Plus,
   RefreshCcw,
   Sparkles,
+  Undo2,
   Timer,
   Type,
   Volume2,
@@ -24,9 +26,10 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
+import { ClipTimeline, TextRange } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
 import { FxTimeline } from "./FxTimeline";
-import { clampFxClip, fxAt, FX_FADE, FX_LABEL, nearestBeat, type EditFxKey, type FxClip } from "@/lib/fx";
+import { clampFxClip, fxAt, FX_FADE, FX_LABEL, nearestBeat, type EditFxKey, type FxClip, textAt, type ClipText } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
   bakeClip,
@@ -97,6 +100,8 @@ const CUT_DEFAULTS = {
   outDir: "left" as TransitionDir,
 };
 
+type Snapshot = { takes: Take[]; text: ClipText };
+
 function takeSpan(take: Take) {
   if (!take.duration) return Math.max(0.2, take.length);
   return Math.min(take.length, Math.max(0.2, take.duration - take.start));
@@ -104,6 +109,15 @@ function takeSpan(take: Take) {
 
 function takePlay(take: Take) {
   return takeSpan(take) / (take.speed || 1);
+}
+
+const TEXT_MIN = 0.5;
+const TEXT_MAX = 3;
+const PLAIN_TEXT: ClipText = { body: "", x: 0.5, y: 0.5, size: 1, color: "#ffffff", from: 0, to: null };
+
+function fingerGap(spots: { x: number; y: number }[]) {
+  // The picture is 9 by 16, so a step down is longer than the same step across.
+  return Math.hypot((spots[0].x - spots[1].x) * 9, (spots[0].y - spots[1].y) * 16);
 }
 
 const markClock = { shown: 0, at: 0 };
@@ -163,7 +177,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const reverseRef = useRef(false);
   const rampRef = useRef(false);
   const phaseRef = useRef<Phase>("pick");
-  const markRef = useRef({ text: "", textPos: "mid" as "top" | "mid" | "bottom", textColor: "#ffffff", mark: "" });
+  const textRef = useRef<ClipText>(PLAIN_TEXT);
+  const clipTime = useRef<HTMLSpanElement>(null);
+  const fingers = useRef(new Map<number, { x: number; y: number }>());
+  const grip = useRef<{ mode: "move" | "size"; gap: number; size: number; dx: number; dy: number } | null>(null);
 
   const [mode, setMode] = useState<Mode | null>(null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
@@ -194,10 +211,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [hardwareZoom, setHardwareZoom] = useState(false);
   const [lookId, setLookId] = useState<LookId>("none");
   const [intensity, setIntensity] = useState(1);
-  const [overlay, setOverlay] = useState("");
-  const [textOpen, setTextOpen] = useState(false);
-  const [textPos, setTextPos] = useState<"top" | "mid" | "bottom">("mid");
-  const [textColor, setTextColor] = useState("#ffffff");
+  const [text, setText] = useState<ClipText>(PLAIN_TEXT);
+  const [finishing, setFinishing] = useState(false);
   const [fxOpen, setFxOpen] = useState(false);
   const [fxPick, setFxPick] = useState<string | null>(null);
   const [previewOn, setPreviewOn] = useState(true);
@@ -207,8 +222,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [cutSide, setCutSide] = useState<"in" | "join" | "out">("in");
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
-  const undoRef = useRef<Take[][]>([]);
-  const redoRef = useRef<Take[][]>([]);
+  const undoRef = useRef<Snapshot[]>([]);
+  const redoRef = useRef<Snapshot[]>([]);
   const [seqJump, setSeqJump] = useState(0);
   const [previewEpoch, setPreviewEpoch] = useState(0);
   const [playingTake, setPlayingTake] = useState(0);
@@ -235,7 +250,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   songOnRef.current = songOn;
   previewPaused.current = !previewOn;
   phaseRef.current = phase;
-  markRef.current = { text: overlay, textPos, textColor, mark: `UDG  @${me.username}` };
 
   useEffect(() => {
     setSongLive(true);
@@ -288,6 +302,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     pumpStop.current();
     const shown = () => takesRef.current[playIndexRef.current];
     const after = () => takesRef.current[playIndexRef.current + 1] ?? takesRef.current[0];
+    const clipNow = () => {
+      const part = shown();
+      if (!part) return 0;
+      const before = takesRef.current.slice(0, playIndexRef.current).reduce((sum, item) => sum + takePlay(item), 0);
+      return before + Math.max(0, video.currentTime - part.start) / (part.speed || 1);
+    };
     pumpStop.current = startCanvasPump(video, canvas, () => ({
       mirror: Boolean(shown()?.mirror),
       zoom: zoomAt(shown()?.zooms, video.currentTime),
@@ -303,10 +323,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       next: joinRef.current?.mode === "join" ? nextRef.current : undefined,
       nextEdit: nextRef.current ? fxAt(after()?.fx, nextRef.current.currentTime) : undefined,
       transition: joinRef.current ?? undefined,
-      text: markRef.current.text,
-      textPos: markRef.current.textPos,
-      textColor: markRef.current.textColor,
-      mark: markRef.current.mark,
+      // Always show it while it's being moved, even outside its time.
+      text: grip.current ? textRef.current : textAt(textRef.current, clipNow()),
+      mark: `UDG  @${me.username}`,
       time: smoothMarkTime(0, !previewPaused.current),
     }));
     return () => {
@@ -884,8 +903,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setPhase("live");
   }
 
-  function snapshotTakes(list = takesRef.current) {
-    return list.map((take) => ({ ...take, fx: take.fx.map((clip) => ({ ...clip })) }));
+  function snapshotTakes(): Snapshot {
+    return {
+      text: textRef.current,
+      takes: takesRef.current.map((take) => ({ ...take, fx: take.fx.map((clip) => ({ ...clip })) })),
+    };
   }
 
   /** Pass a tag for sliders, so one drag is one undo instead of dozens. */
@@ -906,8 +928,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     if (!previous) return;
     lastEdit.current.tag = "";
     redoRef.current.push(snapshotTakes());
-    setTakes(previous);
-    setActiveTake((index) => Math.min(index, Math.max(0, previous.length - 1)));
+    setTakes(previous.takes);
+    setText(previous.text);
+    setActiveTake((index) => Math.min(index, Math.max(0, previous.takes.length - 1)));
     setCanUndo(undoRef.current.length > 0);
     setCanRedo(true);
   }
@@ -916,8 +939,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const next = redoRef.current.pop();
     if (!next) return;
     undoRef.current.push(snapshotTakes());
-    setTakes(next);
-    setActiveTake((index) => Math.min(index, Math.max(0, next.length - 1)));
+    setTakes(next.takes);
+    setText(next.text);
+    setActiveTake((index) => Math.min(index, Math.max(0, next.takes.length - 1)));
     setCanUndo(true);
     setCanRedo(redoRef.current.length > 0);
   }
@@ -931,12 +955,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     if (next.length === 0) setPhase(mode ? "live" : "pick");
   }
 
-  function moveTake(step: -1 | 1) {
-    const to = activeTake + step;
-    if (to < 0 || to >= takes.length) return;
+  function moveTake(from: number, to: number) {
     rememberTakes();
     const next = [...takes];
-    [next[activeTake], next[to]] = [next[to], next[activeTake]];
+    const [held] = next.splice(from, 1);
+    next.splice(to, 0, held);
     setTakes(next);
     setActiveTake(to);
   }
@@ -982,6 +1005,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setCanUndo(false);
     setCanRedo(false);
     setTakes([]);
+    setText(PLAIN_TEXT);
+    setFinishing(false);
     setActiveTake(0);
     setPhase("live");
   }
@@ -1132,10 +1157,79 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     previewCut("join");
   }
 
-  function jumpTake(index: number) {
+  function jumpTake(index: number, time?: number) {
+    startAt.current = time ?? null;
     setActiveTake(index);
     setPlayingTake(index);
     setSeqJump((n) => n + 1);
+  }
+
+  /** Text changes share the undo buttons with the parts. */
+  function patchText(partial: Partial<ClipText>, tag = "") {
+    rememberTakes(tag);
+    setText((current) => ({ ...current, ...partial }));
+  }
+
+  function canvasSpot(event: React.PointerEvent<HTMLCanvasElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    return { x: (event.clientX - box.left) / box.width, y: (event.clientY - box.top) / box.height };
+  }
+
+  /** With the text tool open, the words can be dragged around, or pinched bigger and smaller. */
+  function pressCanvas(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (phase !== "edit" || busy) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const spot = canvasSpot(event);
+    fingers.current.set(event.pointerId, spot);
+    if (editTool === "text" && !finishing && text.body.trim()) {
+      const pair = [...fingers.current.values()];
+      const near = Math.abs(spot.y - text.y) < 0.05 + 0.03 * text.size;
+      if (pair.length === 2) {
+        window.clearTimeout(press.current);
+        press.current = 0;
+        grip.current = { mode: "size", gap: fingerGap(pair), size: text.size, dx: 0, dy: 0 };
+        return;
+      }
+      if (near) {
+        grip.current = { mode: "move", gap: 0, size: text.size, dx: text.x - spot.x, dy: text.y - spot.y };
+        return;
+      }
+    }
+    window.clearTimeout(press.current);
+    press.current = window.setTimeout(() => {
+      press.current = 0;
+      compareRef.current = true;
+    }, 220);
+  }
+
+  function dragCanvas(event: React.PointerEvent<HTMLCanvasElement>) {
+    if (!fingers.current.has(event.pointerId)) return;
+    const spot = canvasSpot(event);
+    fingers.current.set(event.pointerId, spot);
+    const held = grip.current;
+    if (!held) return;
+    if (held.mode === "size") {
+      const pair = [...fingers.current.values()];
+      if (pair.length < 2 || !held.gap) return;
+      patchText({ size: Math.min(TEXT_MAX, Math.max(TEXT_MIN, (held.size * fingerGap(pair)) / held.gap)) }, "text-size");
+      return;
+    }
+    // Clicks into the middle, so centered text is easy.
+    const snap = (value: number) => (Math.abs(value - 0.5) < 0.02 ? 0.5 : value);
+    const keep = (value: number) => Math.min(0.96, Math.max(0.04, value));
+    patchText({ x: snap(keep(spot.x + held.dx)), y: snap(keep(spot.y + held.dy)) }, "text-drag");
+  }
+
+  function releaseCanvas(event: React.PointerEvent<HTMLCanvasElement>, tapped: boolean) {
+    fingers.current.delete(event.pointerId);
+    compareRef.current = false;
+    if (grip.current) {
+      if (fingers.current.size === 0) grip.current = null;
+      return;
+    }
+    if (tapped && press.current && phase === "edit" && !busy) setPreviewOn((on) => !on);
+    window.clearTimeout(press.current);
+    press.current = 0;
   }
 
   async function post() {
@@ -1171,9 +1265,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           })),
           look,
           intensity,
-          text: overlay,
-          textPos,
-          textColor,
+          text: { ...text, ...textSpan },
           reverse,
           freeze,
           ramp,
@@ -1215,6 +1307,20 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     }
   }
 
+  const clipLength = Math.max(0.3, takes.reduce((sum, item) => sum + takePlay(item), 0));
+  // Trimming can leave the clip shorter than the text's own times.
+  const textFrom = Math.min(text.from, Math.max(0, clipLength - 0.3));
+  const textSpan = { from: textFrom, to: text.to === null || text.to >= clipLength ? null : Math.max(textFrom + 0.3, text.to) };
+  textRef.current = { ...text, ...textSpan };
+  const timelineParts = takes.map((item) => ({
+    id: item.id,
+    url: item.url,
+    mirror: item.mirror,
+    duration: item.duration,
+    start: item.start,
+    span: takeSpan(item),
+    speed: item.speed,
+  }));
   const live = phase === "live" || phase === "count" || phase === "rec";
   const take = takes[activeTake];
   const cutSideNow =
@@ -1445,31 +1551,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           ref={canvasRef}
           className="studio-video"
           style={live && lookId === "none" ? { visibility: "hidden" } : undefined}
-          onPointerDown={() => {
-            if (phase !== "edit") return;
-            window.clearTimeout(press.current);
-            press.current = window.setTimeout(() => {
-              press.current = 0;
-              compareRef.current = true;
-            }, 220);
-          }}
-          onPointerUp={() => {
-            compareRef.current = false;
-            if (press.current && phase === "edit" && !busy) setPreviewOn((on) => !on);
-            window.clearTimeout(press.current);
-            press.current = 0;
-          }}
-          onPointerCancel={() => {
-            window.clearTimeout(press.current);
-            press.current = 0;
-            compareRef.current = false;
-          }}
+          onPointerDown={pressCanvas}
+          onPointerMove={dragCanvas}
+          onPointerUp={(event) => releaseCanvas(event, true)}
+          onPointerCancel={(event) => releaseCanvas(event, false)}
         />
-      ) : null}
-      {overlay.trim() && !live && phase !== "edit" && phase !== "takes" ? (
-        <p className={`studio-overlay ${textPos}`} style={{ color: textColor }}>
-          {overlay}
-        </p>
       ) : null}
       <div className="studio-top">
         <button
@@ -1480,7 +1566,18 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         >
           <X size={22} />
         </button>
+        {phase === "edit" && !finishing ? (
+          <>
+            <button type="button" className="studio-icon" disabled={!canUndo} onClick={undoEdit} aria-label="undo">
+              <Undo2 size={20} />
+            </button>
+            <button type="button" className="studio-icon" disabled={!canRedo} onClick={redoEdit} aria-label="redo">
+              <Redo2 size={20} />
+            </button>
+          </>
+        ) : null}
         <Wordmark height={16} />
+        {live ? (
         <div className="seg clip-len" role="tablist" aria-label="Clip length">
           <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => setMax(15)}>
             15s
@@ -1489,13 +1586,19 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             30s
           </button>
         </div>
-        {live ? (
+        ) : null}
+        {live || finishing ? (
           <span className="studio-icon ghost" aria-hidden />
         ) : (
           <button type="button" className="studio-icon" onClick={retakeAll} aria-label="Retake">
             <RefreshCcw size={20} />
           </button>
         )}
+        {phase === "edit" && !finishing ? (
+          <button type="button" className="btn btn-yellow studio-next" onClick={() => setFinishing(true)}>
+            next
+          </button>
+        ) : null}
       </div>
       {live && (
         <div className="studio-tools">
@@ -1633,58 +1736,67 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           ) : null}
         </div>
       )}
-      {phase === "edit" && take && (
+      {phase === "edit" && take && finishing ? (
+        <div className="studio-edit studio-finish">
+          <b>post it</b>
+          <textarea
+            value={caption}
+            maxLength={200}
+            rows={3}
+            placeholder="caption this"
+            aria-label="Caption"
+            disabled={busy}
+            onChange={(event) => setCaption(event.target.value)}
+          />
+          {songName ? (
+            <p className="muted text-sm">
+              <Music2 size={13} className="inline" /> {songName}
+            </p>
+          ) : null}
+          <ErrorNote>{error}</ErrorNote>
+          <div className="studio-take-actions">
+            <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setFinishing(false)}>
+              back to editing
+            </button>
+            <button type="button" disabled={busy} className="btn btn-yellow" onClick={() => void post()}>
+              {!busy ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
+            </button>
+          </div>
+        </div>
+      ) : null}
+      {phase === "edit" && take && !finishing && (
         <div ref={sheetRef} className={`studio-edit ${sheetSnap} ${fxOpen || transOpen || looksOpen ? "tall" : ""}`}>
           <button type="button" className="studio-sheet-handle" aria-label="Drag editor" onPointerDown={dragSheet} />
-          <div className="studio-edit-head" onPointerDown={dragSheet}>
-            <div>
-              <b>edit</b>
-              <span className="studio-edit-meta">
-                {takes.length > 1 ? `part ${activeTake + 1} of ${takes.length}` : "your clip"} · {songName || "no song"}
-              </span>
-            </div>
-            <div className="studio-edit-song">
-              <button
-                type="button"
-                className="studio-icon"
-                onClick={() => setPreviewOn((on) => !on)}
-                aria-label={previewOn ? "Pause preview" : "Play preview"}
-              >
-                {previewOn ? <Pause size={18} /> : <Play size={18} />}
-              </button>
-              <button
-                type="button"
-                className={`studio-song-chip ${songUrl && songOn ? "on" : ""}`}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => toggleSong()}
-              >
-                {songUrl && songOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
-                {!songUrl ? "add song" : songOn ? "song on" : "song off"}
-              </button>
-              {songUrl ? (
-                <button type="button" className="studio-song-chip" onClick={() => setSongsOpen(true)}>
-                  change
-                </button>
-              ) : null}
-            </div>
-          </div>
-          {takes.length > 1 ? (
-            <div className="studio-takes">
-              {takes.map((item, i) => (
-                <button type="button" key={item.id} className={`${i === activeTake ? "on" : ""} ${i === playingTake ? "playing" : ""}`} onClick={() => jumpTake(i)}>
-                  part {i + 1} · {clock(takePlay(item))}
-                </button>
-              ))}
-            </div>
-          ) : null}
-          <div className="studio-history">
-            <button type="button" className="studio-undo" disabled={!canUndo} onClick={undoEdit}>
-              undo
+          <div className="studio-edit-bar">
+            <button
+              type="button"
+              className="studio-icon"
+              onClick={() => setPreviewOn((on) => !on)}
+              aria-label={previewOn ? "Pause preview" : "Play preview"}
+            >
+              {previewOn ? <Pause size={18} /> : <Play size={18} />}
             </button>
-            <button type="button" className="studio-undo" disabled={!canRedo} onClick={redoEdit}>
-              redo
+            <span ref={clipTime} className="studio-clip-time" />
+            <button type="button" className={`studio-song-chip ${songUrl && songOn ? "on" : ""}`} onClick={() => toggleSong()}>
+              {songUrl && songOn ? <Volume2 size={15} /> : <VolumeX size={15} />}
+              <span className="truncate">{!songUrl ? "add song" : songOn ? songName || "song on" : "song off"}</span>
             </button>
+            {songUrl ? (
+              <button type="button" className="studio-song-chip" onClick={() => setSongsOpen(true)}>
+                change
+              </button>
+            ) : null}
           </div>
+          <ClipTimeline
+            parts={timelineParts}
+            active={activeTake}
+            playing={playingTake}
+            videoRef={takeRef}
+            timeRef={clipTime}
+            onJump={jumpTake}
+            onMove={moveTake}
+            onAdd={anotherTake}
+          />
           <div className="studio-edit-tools" role="tablist" aria-label="Edit tools">
             {(
               [
@@ -1709,10 +1821,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             ))}
           </div>
           <div className="studio-panel-head">
-            <b>{editTool}</b>
             <span>
               {editTool === "trim"
-                ? "drag the ends, split at the playhead, or tap the clip to pause"
+                ? "drag the ends to trim. drag parts above to move them"
                 : editTool === "speed"
                   ? "slow the part down or speed it up"
                   : editTool === "filters"
@@ -1721,7 +1832,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                       ? "tap an effect, drag it, hold the preview to compare"
                       : editTool === "cuts"
                         ? "pick the cut, set its length, then play it"
-                        : "type on the clip and place it"}
+                        : "drag the words on the video. pinch to resize"}
             </span>
           </div>
           {editTool === "filters" && (
@@ -1998,30 +2109,43 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           {editTool === "text" && (
             <div className="studio-text-edit">
               <input
-                value={overlay}
+                value={text.body}
                 maxLength={40}
-                autoFocus
-                onChange={(event) => setOverlay(event.target.value)}
+                onChange={(event) => patchText({ body: event.target.value }, "text-body")}
                 placeholder="text on the clip"
               />
-              <div className="studio-edit-tools">
-                {(["top", "mid", "bottom"] as const).map((pos) => (
-                  <button type="button" key={pos} className={textPos === pos ? "on" : ""} onClick={() => setTextPos(pos)}>
-                    {pos}
-                  </button>
-                ))}
+              <div className="studio-text-colors">
                 {["#ffffff", "#ffd60a", "#ff4d8d", "#bf5af2", "#64d2ff"].map((color) => (
                   <button
                     type="button"
                     key={color}
-                    className={textColor === color ? "on" : ""}
+                    className={text.color === color ? "on" : ""}
+                    aria-label={`Text color ${color}`}
                     style={{ color }}
-                    onClick={() => setTextColor(color)}
+                    onClick={() => patchText({ color })}
                   >
                     Aa
                   </button>
                 ))}
               </div>
+              <label className="studio-fx-amount">
+                <span>size</span>
+                <input
+                  type="range"
+                  min={TEXT_MIN}
+                  max={TEXT_MAX}
+                  step={0.05}
+                  value={text.size}
+                  onChange={(event) => patchText({ size: Number(event.target.value) }, "text-size")}
+                  aria-label="Text size"
+                />
+              </label>
+              <TextRange
+                total={clipLength}
+                from={textSpan.from}
+                to={textSpan.to ?? clipLength}
+                onChange={(from, to) => patchText({ from, to: to >= clipLength - 0.05 ? null : to }, "text-time")}
+              />
             </div>
           )}
           {editTool === "trim" ? (
@@ -2050,40 +2174,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   copy part
                 </button>
                 {takes.length > 1 ? (
-                  <>
-                    <button type="button" className="btn btn-ghost" disabled={activeTake === 0} onClick={() => moveTake(-1)}>
-                      move earlier
-                    </button>
-                    <button type="button" className="btn btn-ghost" disabled={activeTake === takes.length - 1} onClick={() => moveTake(1)}>
-                      move later
-                    </button>
-                    <button type="button" className="btn btn-ghost" onClick={() => dropTake(take.id)}>
-                      drop this part
-                    </button>
-                  </>
+                  <button type="button" className="btn btn-ghost" onClick={() => dropTake(take.id)}>
+                    drop part
+                  </button>
                 ) : null}
               </div>
             </>
           ) : null}
-          <input
-            value={caption}
-            maxLength={200}
-            placeholder="caption this"
-            onChange={(event) => setCaption(event.target.value)}
-          />
-          {error ? (
-            <div className="studio-edit-error">
-              <ErrorNote>{error}</ErrorNote>
-            </div>
-          ) : null}
-          <div className="studio-take-actions">
-            <button type="button" className="btn btn-ghost" onClick={anotherTake}>
-              record more
-            </button>
-            <button type="button" disabled={busy || !takes.length} className="btn btn-yellow" onClick={() => void post()}>
-              {!busy ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
-            </button>
-          </div>
         </div>
       )}
       {live && looksOpen && (
