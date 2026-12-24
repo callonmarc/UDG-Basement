@@ -104,6 +104,15 @@ void main() {
 }
 `;
 
+const OVERLAY_FRAG = `
+precision mediump float;
+varying vec2 v_uv;
+uniform sampler2D u_tex;
+void main() {
+  gl_FragColor = texture2D(u_tex, v_uv);
+}
+`;
+
 const FRAG = `
 precision mediump float;
 varying vec2 v_uv;
@@ -287,15 +296,29 @@ export class FxStage {
   private glCanvas: HTMLCanvasElement;
   private gl: WebGLRenderingContext | null = null;
   private program: WebGLProgram | null = null;
+  private overlayProgram: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
+  private overlayTexture: WebGLTexture | null = null;
+  private overlay: HTMLCanvasElement | null = null;
+  private direct = false;
   private prev: HTMLCanvasElement | null = null;
   private hold: HTMLCanvasElement | null = null;
   private black: HTMLCanvasElement | null = null;
   private shown: EditFx = { ...NO_EDIT_FX };
   private shownIntensity = 0;
 
-  constructor(canvas: HTMLCanvasElement) {
+  constructor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
     this.target = canvas;
+    this.glCanvas = canvas;
+    this.out = null;
+    if (surface === "gl") this.initGl();
+    this.direct = surface === "gl" && Boolean(this.gl && this.program && this.texture);
+    if (this.direct) {
+      this.overlay = document.createElement("canvas");
+      this.overlay.width = canvas.width || 720;
+      this.overlay.height = canvas.height || 1280;
+      return;
+    }
     this.out = canvas.getContext("2d");
     this.glCanvas = document.createElement("canvas");
     this.glCanvas.width = canvas.width || 720;
@@ -306,7 +329,9 @@ export class FxStage {
   private initGl() {
     this.gl = null;
     this.program = null;
+    this.overlayProgram = null;
     this.texture = null;
+    this.overlayTexture = null;
     const gl = this.glCanvas.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
     if (!gl) return;
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
@@ -331,6 +356,27 @@ export class FxStage {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const overlayFs = compile(gl, gl.FRAGMENT_SHADER, OVERLAY_FRAG);
+    const overlayProgram = overlayFs ? gl.createProgram() : null;
+    if (overlayFs && overlayProgram) {
+      gl.attachShader(overlayProgram, vs);
+      gl.attachShader(overlayProgram, overlayFs);
+      gl.linkProgram(overlayProgram);
+      if (gl.getProgramParameter(overlayProgram, gl.LINK_STATUS)) {
+        this.overlayProgram = overlayProgram;
+        this.overlayTexture = gl.createTexture();
+        gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      }
+    }
+  }
+
+  private painter() {
+    if (this.direct && this.overlay) return this.overlay.getContext("2d");
+    return this.out;
   }
 
   draw(video: HTMLVideoElement, opts: FrameOpts) {
@@ -338,6 +384,10 @@ export class FxStage {
       this.glCanvas.width = this.target.width;
       this.glCanvas.height = this.target.height;
       this.initGl();
+    }
+    if (this.overlay && (this.overlay.width !== this.target.width || this.overlay.height !== this.target.height)) {
+      this.overlay.width = this.target.width;
+      this.overlay.height = this.target.height;
     }
     const eased = this.ease(opts.edit, opts.instant);
     const targetIntensity = opts.look.id === "none" ? 0 : opts.intensity;
@@ -347,21 +397,55 @@ export class FxStage {
       if (Math.abs(targetIntensity - this.shownIntensity) < 0.004) this.shownIntensity = targetIntensity;
     }
     const framed = { ...opts, intensity: this.shownIntensity, edit: eased ?? opts.edit };
-    if (this.gl && this.program && this.texture && this.out) {
+    if (this.direct && this.gl && this.program && this.texture) {
       this.drawGl(video, framed);
-      this.out.drawImage(this.glCanvas, 0, 0, this.target.width, this.target.height);
+    } else if (this.gl && this.program && this.texture && this.out) {
+      const graded = opts.look.id !== "none" && (framed.intensity > 0.001 || opts.intensity > 0.001);
+      const effected = editFxOn(framed.edit ?? NO_EDIT_FX) || editFxOn(opts.edit ?? NO_EDIT_FX);
+      if (graded || effected) {
+        this.drawGl(video, framed);
+        this.out.drawImage(this.glCanvas, 0, 0, this.target.width, this.target.height);
+      } else {
+        this.drawPixels(video, framed);
+      }
     } else {
       this.drawPixels(video, framed);
     }
-    if ((framed.edit?.motion ?? 0) > 0.01 && this.out) this.trail(framed.edit?.motion ?? 0);
-    if (opts.transition && opts.transition.style !== "cut" && this.out) {
+    if ((framed.edit?.motion ?? 0) > 0.01) {
+      if (this.direct) this.trailDirect(framed.edit?.motion ?? 0);
+      else if (this.out) this.trail(framed.edit?.motion ?? 0);
+    }
+    if (opts.transition && opts.transition.style !== "cut") {
       this.paintJoin(video, opts, framed);
     }
+    const overlay = this.direct ? this.painter() : null;
+    if (overlay && this.overlay) overlay.clearRect(0, 0, this.overlay.width, this.overlay.height);
     if (opts.text?.trim()) this.drawText(opts);
     if (opts.mark?.trim()) this.drawMark(opts.mark.trim(), opts.time ?? performance.now() / 1000);
+    if (this.direct && (opts.text?.trim() || opts.mark?.trim())) this.stampOverlay();
+  }
+
+  private stampOverlay() {
+    const gl = this.gl;
+    const program = this.overlayProgram;
+    if (!gl || !program || !this.overlayTexture || !this.overlay) return;
+    gl.viewport(0, 0, this.target.width, this.target.height);
+    gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.overlay);
+    gl.uniform1i(gl.getUniformLocation(program, "u_tex"), 0);
+    gl.enable(gl.BLEND);
+    gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.disable(gl.BLEND);
   }
 
   private paintJoin(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
+    if (this.direct) {
+      this.paintJoinDirect(video, opts, framed);
+      return;
+    }
     const ctx = this.out;
     if (!ctx || !opts.transition) return;
     if (!this.hold) this.hold = document.createElement("canvas");
@@ -390,6 +474,60 @@ export class FxStage {
       }
     }
     paintTransition(ctx, this.hold, incoming, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+  }
+
+  private paintJoinDirect(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
+    if (!opts.transition || !this.gl) return;
+    if (!this.hold) this.hold = document.createElement("canvas");
+    if (this.hold.width !== this.target.width || this.hold.height !== this.target.height) {
+      this.hold.width = this.target.width;
+      this.hold.height = this.target.height;
+    }
+    const holdCtx = this.hold.getContext("2d");
+    if (!holdCtx) return;
+    holdCtx.drawImage(this.target, 0, 0);
+    const mode = opts.transition.mode ?? (opts.next ? "join" : "out");
+    if (!this.prev) this.prev = document.createElement("canvas");
+    if (this.prev.width !== this.target.width || this.prev.height !== this.target.height) {
+      this.prev.width = this.target.width;
+      this.prev.height = this.target.height;
+    }
+    const scratchCtx = this.prev.getContext("2d");
+    if (!scratchCtx) return;
+    if (mode === "in") {
+      paintTransition(scratchCtx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+    } else {
+      if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
+      if (mode === "join" && opts.next && opts.next.readyState >= 2) {
+        const nextFrame = { ...framed, edit: opts.nextEdit ?? framed.edit, next: undefined, transition: undefined };
+        this.drawGl(opts.next, nextFrame);
+      }
+      const incoming = document.createElement("canvas");
+      incoming.width = this.target.width;
+      incoming.height = this.target.height;
+      incoming.getContext("2d")?.drawImage(this.target, 0, 0);
+      paintTransition(
+        scratchCtx,
+        this.hold,
+        mode === "join" ? incoming : this.blackFrame(),
+        opts.transition.style,
+        opts.transition.progress,
+        this.target.width,
+        this.target.height,
+      );
+    }
+    const gl = this.gl;
+    gl.viewport(0, 0, this.target.width, this.target.height);
+    gl.useProgram(this.program);
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.prev);
+    gl.uniform2f(gl.getUniformLocation(this.program!, "u_scale"), 1, 1);
+    gl.uniform1f(gl.getUniformLocation(this.program!, "u_mirror"), 0);
+    gl.uniform1f(gl.getUniformLocation(this.program!, "u_fx"), 0);
+    gl.uniform1f(gl.getUniformLocation(this.program!, "u_intensity"), 0);
+    gl.uniform1f(gl.getUniformLocation(this.program!, "u_vignette"), 0);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   private blackFrame() {
@@ -423,6 +561,27 @@ export class FxStage {
     });
     this.shown = next;
     return next;
+  }
+
+  private trailDirect(amount: number) {
+    if (!this.overlay) return;
+    if (!this.prev) this.prev = document.createElement("canvas");
+    if (this.prev.width !== this.target.width || this.prev.height !== this.target.height) {
+      this.prev.width = this.target.width;
+      this.prev.height = this.target.height;
+    }
+    const overlayCtx = this.overlay.getContext("2d");
+    const prevCtx = this.prev.getContext("2d");
+    if (!overlayCtx || !prevCtx) return;
+    if (this.prev.dataset.ready === "1") {
+      overlayCtx.clearRect(0, 0, this.overlay.width, this.overlay.height);
+      overlayCtx.globalAlpha = 0.18 + amount * 0.45;
+      overlayCtx.drawImage(this.prev, 0, 0);
+      overlayCtx.globalAlpha = 1;
+      this.stampOverlay();
+    }
+    prevCtx.drawImage(this.target, 0, 0);
+    this.prev.dataset.ready = "1";
   }
 
   private trail(amount: number) {
@@ -505,7 +664,7 @@ export class FxStage {
     ctx.drawImage(video, (width - dw) / 2, (height - dh) / 2, dw, dh);
     ctx.restore();
     const edit = opts.edit;
-    if ((opts.look.id === "none" || opts.intensity <= 0) && !edit) return;
+    if ((opts.look.id === "none" || opts.intensity <= 0) && !editFxOn(edit ?? NO_EDIT_FX)) return;
     const image = ctx.getImageData(0, 0, width, height);
     if (opts.look.id !== "none" && opts.intensity > 0) {
       gradePixels(image.data, opts.look.fx, opts.intensity, opts.look.vignette, width, height);
@@ -522,7 +681,7 @@ export class FxStage {
   }
 
   private drawText(opts: FrameOpts) {
-    const ctx = this.out;
+    const ctx = this.painter();
     if (!ctx || !opts.text?.trim()) return;
     const { width, height } = this.target;
     const y = opts.textPos === "top" ? height * 0.16 : opts.textPos === "bottom" ? height * 0.82 : height * 0.5;
@@ -539,7 +698,7 @@ export class FxStage {
   }
 
   private drawMark(mark: string, time: number) {
-    const ctx = this.out;
+    const ctx = this.painter();
     if (!ctx) return;
     const { width, height } = this.target;
     const size = Math.max(18, Math.round(width * 0.046));
@@ -552,16 +711,9 @@ export class FxStage {
     const right = width * 0.2;
     const top = height * 0.055;
     const bottom = height * 0.2;
-    const hold = 0.7;
-    const travel = 1.15;
-    const cycle = (hold + travel) * 2;
-    const phase = ((time % cycle) + cycle) % cycle;
-    let raw = 0;
-    if (phase < hold) raw = 0;
-    else if (phase < hold + travel) raw = (phase - hold) / travel;
-    else if (phase < hold * 2 + travel) raw = 1;
-    else raw = 1 - (phase - hold * 2 - travel) / travel;
-    const u = raw * raw * (3 - 2 * raw);
+    const cycle = 5.6;
+    const turn = ((time % cycle) + cycle) % cycle;
+    const u = 0.5 - 0.5 * Math.cos((turn / cycle) * Math.PI * 2);
     const x = left + u * Math.max(0, width - left - right - textW);
     const y = top + size * 0.55 + u * Math.max(0, height - top - bottom - size * 1.1);
     ctx.lineWidth = Math.max(2.5, size * 0.16);

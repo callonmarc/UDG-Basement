@@ -1,8 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { useEffect } from "react";
+import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { AudioLines, CalendarDays, Clapperboard, Compass, Drum, House, Menu, Mic, Plus, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
 import { BrandLockup } from "./Logo";
@@ -94,18 +94,83 @@ function NavLinks({ mobile = false, viewer }: { mobile?: boolean; viewer: Viewer
 
 export function AppShell({ children, viewer }: { children: React.ReactNode; viewer: Viewer }) {
   const pathname = usePathname();
+  const router = useRouter();
   const studio = pathname === "/studio";
   const clips = pathname === "/clips";
   const film = clips || studio;
   const page = pageKey(pathname);
+  const swipe = useRef<{ x: number; y: number; axis: "h" | "v" | null; nav: boolean } | null>(null);
+  const swiped = useRef(false);
+  const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
+  const tabs = ["/", "/clips", "/features", "/feedback", profileHref];
   useEffect(() => {
     document.querySelectorAll("details.more-menu[open]").forEach((menu) => menu.removeAttribute("open"));
   }, [pathname]);
+  useEffect(() => {
+    if (studio) return;
+    tabs.forEach((href) => router.prefetch(href));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [studio, profileHref, router]);
+
+  function tabIndex() {
+    if (pathname === "/") return 0;
+    if (pathname === "/clips") return 1;
+    if (pathname === "/features") return 2;
+    if (pathname === "/feedback") return 3;
+    if (pathname.startsWith("/profile") || pathname === "/setup" || pathname === "/join") return 4;
+    return -1;
+  }
+
+  function swipeNav(delta: number) {
+    const index = tabIndex();
+    if (index < 0) return;
+    const next = tabs[index + delta];
+    if (!next || next === pathname) return;
+    router.push(next);
+  }
+
+  function onSwipeStart(event: React.PointerEvent) {
+    if (studio || window.matchMedia("(min-width: 768px)").matches) return;
+    if ((event.target as HTMLElement).closest("input, textarea, select, .take-trim, .fx-timeline, .clip-track")) return;
+    const nav = event.currentTarget instanceof HTMLElement && event.currentTarget.classList.contains("mobile-nav");
+    swipe.current = { x: event.clientX, y: event.clientY, axis: null, nav };
+    swiped.current = false;
+    if (nav && event.currentTarget instanceof HTMLElement) {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
+  }
+
+  function onSwipeMove(event: React.PointerEvent) {
+    const start = swipe.current;
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.axis && Math.hypot(dx, dy) > 12) start.axis = Math.abs(dx) > Math.abs(dy) * 1.15 ? "h" : "v";
+  }
+
+  function onSwipeEnd(event: React.PointerEvent) {
+    const start = swipe.current;
+    swipe.current = null;
+    if (!start || start.axis !== "h") return;
+    const dx = event.clientX - start.x;
+    const need = start.nav ? 28 : 56;
+    if (Math.abs(dx) < need) return;
+    swiped.current = true;
+    swipeNav(dx < 0 ? 1 : -1);
+  }
   if (studio) {
     return <div className="min-h-screen bg-black">{children}</div>;
   }
   return (
-    <div className={`min-h-screen page-${page} ${film ? "" : "mobile-safe-bottom"}`}>
+    <div
+      className={`min-h-screen page-${page} ${film ? "" : "mobile-safe-bottom"}`}
+      onPointerDown={onSwipeStart}
+      onPointerMove={onSwipeMove}
+      onPointerUp={onSwipeEnd}
+      onPointerCancel={() => {
+        swipe.current = null;
+      }}
+    >
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
           <Link href="/" className="mb-8" aria-label="UDG Basement home">
@@ -224,6 +289,27 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
       <nav
         className={`mobile-nav fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[var(--line)] px-0.5 pb-[max(.45rem,env(safe-area-inset-bottom))] pt-1 md:hidden ${pathname === "/studio" ? "hidden" : ""}`}
         aria-label="Mobile navigation"
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          onSwipeStart(event);
+        }}
+        onPointerMove={(event) => {
+          event.stopPropagation();
+          onSwipeMove(event);
+        }}
+        onPointerUp={(event) => {
+          event.stopPropagation();
+          onSwipeEnd(event);
+        }}
+        onPointerCancel={() => {
+          swipe.current = null;
+        }}
+        onClickCapture={(event) => {
+          if (!swiped.current) return;
+          event.preventDefault();
+          event.stopPropagation();
+          swiped.current = false;
+        }}
       >
         <NavLinks mobile viewer={viewer} />
       </nav>
