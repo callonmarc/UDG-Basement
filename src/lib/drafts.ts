@@ -2,7 +2,7 @@ import type { ClipText } from "./fx";
 import type { LookId } from "./looks";
 import type { ClipEffect, Shot, Take } from "./mix";
 
-/** An unfinished clip. It stays on the phone it was filmed on, with the raw takes inside. */
+/** An unfinished clip. It stays on the phone it was filmed on. */
 export type Draft = {
   id: string;
   userId: string;
@@ -11,7 +11,8 @@ export type Draft = {
   seconds: number;
   mode: "music" | "social";
   max: 15 | 30;
-  shots: Omit<Shot, "url">[];
+  /** The takes themselves are kept apart, so listing drafts doesn't load every video. */
+  shots: (Omit<Shot, "url" | "file"> & { file?: File })[];
   cuts: Omit<Take, "file" | "url" | "fx">[];
   mixed: boolean;
   effects: ClipEffect[];
@@ -24,44 +25,91 @@ export type Draft = {
   caption: string;
 };
 
-const STORE = "drafts";
+type Footage = { name: string; type: string; bytes: ArrayBuffer };
 
 function open() {
   return new Promise<IDBDatabase>((resolve, reject) => {
-    const req = indexedDB.open("udg-studio", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
+    const req = indexedDB.open("udg-studio", 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("drafts")) db.createObjectStore("drafts", { keyPath: "id" });
+      if (!db.objectStoreNames.contains("footage")) db.createObjectStore("footage");
+    };
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
   });
 }
 
-async function run<T>(mode: IDBTransactionMode, work: (store: IDBObjectStore) => IDBRequest<T>) {
+async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, footage: IDBObjectStore) => IDBRequest<T>) {
   const db = await open();
   try {
     return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      const req = work(tx.objectStore(STORE));
+      const tx = db.transaction(["drafts", "footage"], mode);
+      const req = work(tx.objectStore("drafts"), tx.objectStore("footage"));
       // A full phone fails when the transaction ends, not when the request does.
       tx.oncomplete = () => resolve(req.result);
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
+      tx.onerror = () => reject(tx.error ?? req.error);
+      tx.onabort = () => reject(tx.error ?? req.error);
     });
   } finally {
     db.close();
   }
 }
 
-export async function saveDraft(draft: Draft) {
+const footageOf = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
+
+export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot, "url">[] }) {
   // Asks the browser not to clear drafts when the phone runs low on space.
   void navigator.storage?.persist?.().catch(() => undefined);
-  await run("readwrite", (store) => store.put(draft));
+  // Safari can refuse to store video files as files, but it always takes their bytes.
+  const takes = await Promise.all(
+    draft.shots.map(async ({ id, file }) => ({
+      key: `${draft.id}/${id}`,
+      footage: { name: file.name, type: file.type, bytes: await file.arrayBuffer() } satisfies Footage,
+    })),
+  );
+  const light: Draft = {
+    ...draft,
+    shots: draft.shots.map((shot) => {
+      const { file: _file, ...rest } = shot;
+      return rest;
+    }),
+  };
+  await run("readwrite", (drafts, footage) => {
+    footage.delete(footageOf(draft.id));
+    takes.forEach((take) => footage.put(take.footage, take.key));
+    return drafts.put(light);
+  });
+}
+
+/** The takes of a draft, ready to play. */
+export async function draftShots(draft: Draft): Promise<Omit<Shot, "url">[]> {
+  const found: Omit<Shot, "url">[] = [];
+  for (const shot of draft.shots) {
+    if (shot.file) {
+      found.push({ ...shot, file: shot.file });
+      continue;
+    }
+    const kept = await run<Footage | undefined>("readonly", (_drafts, footage) => footage.get(`${draft.id}/${shot.id}`));
+    if (kept) found.push({ ...shot, file: new File([kept.bytes], kept.name, { type: kept.type }) });
+  }
+  return found;
 }
 
 export async function listDrafts(userId: string): Promise<Draft[]> {
-  const all = await run<Draft[]>("readonly", (store) => store.getAll());
+  const all = await run<Draft[]>("readonly", (drafts) => drafts.getAll());
   return all.filter((draft) => draft.userId === userId).sort((a, b) => b.savedAt - a.savedAt);
 }
 
 export async function deleteDraft(id: string) {
-  await run("readwrite", (store) => store.delete(id));
+  await run("readwrite", (drafts, footage) => {
+    footage.delete(footageOf(id));
+    return drafts.delete(id);
+  });
+}
+
+export function draftProblem(error: unknown) {
+  return error instanceof DOMException && error.name === "QuotaExceededError"
+    ? "There isn't enough room on this phone to save a draft."
+    : "This browser won't keep drafts. If you're in a private tab, open UDG in a normal one.";
 }

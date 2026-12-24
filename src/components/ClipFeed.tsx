@@ -4,7 +4,8 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Download, Heart, MessageCircle, Music2 } from "lucide-react";
 import { Avatar, NameLink, OwnerDelete } from "./ui";
-import { saveVideo } from "@/lib/save-video";
+import { SaveSheet } from "./SaveSheet";
+import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
 import type { Comment, Post, Profile } from "@/lib/types";
 
@@ -84,7 +85,7 @@ export function ClipFeed({
 }
 
 function ClipSlide({
-  post,
+  post: fresh,
   me,
   on,
   near,
@@ -99,6 +100,7 @@ function ClipSlide({
   sound: boolean;
   onSound: () => void;
 }) {
+  const post = withTouch(fresh);
   const videoRef = useRef<HTMLVideoElement>(null);
   const lastTap = useRef(0);
   const tapGen = useRef(0);
@@ -109,8 +111,9 @@ function ClipSlide({
   const [open, setOpen] = useState(false);
   const [burst, setBurst] = useState(false);
   const [paused, setPaused] = useState(false);
-  const [saving, setSaving] = useState("");
-  const file = useRef<Blob | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [stuck, setStuck] = useState(false);
+  const [file, setFile] = useState<Blob | null>(null);
   const [comments, setComments] = useState<Comment[]>(post.comments);
   const start = post.startSecond;
   const length = post.clipSeconds;
@@ -150,23 +153,25 @@ function ClipSlide({
     const data = await res.json();
     setLiked(data.liked);
     likedRef.current = data.liked;
-    setLikes((n) => n + (data.liked ? 1 : -1));
+    const count = likes + (data.liked ? 1 : -1);
+    setLikes(count);
+    touch(post.id, { liked: data.liked, likeCount: count });
     if (fromTap && data.liked) popHeart();
   }
 
   async function save() {
-    if (saving === "…" || !post.clipUrl) return;
-    setSaving("…");
+    if (!post.clipUrl) return;
+    setSaving(true);
+    setStuck(false);
+    setPaused(true);
+    if (file) return;
     try {
-      if (!file.current) {
-        const res = await fetch(post.clipUrl);
-        if (!res.ok) throw new Error("missing");
-        file.current = await res.blob();
-      }
-      const result = await saveVideo(file.current);
-      setSaving(result === "tap" ? "tap again" : result === "saved" ? "saved" : "");
+      // The copy the player loaded can't be read from here, so ask for a fresh one.
+      const res = await fetch(post.clipUrl, { cache: "no-store" });
+      if (!res.ok) throw new Error("missing");
+      setFile(await res.blob());
     } catch {
-      setSaving("try again");
+      setStuck(true);
     }
   }
 
@@ -213,8 +218,8 @@ function ClipSlide({
     });
     if (res.ok) {
       form.reset();
-      setComments((list) => [
-        ...list,
+      const list = [
+        ...comments,
         {
           id: crypto.randomUUID(),
           userId: me.id,
@@ -222,7 +227,9 @@ function ClipSlide({
           createdAt: new Date().toISOString(),
           author: me,
         },
-      ]);
+      ];
+      setComments(list);
+      touch(post.id, { liked, likeCount: likes, comments: list });
     }
   }
 
@@ -281,12 +288,22 @@ function ClipSlide({
           {mine && post.clipUrl && isVideoFile(post.clipUrl) ? (
             <button type="button" onClick={() => void save()} aria-label="Save to your phone">
               <Download size={26} />
-              <span>{saving || "save"}</span>
+              <span>save</span>
             </button>
           ) : null}
           {mine ? <OwnerDelete href={`/api/posts/${post.id}`} compact /> : null}
         </div>
       </div>
+      {saving ? (
+        <SaveSheet
+          video={file}
+          link={stuck && post.clipUrl ? downloadLink(post.clipUrl) : undefined}
+          onClose={() => {
+            setSaving(false);
+            setPaused(false);
+          }}
+        />
+      ) : null}
       {open && (
         <div className="clip-comments">
           <p className="muted text-xs">{comments.length ? "comments" : "no comments yet"}</p>
@@ -305,4 +322,9 @@ function ClipSlide({
       )}
     </section>
   );
+}
+
+/** Our video storage sends the file as a download when it's asked this way. */
+function downloadLink(url: string) {
+  return url.includes(".blob.vercel-storage.com") ? `${url}${url.includes("?") ? "&" : "?"}download=1` : url;
 }

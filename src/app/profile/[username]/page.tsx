@@ -27,7 +27,7 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
   );
   return (
     <div className="space-y-4">
-      <ProfileHeader user={user} me={viewer.profile} following={following} />
+      <ProfileHeader user={user} me={viewer.profile} following={following} isAdmin={viewer.isAdmin} />
       {posts.map((post) => (
         <PostCard key={post.id} post={post} me={viewer.profile} />
       ))}

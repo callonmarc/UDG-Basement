@@ -1,4 +1,5 @@
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { ComposeSpot } from "@/components/ComposeSpot";
 import { ListingCard, ListingComposer } from "@/components/Marketplace";
 import { WorkTabs } from "@/components/WorkTabs";
 import { listListings } from "@/lib/queries";
@@ -14,7 +15,7 @@ export default async function FeaturesPage() {
       <TopBar title="features" subtitle="Find Collaborators" />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      {viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}
+      <ComposeSpot>{viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}</ComposeSpot>
       <div className="grid gap-3 lg:grid-cols-2">
         {items.map((item) => (
           <ListingCard key={item.id} item={item} me={viewer.profile} />

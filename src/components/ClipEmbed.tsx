@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import { isAudioFile, isVideoFile, youtubeId } from "@/lib/format";
 
 export function ClipEmbed({
@@ -34,9 +34,7 @@ export function ClipEmbed({
     if (length && length > 0) {
       return <VideoWindow src={url} start={start} length={length} />;
     }
-    return (
-      <video className="mt-4 w-full border border-[var(--line)] bg-black" src={url} controls playsInline preload="metadata" />
-    );
+    return <PlainVideo src={url} />;
   }
   if (as === "audio" || isAudioFile(url)) {
     return <audio className="mt-4 w-full" src={url} controls preload="metadata" />;
@@ -53,8 +51,28 @@ export function ClipEmbed({
   );
 }
 
+/** True once it's almost on screen. A feed full of videos all loading at once makes phones stutter. */
+function useNear(ref: RefObject<HTMLElement | null>) {
+  const [near, setNear] = useState(false);
+  useEffect(() => {
+    const node = ref.current;
+    if (!node || near) return;
+    const watch = new IntersectionObserver(([entry]) => entry.isIntersecting && setNear(true), { rootMargin: "900px 0px" });
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [ref, near]);
+  return near;
+}
+
+function PlainVideo({ src }: { src: string }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const near = useNear(ref);
+  return <video ref={ref} className="feed-video" src={src} controls playsInline preload={near ? "metadata" : "none"} />;
+}
+
 function VideoWindow({ src, start, length }: { src: string; start: number; length: number }) {
   const ref = useRef<HTMLVideoElement>(null);
+  const near = useNear(ref);
   useEffect(() => {
     const video = ref.current;
     if (!video) return;
@@ -75,11 +93,11 @@ function VideoWindow({ src, start, length }: { src: string; start: number; lengt
   return (
     <video
       ref={ref}
-      className="mt-4 w-full border border-[var(--line)] bg-black"
+      className="feed-video"
       src={src}
       controls
       playsInline
-      preload="metadata"
+      preload={near ? "metadata" : "none"}
       onLoadedMetadata={(event) => {
         event.currentTarget.currentTime = start;
       }}

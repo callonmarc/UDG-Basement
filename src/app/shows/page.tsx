@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { ComposeSpot } from "@/components/ComposeSpot";
 import { ShowCard, ShowComposer } from "@/components/ShowsBoard";
 import { listShows } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
@@ -32,7 +33,7 @@ export default async function ShowsPage({ searchParams }: { searchParams: Promis
       {viewer.profile && !viewer.profile.location ? (
         <p className="muted mb-3 text-sm">add your city in settings to filter shows by miles.</p>
       ) : null}
-      {viewer.profile ? <ShowComposer me={viewer.profile} /> : null}
+      <ComposeSpot>{viewer.profile ? <ShowComposer me={viewer.profile} /> : null}</ComposeSpot>
       <div className="space-y-3">
         {shows.map((show) => (
           <ShowCard key={show.id} show={show} me={viewer.profile} />

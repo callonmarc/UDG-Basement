@@ -109,6 +109,10 @@ export async function markDirectSeen(userId: string, otherId: string): Promise<v
   );
 }
 
+export async function markActivitySeen(userId: string): Promise<void> {
+  await sql(`update profiles set activity_seen_at = now() where id = $1`, [userId]);
+}
+
 export async function markRequestsSeen(userId: string): Promise<void> {
   await sql(`update inquiries set buyer_seen_at = now() where buyer_id = $1`, [userId]);
   await sql(
@@ -117,8 +121,8 @@ export async function markRequestsSeen(userId: string): Promise<void> {
   );
 }
 
-export async function unreadCounts(userId: string): Promise<{ requests: number; messages: number }> {
-  const rows = await sql<{ requests: string | number; messages: string | number }>(
+export async function unreadCounts(userId: string): Promise<{ activity: number; requests: number; messages: number }> {
+  const rows = await sql<{ activity: string | number; requests: string | number; messages: string | number }>(
     `select
       (select count(*) from inquiries i join listings l on l.id = i.listing_id
        where (l.user_id = $1 and (
@@ -133,10 +137,25 @@ export async function unreadCounts(userId: string): Promise<{ requests: number; 
        where (t.a_id = $1 or t.b_id = $1)
          and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id in (t.a_id, t.b_id))
          and exists (select 1 from dm_messages m where m.thread_id = t.id and m.user_id <> $1
-           and m.created_at > coalesce(case when t.a_id = $1 then t.a_seen_at else t.b_seen_at end, '-infinity'))) as messages`,
+           and m.created_at > coalesce(case when t.a_id = $1 then t.a_seen_at else t.b_seen_at end, '-infinity'))) as messages,
+      (select (select count(*) from follows f where f.following_id = $1 and f.created_at > me.activity_seen_at)
+         + (select count(*) from post_likes l join posts p on p.id = l.post_id
+            where p.user_id = $1 and l.user_id <> $1 and l.created_at > me.activity_seen_at)
+         + (select count(*) from post_comments c join posts p on p.id = c.post_id
+            where p.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
+         + (select count(*) from listing_comments c join listings l on l.id = c.listing_id
+            where l.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
+         + (select count(*) from collab_requests c where c.to_id = $1 and c.created_at > me.activity_seen_at)
+         + (select count(*) from show_rsvps r join shows s on s.id = r.show_id
+            where s.user_id = $1 and r.user_id <> $1 and r.created_at > me.activity_seen_at)
+       from profiles me where me.id = $1) as activity`,
     [userId],
   );
-  return { requests: Number(rows[0]?.requests ?? 0), messages: Number(rows[0]?.messages ?? 0) };
+  return {
+    activity: Number(rows[0]?.activity ?? 0),
+    requests: Number(rows[0]?.requests ?? 0),
+    messages: Number(rows[0]?.messages ?? 0),
+  };
 }
 
 export async function isBlocked(blockerId: string, blockedId: string): Promise<boolean> {

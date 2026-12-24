@@ -4,8 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
-import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
-import { timeAgo } from "@/lib/format";
+import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
 import { TimedNotes } from "./TimedNotes";
 
@@ -133,7 +132,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
       <h3 className="truncate text-lg font-semibold">{item.title}</h3>
       <p className="muted mt-1 flex items-center gap-2 text-sm">
         <Avatar profile={item.author} size={20} />
-        <NameLink profile={item.author} /> · {timeAgo(item.createdAt)} · {clip}s
+        <NameLink profile={item.author} /> · <Ago at={item.createdAt} /> · {clip}s
         {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : null}
       </p>
       {item.prompt ? <p className="mt-3 text-sm leading-6">{item.prompt}</p> : null}
@@ -161,7 +160,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
           {item.reviews.map((review) => (
             <div key={review.id} className="border border-[var(--line)] p-3">
               <p className="muted text-xs">
-                {review.reaction ?? ""} <NameLink profile={review.author} /> · {timeAgo(review.createdAt)}
+                {review.reaction ?? ""} <NameLink profile={review.author} /> · <Ago at={review.createdAt} />
               </p>
               {review.body ? <p className="mt-1 text-sm">{review.body}</p> : null}
             </div>

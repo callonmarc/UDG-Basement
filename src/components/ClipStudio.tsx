@@ -35,8 +35,8 @@ import { clock, timeAgo } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
 import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
-import { deleteDraft, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
-import { saveVideo } from "@/lib/save-video";
+import { deleteDraft, draftProblem, draftShots, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
+import { SaveSheet } from "./SaveSheet";
 import { fxAt, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
@@ -208,10 +208,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [looksOpen, setLooksOpen] = useState(false);
   const [error, setError] = useState("");
   const [job, setJob] = useState<"" | "post" | "save">("");
-  const [saved, setSaved] = useState("");
+  const [ready, setReady] = useState<File | null>(null);
+  const [note, setNote] = useState("");
   const [leaving, setLeaving] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
   const [draftId, setDraftId] = useState("");
+  const keeping = useRef(false);
+  const noteTimer = useRef(0);
   const [progress, setProgress] = useState(0);
   const [camError, setCamError] = useState("");
   const [timerOn, setTimerOn] = useState(true);
@@ -1485,15 +1488,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setJob(next);
     setProgress(0);
     setError("");
-    setSaved("");
   }
 
   async function save() {
     if (!takes.length || busy) return;
     begin("save");
     try {
-      const result = await saveVideo(await makeClip());
-      setSaved(result === "saved" ? "video saved" : result === "tap" ? "your video is ready. tap save video again" : "");
+      setReady(await makeClip());
     } catch {
       setError("Couldn't make the video. Try again.");
     }
@@ -1545,15 +1546,16 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     return to.toDataURL("image/jpeg", 0.7);
   }
 
-  async function keepDraft() {
-    if (busy || !takes.length) return;
-    const draft: Draft = {
+  async function keepDraft(leave: boolean) {
+    if (busy || keeping.current || !takes.length) return;
+    keeping.current = true;
+    const draft = {
       id: draftId || crypto.randomUUID(),
       userId: me.id,
       savedAt: Date.now(),
       cover: phase === "edit" ? coverPicture() : (drafts.find((item) => item.id === draftId)?.cover ?? ""),
       seconds: clipLength,
-      mode: mode ?? "social",
+      mode: mode ?? ("social" as const),
       max,
       shots: shots.map(({ id, file, duration, speed: pace, mirror, zooms }) => ({ id, file, duration, speed: pace, mirror, zooms })),
       cuts: takes.map((item) => {
@@ -1572,16 +1574,28 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     };
     try {
       await saveDraft(draft);
-    } catch {
+    } catch (problem) {
       setLeaving(false);
-      setError("There isn't enough room on this phone to save a draft.");
+      setError(draftProblem(problem));
       return;
+    } finally {
+      keeping.current = false;
     }
-    leaveClip();
+    setError("");
+    if (leave) leaveClip();
+    else setDraftId(draft.id);
+    say(leave ? "draft saved" : "draft saved. it's under + then drafts");
   }
 
-  function openDraft(draft: Draft) {
-    const opened = draft.shots.map((shot) => {
+  function say(words: string) {
+    setNote(words);
+    window.clearTimeout(noteTimer.current);
+    noteTimer.current = window.setTimeout(() => setNote(""), 3000);
+  }
+
+  async function openDraft(draft: Draft) {
+    const footage = await draftShots(draft).catch(() => []);
+    const opened = footage.map((shot) => {
       const url = URL.createObjectURL(shot.file);
       takeUrls.current.add(url);
       return { ...shot, url };
@@ -1644,7 +1658,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setCaption("");
     setDraftId("");
     setError("");
-    setSaved("");
     setLeaving(false);
     baked.current = null;
     setPhase("pick");
@@ -1728,6 +1741,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     void applyZoom(pinch.current.zoom * (dist / pinch.current.dist));
   }
 
+  const toast = note ? (
+    <p className="studio-note" role="status">
+      {note}
+    </p>
+  ) : null;
+
   if (phase === "pick") {
     return (
       <div className="studio-shell studio-pick">
@@ -1749,6 +1768,26 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         <div className="studio-pick-body">
           <h1>make a clip</h1>
           <p className="studio-pick-lead">film a take, or bring one in from your camera roll.</p>
+          <h2 className="studio-drafts-title">drafts</h2>
+          {drafts.length > 0 ? (
+            <div className="studio-drafts">
+              {drafts.map((draft) => (
+                <div key={draft.id} className="studio-draft">
+                  <button type="button" onClick={() => void openDraft(draft)} aria-label={`Open draft, ${clock(draft.seconds)}`}>
+                    {draft.cover ? <img src={draft.cover} alt="" /> : null}
+                    <b>{clock(draft.seconds)}</b>
+                  </button>
+                  <button type="button" className="studio-draft-x" onClick={() => void dropDraft(draft.id)} aria-label="Delete draft">
+                    <X size={14} />
+                  </button>
+                  <span>{timeAgo(new Date(draft.savedAt).toISOString())}</span>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="studio-no-drafts">nothing saved yet. hit draft while you&apos;re editing and it waits here.</p>
+          )}
+          <h2 className="studio-drafts-title">start new</h2>
           <button
             type="button"
             className="studio-pick-card"
@@ -1805,26 +1844,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             }}
           />
           <ErrorNote>{error}</ErrorNote>
-          {drafts.length > 0 ? (
-            <>
-              <h2 className="studio-drafts-title">drafts</h2>
-              <div className="studio-drafts">
-                {drafts.map((draft) => (
-                  <div key={draft.id} className="studio-draft">
-                    <button type="button" onClick={() => openDraft(draft)} aria-label={`Open draft, ${clock(draft.seconds)}`}>
-                      {draft.cover ? <img src={draft.cover} alt="" /> : null}
-                      <b>{clock(draft.seconds)}</b>
-                    </button>
-                    <button type="button" className="studio-draft-x" onClick={() => void dropDraft(draft.id)} aria-label="Delete draft">
-                      <X size={14} />
-                    </button>
-                    <span>{timeAgo(new Date(draft.savedAt).toISOString())}</span>
-                  </div>
-                ))}
-              </div>
-            </>
-          ) : null}
         </div>
+        {toast}
         {songsOpen && (
           <SongSheet
             beats={withSong}
@@ -1951,6 +1972,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         {phase === "live" && shots.length > 0 ? (
           <button type="button" className="btn btn-ghost studio-next" onClick={() => setPhase("edit")}>
             done filming
+          </button>
+        ) : null}
+        {picking && tool !== "post" ? (
+          <button type="button" className="btn btn-ghost studio-next" onClick={() => void keepDraft(false)}>
+            draft
           </button>
         ) : null}
         {picking && tool !== "post" ? (
@@ -2370,14 +2396,13 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               <div className="studio-actions">
                 <button type="button" disabled={busy} onClick={() => void save()}>
                   <Download size={20} />
-                  {job === "save" ? `making video ${progress}%` : "save video"}
+                  save video
                 </button>
-                <button type="button" disabled={busy} onClick={() => void keepDraft()}>
+                <button type="button" disabled={busy} onClick={() => void keepDraft(false)}>
                   <Bookmark size={20} />
                   save draft
                 </button>
               </div>
-              {saved ? <p className="text-sm">{saved}</p> : null}
               <ErrorNote>{error}</ErrorNote>
               <div className="studio-take-actions">
                 <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setTool(null)}>
@@ -2463,13 +2488,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           onMax={shots.length ? undefined : setMax}
         />
       )}
+      {job === "save" || ready ? (
+        <SaveSheet video={ready} progress={progress} onClose={ready ? () => setReady(null) : undefined} />
+      ) : null}
+      {toast}
       {leaving ? (
         <div className="studio-sheet studio-leave" role="dialog" aria-label="Leave this clip">
           <p>
             <b>save this for later?</b>
           </p>
           <p className="muted text-sm">drafts stay on this phone until you post or delete them.</p>
-          <button type="button" className="btn btn-yellow btn-wide" onClick={() => void keepDraft()}>
+          <button type="button" className="btn btn-yellow btn-wide" onClick={() => void keepDraft(true)}>
             save draft
           </button>
           <button

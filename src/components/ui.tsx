@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
-import { initials } from "@/lib/format";
+import { useState, useSyncExternalStore } from "react";
+import { initials, timeAgo } from "@/lib/format";
 import type { Profile } from "@/lib/types";
 
 const ACCENTS = ["#ff3b30", "#0a84ff", "#ff9f0a", "#32d74b", "#ffd60a"];
@@ -62,6 +62,25 @@ export function NameLink({ profile }: { profile: Pick<Profile, "username" | "dis
       {profile.displayName}
     </Link>
   );
+}
+
+/** "2m ago". It can tick over while a page loads, which is fine. */
+export function Ago({ at }: { at: string }) {
+  return <span suppressHydrationWarning>{timeAgo(at)}</span>;
+}
+
+const still = () => () => undefined;
+
+/** A date in the time of whoever is looking. The server doesn't know that, so it says UTC until the page wakes up. */
+export function When({ at }: { at: string }) {
+  const here = useSyncExternalStore(still, () => true, () => false);
+  return new Date(at).toLocaleString("en-US", {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: here ? undefined : "UTC",
+  });
 }
 
 export function ErrorNote({ children }: { children: React.ReactNode }) {

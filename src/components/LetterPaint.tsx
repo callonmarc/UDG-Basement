@@ -61,7 +61,8 @@ function paintable(node: Element, seen: Map<Element, boolean>) {
 
 /**
  * Colors random letters all over the app. It uses the browser's text highlights, so the page itself isn't
- * touched: words stay whole for screen readers, copying and search.
+ * touched: words stay whole for screen readers, copying and search. The browser goes over every painted letter on
+ * every frame, so only words near the screen are painted. Otherwise long feeds scroll badly.
  */
 export function LetterPaint() {
   useEffect(() => {
@@ -70,6 +71,19 @@ export function LetterPaint() {
     paints.forEach((paint, i) => CSS.highlights.set(`letter-${i}`, paint));
     const done = new Map<Text, { text: string; ranges: { range: Range; paint: number }[] }>();
     const dirty = new Set<Node>([document.body]);
+    const near = new Map<Element, boolean>();
+    const sight = new IntersectionObserver(
+      (entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!near.has(target) || near.get(target) === isIntersecting) continue;
+          near.set(target, isIntersecting);
+          if (isIntersecting) dirty.add(target);
+          else target.childNodes.forEach((node) => node instanceof Text && wipe(node));
+        }
+        if (dirty.size) sweep();
+      },
+      { rootMargin: "250px 0px" },
+    );
     let raf = 0;
     let late = 0;
 
@@ -80,6 +94,14 @@ export function LetterPaint() {
     const paintNode = (node: Text, seen: Map<Element, boolean>) => {
       const parent = node.parentElement;
       const text = node.data;
+      if (parent && !near.has(parent) && /\p{L}/u.test(text) && !parent.closest(SKIP)) {
+        near.set(parent, false);
+        sight.observe(parent);
+      }
+      if (!parent || !near.get(parent)) {
+        if (done.has(node)) wipe(node);
+        return;
+      }
       const spots = parent && text.trim() && !parent.closest(SKIP) ? pick(text) : [];
       const wanted = spots.length > 0 && parent !== null && paintable(parent, seen);
       const old = done.get(node);
@@ -100,6 +122,11 @@ export function LetterPaint() {
     const sweep = () => {
       const seen = new Map<Element, boolean>();
       for (const node of done.keys()) if (!node.isConnected) wipe(node);
+      for (const element of near.keys()) {
+        if (element.isConnected) continue;
+        near.delete(element);
+        sight.unobserve(element);
+      }
       const roots = [...dirty].filter((node) => node.isConnected);
       dirty.clear();
       for (const root of roots) {
@@ -157,6 +184,7 @@ export function LetterPaint() {
     sweep();
     return () => {
       watch.disconnect();
+      sight.disconnect();
       window.cancelAnimationFrame(raf);
       window.clearTimeout(late);
       paints.forEach((_, i) => CSS.highlights.delete(`letter-${i}`));

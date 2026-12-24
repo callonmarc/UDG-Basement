@@ -3,10 +3,10 @@ import { Empty, TopBar } from "@/components/AppShell";
 import { MarkSeen } from "@/components/MarkSeen";
 import { NotifySwitch } from "@/components/NotifySwitch";
 import { KeepFresh, RequestCard } from "@/components/RequestCard";
-import { Avatar } from "@/components/ui";
-import { timeAgo } from "@/lib/format";
+import { Ago, Avatar } from "@/components/ui";
 import { listConversations, unreadCounts } from "@/lib/messages";
 import { listInquiries } from "@/lib/queries";
+import { listActivity } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 
 export default async function InboxPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
@@ -14,30 +14,72 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
   if (!viewer.profile) {
     return (
       <>
-        <TopBar title="requests" subtitle="people hitting you for features and beats." />
+        <TopBar title="inbox" subtitle="activity, requests and messages." />
         <Link href="/setup" className="text-sm" style={{ color: "var(--yellow)" }}>
           finish setup first
         </Link>
       </>
     );
   }
-  const messages = (await searchParams).tab === "messages";
+  const { tab } = await searchParams;
+  const side = tab === "messages" || tab === "activity" ? tab : "requests";
   const unread = await unreadCounts(viewer.profile.id);
   return (
     <>
       <div className="work-tabs" role="tablist" aria-label="Inbox">
-        <Link href="/inbox" className={messages ? "" : "on"} role="tab" aria-selected={!messages}>
-          requests{messages && unread.requests ? <i className="unread-dot" aria-label="unread" /> : null}
-        </Link>
-        <Link href="/inbox?tab=messages" className={messages ? "on" : ""} role="tab" aria-selected={messages}>
-          messages{!messages && unread.messages ? <i className="unread-dot" aria-label="unread" /> : null}
-        </Link>
+        {(["activity", "requests", "messages"] as const).map((name) => (
+          <Link
+            key={name}
+            href={name === "requests" ? "/inbox" : `/inbox?tab=${name}`}
+            className={side === name ? "on" : ""}
+            role="tab"
+            aria-selected={side === name}
+          >
+            {name}
+            {side !== name && unread[name] ? <i className="unread-dot" aria-label="unread" /> : null}
+          </Link>
+        ))}
       </div>
-      <TopBar title={messages ? "messages" : "requests"} subtitle={messages ? "just you and them." : "bookings land here."} />
+      <TopBar title={side} subtitle={SUBTITLES[side]} />
       <KeepFresh />
       <NotifySwitch quiet />
-      {messages ? <Messages userId={viewer.profile.id} /> : <Requests userId={viewer.profile.id} />}
+      {side === "activity" ? (
+        <Activity userId={viewer.profile.id} />
+      ) : side === "messages" ? (
+        <Messages userId={viewer.profile.id} />
+      ) : (
+        <Requests userId={viewer.profile.id} />
+      )}
     </>
+  );
+}
+
+const SUBTITLES = {
+  activity: "follows, likes, comments, and collab asks.",
+  requests: "bookings land here.",
+  messages: "just you and them.",
+};
+
+async function Activity({ userId }: { userId: string }) {
+  const items = await listActivity(userId);
+  return (
+    <div className="space-y-2">
+      <MarkSeen path="/api/unread?side=activity" method="POST" stamp={items[0]?.id ?? ""} />
+      {items.length === 0 ? <Empty title="no activity yet" hint="follows and likes land here." /> : null}
+      {items.map((item) => (
+        <Link key={item.id} href={item.href} className="card activity-row">
+          <Avatar profile={item.actor} />
+          <div>
+            <p className="text-sm">
+              <b>{item.actor.displayName}</b> {item.text}
+            </p>
+            <p className="muted text-xs">
+              <Ago at={item.createdAt} />
+            </p>
+          </div>
+        </Link>
+      ))}
+    </div>
   );
 }
 
@@ -58,7 +100,7 @@ async function Messages({ userId }: { userId: string }) {
               {chat.last}
             </p>
           </div>
-          <span className="muted text-xs">{timeAgo(chat.createdAt)}</span>
+          <span className="muted text-xs"><Ago at={chat.createdAt} /></span>
           {chat.unread ? <i className="unread-dot" aria-label="unread" /> : null}
         </Link>
       ))}

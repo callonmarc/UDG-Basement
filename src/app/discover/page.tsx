@@ -10,7 +10,7 @@ export default async function DiscoverPage() {
   const people = await listProfiles(stage);
   return (
     <>
-      <TopBar title="discover" subtitle="people who actually signed up." />
+      <TopBar title="search" subtitle="people who actually signed up." />
       <SearchBox />
       <div className="grid gap-3 lg:grid-cols-2">
         {people.map((user) => (

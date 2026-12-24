@@ -1,9 +1,10 @@
-import Link from "next/link";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { ComposeSpot } from "@/components/ComposeSpot";
+import { Feed } from "@/components/Feed";
 import { ListingCard } from "@/components/Marketplace";
 import { PreviewBackfill } from "@/components/PreviewBackfill";
-import { ShowCard } from "@/components/ShowsBoard";
-import { PostCard, PostComposer } from "@/components/Social";
+import { ShowStrip } from "@/components/ShowStrip";
+import { PostComposer } from "@/components/Social";
 import { listListings, listMissingPreviews, listPosts } from "@/lib/queries";
 import { attachListingComments, listShows } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
@@ -19,7 +20,7 @@ export default async function Home() {
       : [];
   const requests =
     role === "Producer" ? await listListings(stage, "feature", viewer.profile?.id ?? null) : [];
-  const shows = role === "Fan" ? await listShows(stage, viewer.profile, 50) : [];
+  const shows = (await listShows(stage, viewer.profile, role === "Fan" && viewer.profile?.location ? 50 : null)).slice(0, 6);
   const missing = viewer.profile ? await listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [];
   const subtitle =
     role === "Producer"
@@ -35,12 +36,7 @@ export default async function Home() {
       <TopBar title="home" subtitle={subtitle} />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      <div className="home-shortcuts">
-        <Link href="/beats">beats</Link>
-        <Link href="/shows">shows</Link>
-        <Link href="/discover">discover</Link>
-        {viewer.profile ? <Link href="/activity">activity</Link> : null}
-      </div>
+      <ShowStrip shows={shows} />
       {role === "Artist" && beats.length > 0 ? (
         <section className="mb-5 space-y-3">
           <h2 className="text-sm font-semibold">new beats</h2>
@@ -57,19 +53,9 @@ export default async function Home() {
           ))}
         </section>
       ) : null}
-      {role === "Fan" && shows.length > 0 ? (
-        <section className="mb-5 space-y-3">
-          <h2 className="text-sm font-semibold">shows near you</h2>
-          {shows.slice(0, 4).map((show) => (
-            <ShowCard key={show.id} show={show} me={viewer.profile} />
-          ))}
-        </section>
-      ) : null}
-      {viewer.profile && <PostComposer me={viewer.profile} />}
+      <ComposeSpot>{viewer.profile && <PostComposer me={viewer.profile} />}</ComposeSpot>
       <div className="feed space-y-3">
-        {posts.map((post) => (
-          <PostCard key={post.id} post={post} me={viewer.profile} />
-        ))}
+        <Feed posts={posts} me={viewer.profile} />
         {posts.length === 0 && <Empty title="no posts yet" hint="be the first." />}
       </div>
     </>

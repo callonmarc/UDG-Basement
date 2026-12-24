@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FileDrop } from "./FileDrop";
-import { ErrorNote, NameLink } from "./ui";
+import { ErrorNote, NameLink, When } from "./ui";
 import type { Profile, Show } from "@/lib/types";
 
 export function ShowComposer({ me }: { me: Profile }) {
@@ -67,7 +67,6 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
   const router = useRouter();
   const [going, setGoing] = useState(show.going);
   const [count, setCount] = useState(show.rsvpCount);
-  const when = new Date(show.startsAt);
 
   async function rsvp() {
     if (!me) return;
@@ -84,7 +83,7 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
       {show.flyerUrl ? <img src={show.flyerUrl} alt="" className="show-flyer" /> : null}
       <h3 className="text-lg font-semibold">{show.title}</h3>
       <p className="muted mt-1 text-sm">
-        {when.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+        <When at={show.startsAt} />
         {" · "}
         {show.city}
         {show.venue ? ` · ${show.venue}` : ""}

@@ -307,7 +307,7 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       join profiles pr on pr.id = c.user_id
       where l.user_id = $1 and c.user_id <> $1
       union all
-      select c.id, 'collab', case when c.kind = 'beat' then 'asked for a beat' else 'wants to collab' end, '/activity', c.created_at,
+      select c.id, 'collab', case when c.kind = 'beat' then 'asked for a beat' else 'wants to collab' end, '/profile/' || pr.username, c.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from collab_requests c
       join profiles pr on pr.id = c.from_id

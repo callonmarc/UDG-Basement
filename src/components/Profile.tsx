@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { Settings } from "lucide-react";
 import { Avatar } from "./ui";
 import { payoutLabel } from "@/lib/format";
 import { SOCIALS } from "@/lib/media";
@@ -12,10 +13,12 @@ export function ProfileHeader({
   user,
   me,
   following,
+  isAdmin = false,
 }: {
   user: Profile;
   me: Profile | null;
   following: boolean;
+  isAdmin?: boolean;
 }) {
   const router = useRouter();
   const mine = me?.id === user.id;
@@ -50,9 +53,16 @@ export function ProfileHeader({
         <div className="flex items-end gap-3">
           <Avatar profile={user} size={72} />
           {mine ? (
-            <Link href="/setup" className="btn btn-ghost ml-auto">
-              edit
-            </Link>
+            <div className="ml-auto flex gap-2">
+              {isAdmin ? (
+                <Link href="/admin" className="btn btn-ghost">
+                  admin
+                </Link>
+              ) : null}
+              <Link href="/setup" className="btn btn-ghost">
+                <Settings size={17} /> settings
+              </Link>
+            </div>
           ) : me ? (
             <button onClick={follow} className={`btn ml-auto ${following ? "btn-ghost" : "btn-red"}`}>
               {following ? "following" : "follow"}
@@ -101,15 +111,6 @@ export function ProfileHeader({
           ))}
         </div>
         <SocialLinks profile={user} />
-        {mine && (
-          <div className="profile-links">
-            <Link href="/beats">beats</Link>
-            <Link href="/shows">shows</Link>
-            <Link href="/discover">discover</Link>
-            <Link href="/activity">activity</Link>
-            <Link href="/inbox">requests</Link>
-          </div>
-        )}
       </div>
     </section>
   );
