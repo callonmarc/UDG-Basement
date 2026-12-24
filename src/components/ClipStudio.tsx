@@ -24,8 +24,9 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
+import { Filmstrip } from "./Filmstrip";
 import { FxTimeline } from "./FxTimeline";
-import { clampFxClip, fxAt, fxClipsOn, FX_FADE, FX_LABEL, nearestBeat, type EditFxKey, type FxClip } from "@/lib/fx";
+import { clampFxClip, fxAt, FX_FADE, FX_LABEL, nearestBeat, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
   bakeClip,
@@ -36,15 +37,18 @@ import {
   hearSong,
   holdSong,
   hushSongs,
+  measureDuration,
   mixSong,
   playPreview,
-  recorderMime,
+  recorderOptions,
   releaseSong,
   setSongLive,
   unlockAudio,
   setTrackZoom,
   startCanvasPump,
+  zoomAt,
   zoomRange,
+  type ZoomMark,
 } from "@/lib/record";
 import {
   cutLength,
@@ -80,6 +84,8 @@ type Take = {
   outLen: number;
   inDir: TransitionDir;
   outDir: TransitionDir;
+  mirror: boolean;
+  zooms: ZoomMark[];
 };
 
 const CUT_DEFAULTS = {
@@ -127,7 +133,16 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const camRef = useRef<MediaStream | null>(null);
   const mixClose = useRef<() => void>(() => undefined);
   const mixHear = useRef<(on: boolean) => void>(() => undefined);
-  const rawCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const zoomLog = useRef<ZoomMark[]>([]);
+  const zoomBusy = useRef(false);
+  const zoomNext = useRef<number | null>(null);
+  const scrubbing = useRef(false);
+  const seekNext = useRef<number | null>(null);
+  const seekWait = useRef(false);
+  const startAt = useRef<number | null>(null);
+  const press = useRef(0);
+  const takeUrls = useRef(new Set<string>());
+  const lastEdit = useRef({ tag: "", at: 0 });
   const recStarted = useRef(0);
   const sheetRef = useRef<HTMLDivElement>(null);
   const mixPrep = useRef<Awaited<ReturnType<typeof mixSong>> | null>(null);
@@ -145,6 +160,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const joinRef = useRef<{ style: TransitionKey; progress: number; mode: "in" | "out" | "join"; dir?: TransitionDir } | null>(null);
   const compareRef = useRef(false);
   const freezeRef = useRef(false);
+  const reverseRef = useRef(false);
   const rampRef = useRef(false);
   const phaseRef = useRef<Phase>("pick");
   const markRef = useRef({ text: "", textPos: "mid" as "top" | "mid" | "bottom", textColor: "#ffffff", mark: "" });
@@ -168,6 +184,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const [looksOpen, setLooksOpen] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState(0);
   const [camError, setCamError] = useState("");
   const [timerOn, setTimerOn] = useState(true);
   const [flash, setFlash] = useState(false);
@@ -213,6 +230,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   fxRef.current = takes[playingTake]?.fx ?? takes[activeTake]?.fx ?? [];
   takesRef.current = takes;
   freezeRef.current = freeze;
+  reverseRef.current = reverse;
   rampRef.current = ramp;
   songOnRef.current = songOn;
   previewPaused.current = !previewOn;
@@ -221,6 +239,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
 
   useEffect(() => {
     setSongLive(true);
+    const urls = takeUrls.current;
     const song = songRef.current;
     const hush = () => {
       hushSongs();
@@ -245,9 +264,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       releaseSong(song);
       hushSongs();
       setSongLive(false);
-      takes.forEach((take) => URL.revokeObjectURL(take.url));
+      urls.forEach((url) => URL.revokeObjectURL(url));
+      urls.clear();
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -262,13 +281,18 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const video = takeRef.current;
     const canvas = canvasRef.current;
     if (!video || !canvas) return;
-    canvas.width = 720;
-    canvas.height = 1280;
+    // The preview is shown small, so a smaller canvas looks the same and runs smoother.
+    canvas.width = 540;
+    canvas.height = 960;
     video.playbackRate = takes[activeTake]?.speed || 1;
     pumpStop.current();
+    const shown = () => takesRef.current[playIndexRef.current];
+    const after = () => takesRef.current[playIndexRef.current + 1] ?? takesRef.current[0];
     pumpStop.current = startCanvasPump(video, canvas, () => ({
-      mirror: false,
-      zoom: 1,
+      mirror: Boolean(shown()?.mirror),
+      zoom: zoomAt(shown()?.zooms, video.currentTime),
+      nextMirror: Boolean(after()?.mirror),
+      nextZoom: zoomAt(after()?.zooms, nextRef.current?.currentTime ?? 0),
       look: lookById(lookRef.current.id),
       intensity: lookRef.current.intensity,
       edit: compareRef.current
@@ -277,7 +301,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           ? fxAt(fxRef.current, takeRef.current?.currentTime ?? 0)
           : undefined,
       next: joinRef.current?.mode === "join" ? nextRef.current : undefined,
-      nextEdit: nextRef.current ? fxAt(takesRef.current[playIndexRef.current + 1]?.fx ?? takesRef.current[0]?.fx, nextRef.current.currentTime) : undefined,
+      nextEdit: nextRef.current ? fxAt(after()?.fx, nextRef.current.currentTime) : undefined,
       transition: joinRef.current ?? undefined,
       text: markRef.current.text,
       textPos: markRef.current.textPos,
@@ -298,54 +322,61 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const incoming = nextRef.current;
     if (!video) return;
     let dead = false;
-    let index = activeTake;
     void seqJump;
-    const playFrom = async (takeIndex: number) => {
+    const landed = (node: HTMLVideoElement) =>
+      new Promise<void>((resolve) => {
+        const done = () => {
+          window.clearTimeout(id);
+          node.removeEventListener("seeked", done);
+          resolve();
+        };
+        const id = window.setTimeout(done, 400);
+        node.addEventListener("seeked", done);
+      });
+    const playFrom = async (takeIndex: number, from?: number | null) => {
       const list = takesRef.current;
       const current = list[takeIndex];
       if (!current || dead) return;
-      index = takeIndex;
+      const entry = Math.max(current.start, Math.min(from ?? current.start, current.start + takeSpan(current) - 0.05));
+      const sameFile = video.src === current.url;
       playIndexRef.current = takeIndex;
       setPlayingTake(takeIndex);
       fxRef.current = current.fx;
-      video.src = current.url;
+      if (!sameFile) video.src = current.url;
       video.playbackRate = current.speed || 1;
       video.muted = Boolean(songUrl && songOnRef.current);
-      await video.play().catch(() => undefined);
-      if (!Number.isFinite(video.duration) || video.readyState < 1) {
+      if (!sameFile) await video.play().catch(() => undefined);
+      if (video.readyState < 1) {
         await new Promise<void>((resolve) => {
           video.onloadedmetadata = () => resolve();
         });
       }
       if (dead) return;
-      if (!current.duration && Number.isFinite(video.duration)) {
-        const duration = video.duration;
-        setTakes((items) =>
-          items.map((item) =>
-            item.id === current.id
-              ? { ...item, duration, length: item.duration ? item.length : Math.min(item.length, duration) }
-              : item,
-          ),
-        );
+      // Two halves of one split already run on from each other, so leave the video rolling.
+      if (!sameFile || Math.abs(video.currentTime - entry) > 0.12) {
+        const seeked = landed(video);
+        video.currentTime = entry;
+        await seeked;
+        if (dead) return;
       }
-      video.currentTime = current.start;
+      joinRef.current = null;
       const song = songRef.current;
       if (song && songUrl && songOnRef.current) {
-        void cueSong(song, songStart + songOffset(takesRef.current, takeIndex), current.speed || 1);
+        void cueSong(song, songStart + songOffset(takesRef.current, takeIndex) + Math.max(0, entry - current.start), current.speed || 1);
       } else {
         holdSong(song);
       }
       const inLen = cutLength(current.inLen, takePlay(current));
       const outLen = cutLength(current.outLen, takePlay(current));
-      const following = list[takeIndex + 1] ?? list[0];
+      const following = list[takeIndex + 1] as Take | undefined;
       const looping = takeIndex === list.length - 1;
       const openIn = takeIndex === 0;
       const outStyle = following
-        ? joinStyle(current.outStyle, looping && list.length === 1 ? current.outStyle : following.inStyle)
+        ? joinStyle(current.outStyle, following.inStyle)
         : current.outStyle;
       const outDir = current.outDir || following?.inDir || "left";
-      if (incoming && following && outStyle !== "cut" && !(looping && list.length === 1)) {
-        incoming.src = following.url;
+      if (incoming && following && outStyle !== "cut") {
+        if (incoming.src !== following.url) incoming.src = following.url;
         incoming.playbackRate = following.speed || 1;
         incoming.muted = true;
         incoming.currentTime = following.start;
@@ -357,7 +388,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           incoming.onloadeddata = () => resolve();
           window.setTimeout(resolve, 400);
         });
-        void incoming.play().catch(() => undefined);
+        // It waits on its first frame. Playing it early would show footage twice.
+        incoming.pause();
+        if (dead) return;
       }
       await new Promise<void>((resolve) => {
         const step = () => {
@@ -365,9 +398,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             resolve();
             return;
           }
-          if (freezeRef.current || previewPaused.current) {
-            video.pause();
-            incoming?.pause();
+          if (freezeRef.current || previewPaused.current || scrubbing.current || reverseRef.current) {
+            if (!video.paused) video.pause();
+            if (scrubbing.current) joinRef.current = null;
             holdSong(song);
             window.requestAnimationFrame(step);
             return;
@@ -384,7 +417,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           const span = takePlay(liveTake);
           if (openIn && current.inStyle !== "cut" && played < inLen) {
             joinRef.current = { style: current.inStyle, progress: played / inLen, mode: "in", dir: current.inDir };
-          } else if (following && outStyle !== "cut" && !(looping && list.length === 1) && played > span - outLen && incoming && incoming.readyState >= 2) {
+          } else if (following && outStyle !== "cut" && played > span - outLen && incoming && incoming.readyState >= 2) {
             joinRef.current = {
               style: outStyle,
               progress: Math.min(1, (played - (span - outLen)) / outLen),
@@ -412,8 +445,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             }
           }
           if (video.ended || video.currentTime >= liveEnd - 0.04) {
-            joinRef.current = null;
-            incoming?.pause();
+            // Hold the last frame of the cut until the next part is ready to draw.
+            if (joinRef.current?.mode === "join") joinRef.current.progress = 1;
+            else joinRef.current = null;
             resolve();
             return;
           }
@@ -425,7 +459,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       const nextIndex = takeIndex + 1 < list.length ? takeIndex + 1 : 0;
       void playFrom(nextIndex);
     };
-    void playFrom(index);
+    const from = startAt.current;
+    startAt.current = null;
+    void playFrom(activeTake, from);
     return () => {
       dead = true;
       joinRef.current = null;
@@ -451,10 +487,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       const end = current.start + (current.duration ? Math.min(current.length, current.duration) : current.length);
       const step = (now: number) => {
         const dt = (now - last) / 1000;
-        last = now;
+        if (!video.seeking) last = now;
         let next = video.currentTime - dt * (current.speed || 1);
         if (next <= current.start) next = end;
-        video.currentTime = next;
+        if (!video.seeking && !scrubbing.current && !previewPaused.current) video.currentTime = next;
         raf = window.requestAnimationFrame(step);
       };
       raf = window.requestAnimationFrame(step);
@@ -524,7 +560,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       const windowLen = max * rate;
       const played =
         phase === "rec"
-          ? Math.max(0, ((Date.now() - recStarted.current) / 1000) * rate)
+          ? Math.max(0, ((performance.now() - recStarted.current) / 1000) * rate)
           : song && songUrl && songOn
             ? Math.max(0, song.currentTime - songStart - offset)
             : 0;
@@ -563,6 +599,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
 
   async function startCam() {
     setCamError("");
+    setError("");
     stopCam();
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamError("This browser can't open the camera. Import a clip instead.");
@@ -589,13 +626,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         pumpStop.current = startCanvasPump(
           video,
           canvas,
-          () => ({
-            mirror: lookRef.current.mirror,
-            zoom: lookRef.current.digital ? lookRef.current.zoom : 1,
-            look: lookById(lookRef.current.id),
-            intensity: lookRef.current.intensity,
-          }),
-          () => rawCanvasRef.current,
+          // With no look on, the camera video itself is on screen and nothing needs drawing.
+          () =>
+            lookRef.current.id === "none"
+              ? null
+              : {
+                  mirror: lookRef.current.mirror,
+                  zoom: lookRef.current.digital ? lookRef.current.zoom : 1,
+                  look: lookById(lookRef.current.id),
+                  intensity: lookRef.current.intensity,
+                },
+          "camera",
         );
       }
       if (songUrl && songOnRef.current) void armMix();
@@ -612,7 +653,6 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     mixClose.current();
     mixClose.current = () => undefined;
     mixHear.current = () => undefined;
-    rawCanvasRef.current = null;
     mixPrep.current?.close();
     mixPrep.current = null;
     mixArm.current = null;
@@ -665,7 +705,20 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const rangeMin = hardwareZoom ? zoomRange(camRef.current).min : 1;
     const clamped = Math.min(zoomMax, Math.max(rangeMin, next));
     setZoom(clamped);
-    if (hardwareZoom) await setTrackZoom(camRef.current, clamped);
+    if (!hardwareZoom) {
+      if (phaseRef.current === "rec") zoomLog.current.push({ at: (performance.now() - recStarted.current) / 1000, zoom: clamped });
+      return;
+    }
+    // The camera can't take a new zoom for every pixel of a pinch, so only the latest one is sent.
+    zoomNext.current = clamped;
+    if (zoomBusy.current) return;
+    zoomBusy.current = true;
+    while (zoomNext.current != null) {
+      const value: number = zoomNext.current;
+      zoomNext.current = null;
+      await setTrackZoom(camRef.current, value);
+    }
+    zoomBusy.current = false;
   }
 
   async function tapRecord() {
@@ -723,8 +776,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
 
   async function beginRec() {
     const cam = camRef.current;
-    const canvas = canvasRef.current;
-    if (!cam || !canvas) {
+    if (!cam) {
       setPhase("live");
       return;
     }
@@ -735,23 +787,15 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     mixArm.current = null;
     mixClose.current = mixed.close;
     mixHear.current = mixed.hear;
-    const raw = document.createElement("canvas");
-    raw.width = canvas.width;
-    raw.height = canvas.height;
-    rawCanvasRef.current = raw;
-    const stopRaw = () => {
-      rawCanvasRef.current = null;
-    };
-    const drawn = raw.captureStream(30);
-    const audio = mixed.stream.getAudioTracks();
-    const recordStream = new MediaStream([...drawn.getVideoTracks(), ...audio]);
-    const mime = recorderMime();
+    // Record the camera itself. Going through a canvas first is what made takes choppy.
+    const recordStream = new MediaStream([...cam.getVideoTracks(), ...mixed.stream.getAudioTracks()]);
+    const mirror = facing === "user";
+    zoomLog.current = [{ at: 0, zoom: hardwareZoom ? 1 : zoom }];
     const chunks: Blob[] = [];
     let rec: MediaRecorder;
     try {
-      rec = mime ? new MediaRecorder(recordStream, { mimeType: mime }) : new MediaRecorder(recordStream);
+      rec = new MediaRecorder(recordStream, recorderOptions(8_000_000));
     } catch {
-      stopRaw();
       setError("Couldn't start a recording on this phone.");
       setPhase("live");
       mixed.close();
@@ -760,30 +804,28 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     rec.ondataavailable = (event) => {
       if (event.data.size) chunks.push(event.data);
     };
-    rec.onstop = () => {
-      stopRaw();
-      drawn.getTracks().forEach((track) => track.stop());
+    rec.onstop = async () => {
+      const elapsed = (performance.now() - recStarted.current) / 1000;
+      const zooms = zoomLog.current;
+      stopCam();
       const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
       const file = fileForRecording(blob);
       const url = URL.createObjectURL(file);
-      const take: Take = {
+      takeUrls.current.add(url);
+      const duration = await measureDuration(url, elapsed);
+      addTake({
         id: crypto.randomUUID(),
         file,
         url,
-        duration: 0,
+        duration,
         start: 0,
-        length: max,
+        length: Math.min(max, duration),
         speed,
         fx: [],
         ...CUT_DEFAULTS,
-      };
-      setTakes((list) => {
-        const next = [...list, take];
-        setActiveTake(next.length - 1);
-        return next;
+        mirror,
+        zooms,
       });
-      setPhase("edit");
-      stopCam();
     };
     recRef.current = rec;
     rec.start(200);
@@ -791,36 +833,51 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     mixed.hear(Boolean(song));
     if (song && !mixed.monitored) void cueSong(song, songAt, speed);
     else holdSong(songRef.current);
-    recStarted.current = Date.now();
+    recStarted.current = performance.now();
     setPhase("rec");
     const started = recStarted.current;
     timer.current = window.setInterval(() => {
-      const sec = (Date.now() - started) / 1000;
+      const sec = (performance.now() - started) / 1000;
       if (timerLabel.current) timerLabel.current.textContent = `${clock(sec)} / ${clock(max)}`;
       if (recBtn.current) recBtn.current.style.setProperty("--p", String(Math.min(100, (sec / max) * 100)));
       if (sec >= max) stopRec();
     }, 80);
   }
 
-  function onImport(file: File) {
+  function addTake(take: Take) {
+    const next = [...takesRef.current, take];
+    setTakes(next);
+    setActiveTake(next.length - 1);
+    setEditTool("trim");
+    setPreviewOn(true);
+    setPhase("edit");
+  }
+
+  async function onImport(file: File) {
     stopRec();
     stopCam();
+    setError("");
     const url = URL.createObjectURL(file);
-    const take: Take = {
+    takeUrls.current.add(url);
+    const duration = await measureDuration(url);
+    if (!duration) {
+      if (phaseRef.current !== "pick") void startCam();
+      setError("This phone can't open that video. Try an mp4 or mov.");
+      return;
+    }
+    addTake({
       id: crypto.randomUUID(),
       file,
       url,
-      duration: 0,
+      duration,
       start: 0,
-      length: max,
+      length: Math.min(max, duration),
       speed: 1,
       fx: [],
       ...CUT_DEFAULTS,
-    };
-    setTakes((list) => (list.length ? [...list, take] : [take]));
-    setActiveTake(takes.length ? takes.length : 0);
-    setPhase("edit");
-    setError("");
+      mirror: false,
+      zooms: [],
+    });
   }
 
   function anotherTake() {
@@ -831,7 +888,12 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     return list.map((take) => ({ ...take, fx: take.fx.map((clip) => ({ ...clip })) }));
   }
 
-  function rememberTakes() {
+  /** Pass a tag for sliders, so one drag is one undo instead of dozens. */
+  function rememberTakes(tag = "") {
+    const now = performance.now();
+    const same = tag !== "" && lastEdit.current.tag === tag && now - lastEdit.current.at < 900;
+    lastEdit.current = { tag, at: now };
+    if (same) return;
     undoRef.current.push(snapshotTakes());
     if (undoRef.current.length > 24) undoRef.current.shift();
     redoRef.current = [];
@@ -842,6 +904,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   function undoEdit() {
     const previous = undoRef.current.pop();
     if (!previous) return;
+    lastEdit.current.tag = "";
     redoRef.current.push(snapshotTakes());
     setTakes(previous);
     setActiveTake((index) => Math.min(index, Math.max(0, previous.length - 1)));
@@ -861,18 +924,36 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
 
   function dropTake(id: string) {
     rememberTakes();
-    setTakes((list) => {
-      const gone = list.find((take) => take.id === id);
-      const next = list.filter((take) => take.id !== id);
-      if (gone && !next.some((take) => take.url === gone.url)) URL.revokeObjectURL(gone.url);
-      setActiveTake(0);
-      if (next.length === 0) setPhase(mode ? "live" : "pick");
-      return next;
-    });
+    const next = takes.filter((take) => take.id !== id);
+    // The file stays open until the editor closes, so undo can bring the part back.
+    setTakes(next);
+    setActiveTake(Math.max(0, Math.min(activeTake, next.length - 1)));
+    if (next.length === 0) setPhase(mode ? "live" : "pick");
+  }
+
+  function moveTake(step: -1 | 1) {
+    const to = activeTake + step;
+    if (to < 0 || to >= takes.length) return;
+    rememberTakes();
+    const next = [...takes];
+    [next[activeTake], next[to]] = [next[to], next[activeTake]];
+    setTakes(next);
+    setActiveTake(to);
+  }
+
+  function copyTake() {
+    const current = takes[activeTake];
+    if (!current) return;
+    rememberTakes();
+    const copy: Take = { ...current, id: crypto.randomUUID(), fx: current.fx.map((clip) => ({ ...clip, id: crypto.randomUUID() })) };
+    setTakes([...takes.slice(0, activeTake + 1), copy, ...takes.slice(activeTake + 1)]);
+    setActiveTake(activeTake + 1);
   }
 
   function splitTake() {
-    const current = takes[activeTake];
+    // Split the part that's on screen, which can be a later one while the clip plays through.
+    const index = playIndexRef.current < takes.length ? playIndexRef.current : activeTake;
+    const current = takes[index];
     const video = takeRef.current;
     if (!current || !video) return;
     const start = current.start;
@@ -881,27 +962,32 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const at = playhead > start + 0.35 && playhead < end - 0.35 ? playhead : start + (end - start) / 2;
     if (end - start < 0.8) return;
     rememberTakes();
-    const head: Take = { ...current, id: crypto.randomUUID(), length: at - start, fx: current.fx.map((clip) => ({ ...clip })) };
+    const head: Take = { ...current, id: crypto.randomUUID(), length: at - start, outStyle: "cut", fx: current.fx.map((clip) => ({ ...clip })) };
     const tail: Take = {
       ...current,
       id: crypto.randomUUID(),
       start: at,
       length: end - at,
+      inStyle: "cut",
       fx: current.fx.map((clip) => ({ ...clip })),
     };
-    setTakes((list) => list.flatMap((take, index) => (index === activeTake ? [head, tail] : [take])));
-    setActiveTake(activeTake + 1);
+    setTakes((list) => list.flatMap((take, i) => (i === index ? [head, tail] : [take])));
+    setActiveTake(index + 1);
   }
 
   function retakeAll() {
-    takes.forEach((take) => URL.revokeObjectURL(take.url));
+    if (!window.confirm("Start over? This deletes every part you filmed.")) return;
+    undoRef.current = [];
+    redoRef.current = [];
+    setCanUndo(false);
+    setCanRedo(false);
     setTakes([]);
     setActiveTake(0);
     setPhase("live");
   }
 
-  function patchTake(partial: Partial<Take>) {
-    rememberTakes();
+  function patchTake(partial: Partial<Take>, tag = "") {
+    rememberTakes(tag);
     setTakes((list) => list.map((take, i) => (i === activeTake ? { ...take, ...partial } : take)));
   }
 
@@ -925,11 +1011,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setFxPick(clip.id);
   }
 
-  function patchFx(id: string, next: FxClip) {
+  function patchFx(id: string, next: FxClip, tag = "") {
     const current = takes[activeTake];
     if (!current) return;
     const duration = current.duration || current.length || max;
-    patchTake({ fx: current.fx.map((clip) => (clip.id === id ? clampFxClip(next, duration) : clip)) });
+    patchTake({ fx: current.fx.map((clip) => (clip.id === id ? clampFxClip(next, duration) : clip)) }, tag);
   }
 
   function dropFx(id: string) {
@@ -939,10 +1025,56 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setFxPick((picked) => (picked === id ? null : picked));
   }
 
+  /** Seeks one at a time and always lands on the latest spot, so a fast drag never falls behind. */
   function seekTake(time: number) {
     const video = takeRef.current;
     if (!video) return;
-    video.currentTime = time;
+    seekNext.current = time;
+    if (seekWait.current) return;
+    const go = () => {
+      const next = seekNext.current;
+      seekNext.current = null;
+      seekWait.current = false;
+      if (next == null || !scrubbing.current) return;
+      seekWait.current = true;
+      const landed = () => {
+        window.clearTimeout(id);
+        video.removeEventListener("seeked", landed);
+        go();
+      };
+      const id = window.setTimeout(landed, 400);
+      video.addEventListener("seeked", landed);
+      video.currentTime = next;
+    };
+    go();
+  }
+
+  function scrubStart() {
+    const video = takeRef.current;
+    const current = takes[activeTake];
+    if (!video || !current) return;
+    scrubbing.current = true;
+    seekNext.current = null;
+    video.pause();
+    holdSong(songRef.current);
+    if (video.src !== current.url) video.src = current.url;
+    playIndexRef.current = activeTake;
+    fxRef.current = current.fx;
+    setPlayingTake(activeTake);
+  }
+
+  function scrubEnd(time: number) {
+    if (!scrubbing.current) return;
+    scrubbing.current = false;
+    startAt.current = time;
+    setSeqJump((n) => n + 1);
+  }
+
+  function closeStudio() {
+    if (takesRef.current.length && !window.confirm("Leave without posting? Your clip will be lost.")) return;
+    hushSongs();
+    mixHear.current(false);
+    router.push("/clips");
   }
 
   function songTimeAt(takeIndex: number, videoTime: number) {
@@ -969,19 +1101,20 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     const nextEnd = current.start + (beat - songStart - songOffset(takes, activeTake));
     const length = Math.min(current.duration - current.start, Math.max(0.4, nextEnd - current.start));
     patchTake({ length });
-    seekTake(current.start + length);
+    startAt.current = Math.max(current.start, current.start + length - 1);
+    setSeqJump((n) => n + 1);
   }
 
   function previewCut(which: "in" | "join" | "out") {
     const current = takes[activeTake];
-    const video = takeRef.current;
-    if (!current || !video) return;
+    if (!current) return;
     const span = takePlay(current);
     const len = cutLength(which === "in" ? current.inLen : current.outLen, span);
     const at = which === "in" ? current.start : current.start + takeSpan(current) - len * (current.speed || 1);
-    video.currentTime = Math.max(current.start, at);
+    // Start a moment early so the cut can be seen coming.
+    startAt.current = Math.max(current.start, which === "in" ? at : at - 0.6);
     setPreviewOn(true);
-    void video.play().catch(() => undefined);
+    setSeqJump((n) => n + 1);
   }
 
   function setJoin(style: TransitionKey) {
@@ -1009,7 +1142,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     if (!takes.length || busy) return;
     unlockAudio();
     setBusy(true);
+    setProgress(0);
     setError("");
+    setPreviewOn(false);
     pumpStop.current();
     pumpStop.current = () => undefined;
     takeRef.current?.pause();
@@ -1031,6 +1166,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             outLen: take.outLen,
             inDir: take.inDir,
             outDir: take.outDir,
+            mirror: take.mirror,
+            zooms: take.zooms,
           })),
           look,
           intensity,
@@ -1043,6 +1180,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           songUrl: songUrl && songOn ? songUrl : undefined,
           songStart,
           mark: `UDG  @${me.username}`,
+          onProgress: (ratio) => setProgress(Math.round(ratio * 100)),
         });
       } catch {
         setError("Couldn't apply the effect. Try posting again.");
@@ -1062,7 +1200,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           kind: "triller",
           clipUrl,
           startSecond: baked ? 0 : Math.floor(first.start),
-          clipSeconds: baked ? Math.max(1, Math.round(takes.reduce((n, take) => n + takePlay(take), 0))) : Math.max(1, Math.round(windowLen)),
+          clipSeconds: baked ? Math.max(1, Math.ceil(takes.reduce((n, take) => n + takePlay(take), 0))) : Math.max(1, Math.round(windowLen)),
           song: songName,
         }),
       });
@@ -1073,6 +1211,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not post.");
       setBusy(false);
+      setPreviewEpoch((n) => n + 1);
     }
   }
 
@@ -1208,10 +1347,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             className="hidden"
             onChange={(event) => {
               const file = event.target.files?.[0];
-              if (file) onImport(file);
+              if (file) void onImport(file);
               event.target.value = "";
             }}
           />
+          <ErrorNote>{error}</ErrorNote>
         </div>
         {songsOpen && (
           <SongSheet
@@ -1286,7 +1426,14 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         playsInline
         onLoadedMetadata={(event) => setSongDur(event.currentTarget.duration || 0)}
       />
-      <video ref={liveRef} className="studio-video-src" playsInline muted autoPlay />
+      <video
+        ref={liveRef}
+        className={live && lookId === "none" ? "studio-video" : "studio-video-src"}
+        style={{ transform: `scale(${(facing === "user" ? -1 : 1) * (hardwareZoom ? 1 : zoom)}, ${hardwareZoom ? 1 : zoom})` }}
+        playsInline
+        muted
+        autoPlay
+      />
       {take && !live ? (
         <>
           <video ref={takeRef} className="studio-video-src" playsInline muted={Boolean(songUrl && songOn)} />
@@ -1297,16 +1444,24 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         <canvas
           ref={canvasRef}
           className="studio-video"
+          style={live && lookId === "none" ? { visibility: "hidden" } : undefined}
           onPointerDown={() => {
-            if (phase === "edit") compareRef.current = true;
+            if (phase !== "edit") return;
+            window.clearTimeout(press.current);
+            press.current = window.setTimeout(() => {
+              press.current = 0;
+              compareRef.current = true;
+            }, 220);
           }}
           onPointerUp={() => {
             compareRef.current = false;
+            if (press.current && phase === "edit" && !busy) setPreviewOn((on) => !on);
+            window.clearTimeout(press.current);
+            press.current = 0;
           }}
           onPointerCancel={() => {
-            compareRef.current = false;
-          }}
-          onPointerLeave={() => {
+            window.clearTimeout(press.current);
+            press.current = 0;
             compareRef.current = false;
           }}
         />
@@ -1320,11 +1475,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         <button
           type="button"
           className="studio-icon"
-          onClick={() => {
-            hushSongs();
-            mixHear.current(false);
-            router.push("/clips");
-          }}
+          onClick={closeStudio}
           aria-label="Close"
         >
           <X size={22} />
@@ -1348,7 +1499,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       </div>
       {live && (
         <div className="studio-tools">
-          <button type="button" className="studio-tool" onClick={() => setFacing((v) => (v === "user" ? "environment" : "user"))}>
+          <button type="button" className="studio-tool" disabled={phase === "rec"} onClick={() => setFacing((v) => (v === "user" ? "environment" : "user"))}>
             <FlipHorizontal2 size={20} />
             flip
           </button>
@@ -1561,7 +1712,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             <b>{editTool}</b>
             <span>
               {editTool === "trim"
-                ? "drag the ends, or split at the playhead"
+                ? "drag the ends, split at the playhead, or tap the clip to pause"
                 : editTool === "speed"
                   ? "slow the part down or speed it up"
                   : editTool === "filters"
@@ -1631,6 +1782,8 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 onSelect={setFxPick}
                 onChange={patchFx}
                 onSeek={seekTake}
+                onScrubStart={scrubStart}
+                onScrubEnd={scrubEnd}
               />
               {take.fx.find((clip) => clip.id === fxPick) ? (
                 <div className="studio-fx-edit">
@@ -1647,7 +1800,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                       value={take.fx.find((clip) => clip.id === fxPick)!.amount}
                       onChange={(event) => {
                         const clip = take.fx.find((item) => item.id === fxPick);
-                        if (clip) patchFx(clip.id, { ...clip, amount: Number(event.target.value) });
+                        if (clip) patchFx(clip.id, { ...clip, amount: Number(event.target.value) }, `amount:${clip.id}`);
                       }}
                       aria-label="Effect strength"
                     />
@@ -1662,7 +1815,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                       value={take.fx.find((clip) => clip.id === fxPick)!.fade ?? FX_FADE}
                       onChange={(event) => {
                         const clip = take.fx.find((item) => item.id === fxPick);
-                        if (clip) patchFx(clip.id, { ...clip, fade: Number(event.target.value) });
+                        if (clip) patchFx(clip.id, { ...clip, fade: Number(event.target.value) }, `fade:${clip.id}`);
                       }}
                       aria-label="Effect fade"
                     />
@@ -1777,9 +1930,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                   value={cutSideNow === "in" ? take.inLen : take.outLen}
                   onChange={(event) => {
                     const len = Number(event.target.value);
-                    if (cutSideNow === "in") patchTake({ inLen: len });
+                    if (cutSideNow === "in") patchTake({ inLen: len }, "cut-length");
                     else {
-                      rememberTakes();
+                      rememberTakes("cut-length");
                       setTakes((list) =>
                         list.map((item, index) => {
                           if (index === activeTake) return { ...item, outLen: len };
@@ -1878,6 +2031,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 videoRef={takeRef}
                 onTrim={(start, length) => patchTake({ start, length })}
                 onSeek={seekTake}
+                onScrubStart={scrubStart}
+                onScrubEnd={scrubEnd}
+                showHead={playingTake === activeTake}
               />
               <div className="studio-trim-actions">
                 <button type="button" className="btn btn-ghost" onClick={splitTake}>
@@ -1890,10 +2046,21 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
                 >
                   reset trim
                 </button>
+                <button type="button" className="btn btn-ghost" onClick={copyTake}>
+                  copy part
+                </button>
                 {takes.length > 1 ? (
-                  <button type="button" className="btn btn-ghost" onClick={() => dropTake(take.id)}>
-                    drop this part
-                  </button>
+                  <>
+                    <button type="button" className="btn btn-ghost" disabled={activeTake === 0} onClick={() => moveTake(-1)}>
+                      move earlier
+                    </button>
+                    <button type="button" className="btn btn-ghost" disabled={activeTake === takes.length - 1} onClick={() => moveTake(1)}>
+                      move later
+                    </button>
+                    <button type="button" className="btn btn-ghost" onClick={() => dropTake(take.id)}>
+                      drop this part
+                    </button>
+                  </>
                 ) : null}
               </div>
             </>
@@ -1904,12 +2071,17 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             placeholder="caption this"
             onChange={(event) => setCaption(event.target.value)}
           />
+          {error ? (
+            <div className="studio-edit-error">
+              <ErrorNote>{error}</ErrorNote>
+            </div>
+          ) : null}
           <div className="studio-take-actions">
             <button type="button" className="btn btn-ghost" onClick={anotherTake}>
               record more
             </button>
             <button type="button" disabled={busy || !takes.length} className="btn btn-yellow" onClick={() => void post()}>
-              {busy ? "posting…" : "post clip"}
+              {!busy ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
             </button>
           </div>
         </div>
@@ -1955,7 +2127,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
-                if (file) onImport(file);
+                if (file) void onImport(file);
                 event.target.value = "";
               }}
             />
@@ -1997,9 +2169,11 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           </button>
         </div>
       )}
-      <div className="studio-err">
-        <ErrorNote>{error}</ErrorNote>
-      </div>
+      {phase !== "edit" && (
+        <div className="studio-err">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      )}
     </div>
   );
 }
@@ -2009,11 +2183,17 @@ function TakeTrim({
   videoRef,
   onTrim,
   onSeek,
+  onScrubStart,
+  onScrubEnd,
+  showHead = true,
 }: {
   take: Take;
   videoRef: { current: HTMLVideoElement | null };
   onTrim: (start: number, length: number) => void;
   onSeek?: (time: number) => void;
+  onScrubStart?: () => void;
+  onScrubEnd?: (time: number) => void;
+  showHead?: boolean;
 }) {
   const trackRef = useRef<HTMLDivElement>(null);
   const headRef = useRef<HTMLElement>(null);
@@ -2046,6 +2226,7 @@ function TakeTrim({
     const to = end;
     const target = event.currentTarget as HTMLElement;
     target.setPointerCapture(event.pointerId);
+    onScrubStart?.();
     let latest = { start: from, length: to - from };
     const paint = (nextStart: number, nextLen: number) => {
       latest = { start: nextStart, length: nextLen };
@@ -2077,8 +2258,11 @@ function TakeTrim({
       onSeek?.(nextStart);
     };
     const stop = () => {
-      onTrim(latest.start, latest.length);
-      onSeek?.(mode === "end" ? latest.start + latest.length : latest.start);
+      if (latest.start !== from || latest.length !== to - from) onTrim(latest.start, latest.length);
+      // After moving the end, play the last second so the new cut can be heard.
+      const still = latest.start === from && latest.length === to - from;
+      if (mode === "move" && still) onScrubEnd?.(origin);
+      else onScrubEnd?.(mode === "end" ? Math.max(latest.start, latest.start + latest.length - 1) : latest.start);
       target.releasePointerCapture(event.pointerId);
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
@@ -2099,23 +2283,32 @@ function TakeTrim({
             drag(event, "move");
             return;
           }
+          onScrubStart?.();
           onSeek?.(timeAt(event.clientX));
+          onScrubEnd?.(Math.min(end - 0.05, Math.max(start, timeAt(event.clientX))));
         }}
       >
+        <Filmstrip url={take.url} duration={take.duration} mirror={take.mirror} />
         <i className="take-trim-window" style={{ left: `${(start / duration) * 100}%`, width: `${((end - start) / duration) * 100}%` }}>
           <button type="button" className="take-trim-handle start" aria-label="Trim take start" onPointerDown={(event) => drag(event, "start")} />
           <button type="button" className="take-trim-handle end" aria-label="Trim take end" onPointerDown={(event) => drag(event, "end")} />
         </i>
         <b
           ref={headRef}
-          style={{ left: "0%" }}
+          style={{ left: "0%", visibility: showHead ? "visible" : "hidden" }}
           onPointerDown={(event) => {
             event.preventDefault();
             event.stopPropagation();
             const target = event.currentTarget;
             target.setPointerCapture(event.pointerId);
-            const scrub = (next: PointerEvent) => onSeek?.(timeAt(next.clientX));
+            onScrubStart?.();
+            let at = timeAt(event.clientX);
+            const scrub = (next: PointerEvent) => {
+              at = timeAt(next.clientX);
+              onSeek?.(at);
+            };
             const stop = () => {
+              onScrubEnd?.(Math.min(end - 0.05, Math.max(start, at)));
               target.releasePointerCapture(event.pointerId);
               window.removeEventListener("pointermove", scrub);
               window.removeEventListener("pointerup", stop);

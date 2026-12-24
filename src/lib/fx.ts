@@ -132,6 +132,8 @@ export type FrameOpts = {
   instant?: boolean;
   next?: HTMLVideoElement | null;
   nextEdit?: EditFx;
+  nextMirror?: boolean;
+  nextZoom?: number;
   transition?: { style: TransitionKey; progress: number; mode?: "in" | "out" | "join"; dir?: TransitionDir };
   mark?: string;
 };
@@ -142,6 +144,16 @@ varying vec2 v_uv;
 void main() {
   v_uv = a_pos * 0.5 + 0.5;
   gl_Position = vec4(a_pos, 0.0, 1.0);
+}
+`;
+
+const OVERLAY_VERT = `
+attribute vec2 a_pos;
+uniform vec4 u_rect;
+varying vec2 v_uv;
+void main() {
+  v_uv = a_pos * 0.5 + 0.5;
+  gl_Position = vec4(u_rect.xy + v_uv * u_rect.zw, 0.0, 1.0);
 }
 `;
 
@@ -381,6 +393,17 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
+function incomingFrame(opts: FrameOpts, framed: FrameOpts): FrameOpts {
+  return {
+    ...framed,
+    edit: opts.nextEdit ?? framed.edit,
+    mirror: opts.nextMirror ?? framed.mirror,
+    zoom: opts.nextZoom ?? framed.zoom,
+    next: undefined,
+    transition: undefined,
+  };
+}
+
 export class FxStage {
   private target: HTMLCanvasElement;
   private out: CanvasRenderingContext2D | null;
@@ -390,11 +413,18 @@ export class FxStage {
   private overlayProgram: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
   private overlayTexture: WebGLTexture | null = null;
+  private textTexture: WebGLTexture | null = null;
+  private markTexture: WebGLTexture | null = null;
+  private textKey = "";
+  private markKey = "";
+  private markSprite: HTMLCanvasElement | null = null;
+  private spots = new Map<string, WebGLUniformLocation | null>();
   private overlay: HTMLCanvasElement | null = null;
   private direct = false;
   private prev: HTMLCanvasElement | null = null;
   private hold: HTMLCanvasElement | null = null;
   private black: HTMLCanvasElement | null = null;
+  private arriving: HTMLCanvasElement | null = null;
   private shown: EditFx = { ...NO_EDIT_FX };
   private shownIntensity = 0;
 
@@ -423,6 +453,9 @@ export class FxStage {
     this.overlayProgram = null;
     this.texture = null;
     this.overlayTexture = null;
+    this.textKey = "";
+    this.markKey = "";
+    this.spots.clear();
     const gl = this.glCanvas.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
     if (!gl) return;
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
@@ -447,22 +480,41 @@ export class FxStage {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    const overlayVs = compile(gl, gl.VERTEX_SHADER, OVERLAY_VERT);
     const overlayFs = compile(gl, gl.FRAGMENT_SHADER, OVERLAY_FRAG);
-    const overlayProgram = overlayFs ? gl.createProgram() : null;
-    if (overlayFs && overlayProgram) {
-      gl.attachShader(overlayProgram, vs);
+    const overlayProgram = overlayVs && overlayFs ? gl.createProgram() : null;
+    if (overlayVs && overlayFs && overlayProgram) {
+      gl.attachShader(overlayProgram, overlayVs);
       gl.attachShader(overlayProgram, overlayFs);
+      gl.bindAttribLocation(overlayProgram, loc, "a_pos");
       gl.linkProgram(overlayProgram);
       if (gl.getProgramParameter(overlayProgram, gl.LINK_STATUS)) {
         this.overlayProgram = overlayProgram;
-        this.overlayTexture = gl.createTexture();
-        gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+        const layer = () => {
+          const texture = gl.createTexture();
+          gl.bindTexture(gl.TEXTURE_2D, texture);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+          return texture;
+        };
+        this.overlayTexture = layer();
+        this.textTexture = layer();
+        this.markTexture = layer();
       }
     }
+  }
+
+  /** Looking a uniform up is slow on phones, so do it once per program. */
+  private spot(program: WebGLProgram, name: string) {
+    const key = `${program === this.program ? "main" : "over"}:${name}`;
+    let found = this.spots.get(key);
+    if (found === undefined) {
+      found = this.gl!.getUniformLocation(program, name);
+      this.spots.set(key, found);
+    }
+    return found;
   }
 
   private painter() {
@@ -509,23 +561,63 @@ export class FxStage {
     if (opts.transition && opts.transition.style !== "cut") {
       this.paintJoin(video, opts, framed);
     }
-    const overlay = this.direct ? this.painter() : null;
-    if (overlay && this.overlay) overlay.clearRect(0, 0, this.overlay.width, this.overlay.height);
+    const time = opts.time ?? performance.now() / 1000;
+    if (this.direct) {
+      if (opts.text?.trim()) this.stampText(opts);
+      if (opts.mark?.trim()) this.stampMark(opts.mark.trim(), time);
+      return;
+    }
     if (opts.text?.trim()) this.drawText(opts);
-    if (opts.mark?.trim()) this.drawMark(opts.mark.trim(), opts.time ?? performance.now() / 1000);
-    if (this.direct && (opts.text?.trim() || opts.mark?.trim())) this.stampOverlay();
+    if (opts.mark?.trim() && this.out) this.drawMark(opts.mark.trim(), time);
   }
 
-  private stampOverlay() {
+  private stampText(opts: FrameOpts) {
+    if (!this.overlay) return;
+    const key = [opts.text, opts.textPos, opts.textColor, this.overlay.width, this.overlay.height].join("|");
+    const changed = key !== this.textKey;
+    if (changed) {
+      this.textKey = key;
+      this.overlay.getContext("2d")?.clearRect(0, 0, this.overlay.width, this.overlay.height);
+      this.drawText(opts);
+    }
+    this.stamp(this.textTexture, changed ? this.overlay : null);
+  }
+
+  private stampMark(mark: string, time: number) {
+    const { width, height } = this.target;
+    const key = [mark, width, height].join("|");
+    const changed = key !== this.markKey || !this.markSprite;
+    if (changed) {
+      this.markKey = key;
+      this.markSprite = this.markImage(mark);
+    }
+    const sprite = this.markSprite;
+    if (!sprite) return;
+    const { x, y, pad } = this.markSpot(mark, time);
+    const left = x - pad;
+    const top = y - sprite.height / 2;
+    this.stamp(this.markTexture, changed ? sprite : null, [
+      (left / width) * 2 - 1,
+      1 - ((top + sprite.height) / height) * 2,
+      (sprite.width / width) * 2,
+      (sprite.height / height) * 2,
+    ]);
+  }
+
+  /** Draws a layer over the frame. Pass an image only when it changed: uploads are the slow part. */
+  private stamp(texture: WebGLTexture | null, image: HTMLCanvasElement | null, rect = [-1, -1, 2, 2]) {
     const gl = this.gl;
     const program = this.overlayProgram;
-    if (!gl || !program || !this.overlayTexture || !this.overlay) return;
+    if (!gl || !program || !texture) return;
     gl.viewport(0, 0, this.target.width, this.target.height);
     gl.useProgram(program);
-    gl.bindTexture(gl.TEXTURE_2D, this.overlayTexture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.overlay);
-    gl.uniform1i(gl.getUniformLocation(program, "u_tex"), 0);
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    if (image) {
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
+    }
+    gl.uniform4f(this.spot(program, "u_rect"), rect[0], rect[1], rect[2], rect[3]);
+    gl.uniform1i(this.spot(program, "u_tex"), 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -555,7 +647,7 @@ export class FxStage {
     if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
     let incoming: CanvasImageSource = this.blackFrame();
     if (mode === "join" && opts.next && opts.next.readyState >= 2) {
-      const nextFrame = { ...framed, edit: opts.nextEdit ?? framed.edit, next: undefined, transition: undefined };
+      const nextFrame = incomingFrame(opts, framed);
       if (this.gl && this.program && this.texture) {
         this.drawGl(opts.next, nextFrame);
         incoming = this.glCanvas;
@@ -590,12 +682,14 @@ export class FxStage {
     } else {
       if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
       if (mode === "join" && opts.next && opts.next.readyState >= 2) {
-        const nextFrame = { ...framed, edit: opts.nextEdit ?? framed.edit, next: undefined, transition: undefined };
-        this.drawGl(opts.next, nextFrame);
+        this.drawGl(opts.next, incomingFrame(opts, framed));
       }
-      const incoming = document.createElement("canvas");
-      incoming.width = this.target.width;
-      incoming.height = this.target.height;
+      if (!this.arriving) this.arriving = document.createElement("canvas");
+      const incoming = this.arriving;
+      if (incoming.width !== this.target.width || incoming.height !== this.target.height) {
+        incoming.width = this.target.width;
+        incoming.height = this.target.height;
+      }
       incoming.getContext("2d")?.drawImage(this.target, 0, 0);
       paintTransition(
         scratchCtx,
@@ -614,18 +708,18 @@ export class FxStage {
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.prev);
-    gl.uniform2f(gl.getUniformLocation(this.program!, "u_scale"), 1, 1);
-    gl.uniform1f(gl.getUniformLocation(this.program!, "u_mirror"), 0);
-    gl.uniform1f(gl.getUniformLocation(this.program!, "u_fx"), 0);
-    gl.uniform1f(gl.getUniformLocation(this.program!, "u_intensity"), 0);
-    gl.uniform1f(gl.getUniformLocation(this.program!, "u_vignette"), 0);
+    gl.uniform2f(this.spot(this.program!, "u_scale"), 1, 1);
+    gl.uniform1f(this.spot(this.program!, "u_mirror"), 0);
+    gl.uniform1f(this.spot(this.program!, "u_fx"), 0);
+    gl.uniform1f(this.spot(this.program!, "u_intensity"), 0);
+    gl.uniform1f(this.spot(this.program!, "u_vignette"), 0);
     this.clearEditUniforms(gl, this.program!);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
   private clearEditUniforms(gl: WebGLRenderingContext, program: WebGLProgram) {
     for (const name of ["u_vhs", "u_glitch", "u_grain", "u_fisheye", "u_rgb", "u_shake", "u_strobe", "u_night", "u_flash", "u_leak", "u_echo", "u_fold", "u_pixel", "u_duo", "u_spot", "u_tape"]) {
-      gl.uniform1f(gl.getUniformLocation(program, name), 0);
+      gl.uniform1f(this.spot(program, name), 0);
     }
   }
 
@@ -677,7 +771,8 @@ export class FxStage {
       overlayCtx.globalAlpha = 0.18 + amount * 0.45;
       overlayCtx.drawImage(this.prev, 0, 0);
       overlayCtx.globalAlpha = 1;
-      this.stampOverlay();
+      this.stamp(this.overlayTexture, this.overlay);
+      this.textKey = "";
     }
     prevCtx.drawImage(this.target, 0, 0);
     this.prev.dataset.ready = "1";
@@ -724,29 +819,29 @@ export class FxStage {
     if (videoAspect > canvasAspect) scaleX = canvasAspect / videoAspect;
     else scaleY = videoAspect / canvasAspect;
     const edit = opts.edit ?? NO_EDIT_FX;
-    gl.uniform2f(gl.getUniformLocation(program, "u_scale"), scaleX / zoom, scaleY / zoom);
-    gl.uniform1f(gl.getUniformLocation(program, "u_mirror"), opts.mirror ? 1 : 0);
-    gl.uniform1f(gl.getUniformLocation(program, "u_fx"), opts.look.fx);
-    gl.uniform1f(gl.getUniformLocation(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
-    gl.uniform1f(gl.getUniformLocation(program, "u_vignette"), opts.look.vignette);
-    gl.uniform1f(gl.getUniformLocation(program, "u_time"), time);
-    gl.uniform1f(gl.getUniformLocation(program, "u_vhs"), edit.vhs);
-    gl.uniform1f(gl.getUniformLocation(program, "u_glitch"), edit.glitch);
-    gl.uniform1f(gl.getUniformLocation(program, "u_grain"), edit.grain);
-    gl.uniform1f(gl.getUniformLocation(program, "u_fisheye"), edit.fisheye);
-    gl.uniform1f(gl.getUniformLocation(program, "u_rgb"), edit.rgb);
-    gl.uniform1f(gl.getUniformLocation(program, "u_shake"), edit.shake);
-    gl.uniform1f(gl.getUniformLocation(program, "u_strobe"), edit.strobe);
-    gl.uniform1f(gl.getUniformLocation(program, "u_night"), edit.night);
-    gl.uniform1f(gl.getUniformLocation(program, "u_flash"), edit.flash);
-    gl.uniform1f(gl.getUniformLocation(program, "u_leak"), edit.leak);
-    gl.uniform1f(gl.getUniformLocation(program, "u_echo"), edit.echo);
-    gl.uniform1f(gl.getUniformLocation(program, "u_fold"), edit.fold);
-    gl.uniform1f(gl.getUniformLocation(program, "u_pixel"), edit.pixel);
-    gl.uniform1f(gl.getUniformLocation(program, "u_duo"), edit.duo);
-    gl.uniform1f(gl.getUniformLocation(program, "u_spot"), edit.spot);
-    gl.uniform1f(gl.getUniformLocation(program, "u_tape"), edit.tape);
-    gl.uniform1i(gl.getUniformLocation(program, "u_tex"), 0);
+    gl.uniform2f(this.spot(program, "u_scale"), scaleX / zoom, scaleY / zoom);
+    gl.uniform1f(this.spot(program, "u_mirror"), opts.mirror ? 1 : 0);
+    gl.uniform1f(this.spot(program, "u_fx"), opts.look.fx);
+    gl.uniform1f(this.spot(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
+    gl.uniform1f(this.spot(program, "u_vignette"), opts.look.vignette);
+    gl.uniform1f(this.spot(program, "u_time"), time);
+    gl.uniform1f(this.spot(program, "u_vhs"), edit.vhs);
+    gl.uniform1f(this.spot(program, "u_glitch"), edit.glitch);
+    gl.uniform1f(this.spot(program, "u_grain"), edit.grain);
+    gl.uniform1f(this.spot(program, "u_fisheye"), edit.fisheye);
+    gl.uniform1f(this.spot(program, "u_rgb"), edit.rgb);
+    gl.uniform1f(this.spot(program, "u_shake"), edit.shake);
+    gl.uniform1f(this.spot(program, "u_strobe"), edit.strobe);
+    gl.uniform1f(this.spot(program, "u_night"), edit.night);
+    gl.uniform1f(this.spot(program, "u_flash"), edit.flash);
+    gl.uniform1f(this.spot(program, "u_leak"), edit.leak);
+    gl.uniform1f(this.spot(program, "u_echo"), edit.echo);
+    gl.uniform1f(this.spot(program, "u_fold"), edit.fold);
+    gl.uniform1f(this.spot(program, "u_pixel"), edit.pixel);
+    gl.uniform1f(this.spot(program, "u_duo"), edit.duo);
+    gl.uniform1f(this.spot(program, "u_spot"), edit.spot);
+    gl.uniform1f(this.spot(program, "u_tape"), edit.tape);
+    gl.uniform1i(this.spot(program, "u_tex"), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
 
@@ -803,16 +898,28 @@ export class FxStage {
     ctx.restore();
   }
 
-  private drawMark(mark: string, time: number) {
-    const ctx = this.painter();
-    if (!ctx) return;
+  private markFont() {
+    const size = Math.max(18, Math.round(this.target.width * 0.046));
+    return { size, font: `700 ${size}px ui-sans-serif, system-ui, sans-serif` };
+  }
+
+  private markWidths = new Map<string, number>();
+
+  private markSpot(mark: string, time: number) {
     const { width, height } = this.target;
-    const size = Math.max(18, Math.round(width * 0.046));
-    ctx.save();
-    ctx.font = `700 ${size}px ui-sans-serif, system-ui, sans-serif`;
-    ctx.textAlign = "left";
-    ctx.textBaseline = "middle";
-    const textW = ctx.measureText(mark).width;
+    const { size, font } = this.markFont();
+    const key = `${font}|${mark}`;
+    let textW = this.markWidths.get(key);
+    if (textW === undefined) {
+      const ctx = this.painter();
+      if (ctx) {
+        ctx.save();
+        ctx.font = font;
+        textW = ctx.measureText(mark).width;
+        ctx.restore();
+      }
+      this.markWidths.set(key, textW ?? 0);
+    }
     const left = width * 0.06;
     const right = width * 0.2;
     const top = height * 0.055;
@@ -820,8 +927,36 @@ export class FxStage {
     const cycle = 5.6;
     const turn = ((time % cycle) + cycle) % cycle;
     const u = 0.5 - 0.5 * Math.cos((turn / cycle) * Math.PI * 2);
-    const x = left + u * Math.max(0, width - left - right - textW);
+    const x = left + u * Math.max(0, width - left - right - (textW ?? 0));
     const y = top + size * 0.55 + u * Math.max(0, height - top - bottom - size * 1.1);
+    return { x, y, textW: textW ?? 0, pad: Math.ceil(size * 0.3) };
+  }
+
+  private markImage(mark: string) {
+    const { size } = this.markFont();
+    const { textW, pad } = this.markSpot(mark, 0);
+    const sprite = document.createElement("canvas");
+    sprite.width = Math.ceil(textW) + pad * 2;
+    sprite.height = Math.ceil(size * 1.6);
+    const ctx = sprite.getContext("2d");
+    if (!ctx) return null;
+    this.paintMark(ctx, mark, pad, sprite.height / 2);
+    return sprite;
+  }
+
+  private drawMark(mark: string, time: number) {
+    const ctx = this.out;
+    if (!ctx) return;
+    const { x, y } = this.markSpot(mark, time);
+    this.paintMark(ctx, mark, x, y);
+  }
+
+  private paintMark(ctx: CanvasRenderingContext2D, mark: string, x: number, y: number) {
+    const { size, font } = this.markFont();
+    ctx.save();
+    ctx.font = font;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "middle";
     ctx.lineWidth = Math.max(2.5, size * 0.16);
     ctx.strokeStyle = "rgba(0,0,0,.7)";
     ctx.fillStyle = "rgba(255,255,255,.92)";

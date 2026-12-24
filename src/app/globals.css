@@ -641,6 +641,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   bottom: 0;
   left: 0;
   z-index: 80;
+  overflow: hidden;
   background: #000;
   color: #fff;
 }
@@ -682,7 +683,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   max-height: none;
   gap: .45rem;
   overflow: auto;
-  padding-bottom: max(7.2rem, calc(env(safe-area-inset-bottom) + 6.6rem));
+  padding-bottom: 0;
   border-radius: 18px 18px 0 0;
 }
 .studio-shell.editing .studio-edit-head,
@@ -701,9 +702,13 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .studio-shell.editing .studio-take-actions {
   position: sticky;
   bottom: 0;
-  z-index: 2;
-  padding-bottom: .15rem;
+  z-index: 4;
+  margin-top: auto;
+  padding: .5rem 0 max(.75rem, env(safe-area-inset-bottom));
+  background: #090909;
 }
+.studio-edit-error { flex-shrink: 0; }
+.studio-edit-error p { margin-top: 0; }
 .studio-top {
   position: absolute;
   top: 0;
@@ -1439,6 +1444,15 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   border-radius: 12px;
   background: #101010;
   touch-action: none;
+}
+.take-film {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 12px;
+  opacity: .55;
+  pointer-events: none;
 }
 .take-trim-window {
   position: absolute;
