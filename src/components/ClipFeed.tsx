@@ -13,11 +13,14 @@ export function ClipFeed({
   posts,
   me,
   tab,
+  beat,
 }: {
   posts: Post[];
   me: Profile | null;
   /** "person" is one person's clips, opened from their page. */
   tab: "foryou" | "following" | "person";
+  /** Set when these are all on one beat. */
+  beat?: { id: string; title: string };
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(posts[0]?.id ?? "");
@@ -51,12 +54,17 @@ export function ClipFeed({
             For You
           </Link>
         </div>
+        {beat ? (
+          <p className="clip-on-beat">
+            on <Link href={`/beats#listing-${beat.id}`}>{beat.title}</Link>
+          </p>
+        ) : null}
       </div>
       {posts.length === 0 ? (
         <div className="clip-fyp clip-fyp-empty">
-          <p className="muted mt-4 text-sm">{tab === "following" ? "follow people to see their clips" : "no clips yet"}</p>
+          <p className="muted mt-4 text-sm">{tab === "following" ? "follow people to see their clips" : beat ? "nobody's on this one yet" : "no clips yet"}</p>
           {me ? (
-            <Link href="/studio" className="btn btn-yellow mt-4">
+            <Link href={beat ? `/studio?beat=${beat.id}` : "/studio"} className="btn btn-yellow mt-4">
               record one
             </Link>
           ) : (
@@ -270,7 +278,12 @@ function ClipSlide({
           {post.body && post.body !== "clip" ? <p>{post.body}</p> : null}
           {post.song ? (
             <p className="clip-song">
-              <Music2 size={12} /> {post.song}
+              <Music2 size={12} /> {post.beatId ? <Link href={`/clips?beat=${post.beatId}`}>{post.song}</Link> : post.song}
+              {post.beatId ? (
+                <Link href={me ? `/studio?beat=${post.beatId}` : "/join"} className="clip-hop">
+                  hop on
+                </Link>
+              ) : null}
             </p>
           ) : null}
         </div>

@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { clock } from "@/lib/format";
 import { leavePage, startTrack, type Track } from "@/lib/player";
-import { coverStyle, waveMask } from "./Cover";
+import { waveMask } from "./Cover";
 import { ErrorNote } from "./ui";
 
 export function useLocalClip() {
@@ -213,31 +213,15 @@ export function ClipPicker({
 
 export type ClipSeek = { at: number };
 
-/** The cover with a play button on it. Tracks that can't play yet show it without one. */
-export function TrackCover({
-  seed,
-  mood,
-  playing = false,
-  done = false,
-  onPlay,
-}: {
-  seed: string;
-  mood?: string;
-  playing?: boolean;
-  done?: boolean;
-  onPlay?: () => void;
-}) {
-  const style = coverStyle(seed, mood);
-  if (!onPlay) return <span className="cover" style={style} aria-hidden />;
+function PlayButton({ playing, done, onPlay }: { playing: boolean; done: boolean; onPlay: () => void }) {
   return (
     <button
       type="button"
-      className={`cover ${playing ? "playing" : ""} ${done ? "done" : ""}`}
-      style={style}
+      className={`track-play ${playing ? "playing" : ""} ${done ? "done" : ""}`}
       onClick={onPlay}
       aria-label={playing ? "Pause clip" : "Play clip"}
     >
-      <i aria-hidden>{playing ? <Pause size={20} fill="currentColor" /> : <Play size={20} fill="currentColor" />}</i>
+      {playing ? <Pause size={24} fill="currentColor" /> : <Play size={24} fill="currentColor" />}
     </button>
   );
 }
@@ -252,19 +236,23 @@ export function ClipWindowPlayer({
   offset = 0,
   track,
   seed,
-  mood,
   marks = [],
-  tile = false,
+  show = "played",
+  end,
+  onStop,
   children,
 }: {
-  /** Picks the cover. */
+  /** Picks the shape of the bars. */
   seed: string;
-  mood?: string;
   /** Seconds of the song that have a note on them. */
   marks?: number[];
-  /** Cover on top and words under it, for rows you swipe sideways. */
-  tile?: boolean;
-  /** What stands next to the cover. */
+  /** When the bars show: always, never, or once it has been played. */
+  show?: "always" | "never" | "played";
+  /** What stands at the far end of the row. */
+  end?: React.ReactNode;
+  /** The clip ran to its end, or was paused. */
+  onStop?: (finished: boolean) => void;
+  /** What stands next to the play button. */
   children?: React.ReactNode;
   src: string;
   start: number;
@@ -293,6 +281,22 @@ export function ClipWindowPlayer({
   const spots = [...new Set(marks)].filter((at) => at - offset >= from - 0.5 && at - offset <= from + clip);
 
   const trackRef = useRef<Track | null>(null);
+  const spotRef = useRef({ src, at: 0, playing: false });
+  const stopRef = useRef(onStop);
+
+  useEffect(() => {
+    stopRef.current = onStop;
+  }, [onStop]);
+
+  // Switching to another version of the song carries on from the same second.
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    const before = spotRef.current;
+    if (!audio || before.src === src) return;
+    spotRef.current = { ...before, src };
+    audio.currentTime = before.at;
+    if (before.playing) void audio.play().catch(() => undefined);
+  }, [src]);
 
   useEffect(() => {
     fromRef.current = from;
@@ -321,9 +325,16 @@ export function ClipWindowPlayer({
     };
     const go = () => {
       setPlaying(!audio.paused);
+      spotRef.current.playing = !audio.paused;
       if (!audio.paused && trackRef.current) startTrack(trackRef.current, audio);
     };
-    const stop = () => setPlaying(false);
+    const stop = () => {
+      // Late news from the version that was just swapped out.
+      if (!audio.paused) return;
+      setPlaying(false);
+      spotRef.current.playing = false;
+      stopRef.current?.(audio.ended);
+    };
     const yieldTo = (event: Event) => {
       const other = event.target;
       if (other instanceof HTMLMediaElement && other !== audio && !other.paused && !other.muted) audio.pause();
@@ -359,7 +370,8 @@ export function ClipWindowPlayer({
     const audio = audioRef.current;
     if (!audio) return;
     const end = from + clip;
-    const show = () => {
+    const showSpot = () => {
+      if (!audio.seeking) spotRef.current.at = audio.currentTime;
       const atEnd = audio.ended || audio.currentTime >= end - 0.01;
       setPosition(atEnd ? clip : Math.max(0, audio.currentTime - from));
       onClock?.(audio.currentTime + offset);
@@ -369,16 +381,17 @@ export function ClipWindowPlayer({
       if (audio.currentTime >= end && !audio.paused) {
         audio.pause();
         audio.currentTime = end;
+        stopRef.current?.(true);
       }
-      show();
+      showSpot();
     };
     audio.addEventListener("timeupdate", onTime);
-    audio.addEventListener("seeking", show);
-    audio.addEventListener("ended", show);
+    audio.addEventListener("seeking", showSpot);
+    audio.addEventListener("ended", showSpot);
     return () => {
       audio.removeEventListener("timeupdate", onTime);
-      audio.removeEventListener("seeking", show);
-      audio.removeEventListener("ended", show);
+      audio.removeEventListener("seeking", showSpot);
+      audio.removeEventListener("ended", showSpot);
     };
   }, [from, clip, onClock, offset]);
 
@@ -406,13 +419,14 @@ export function ClipWindowPlayer({
   return (
     <>
       <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
-      <div className={tile ? "track-tile" : "track-top"}>
-        <TrackCover seed={seed} mood={mood} playing={playing} done={done} onPlay={toggle} />
+      <div className="track-top">
+        <PlayButton playing={playing} done={done} onPlay={toggle} />
         <div className="track-words">{children}</div>
+        {end}
       </div>
-      <div className={tile ? "track-thin" : "track-wave"}>
-        <div className="track-bars" onClick={tile ? undefined : jump}>
-          <div className={`progress ${done ? "done" : ""}`} style={tile ? undefined : mask}>
+      <div className="track-wave" hidden={show === "never" || (show === "played" && !playing && position === 0)}>
+        <div className="track-bars" onClick={jump}>
+          <div className={`progress ${done ? "done" : ""}`} style={mask}>
             <span style={{ width: `${(position / clip) * 100}%` }} />
           </div>
           <p className="muted">

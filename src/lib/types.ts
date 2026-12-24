@@ -63,6 +63,8 @@ export type Post = {
   startSecond: number;
   clipSeconds: number | null;
   song: string;
+  /** The beat it was made on, when it was one from here. */
+  beatId: string | null;
   createdAt: string;
   likeCount: number;
   commentCount: number;
@@ -104,6 +106,8 @@ export type Listing = {
   requestStatus: InquiryStatus | null;
   /** True while this viewer only gets the short preview of a paid beat. */
   locked: boolean;
+  /** Clips people made on this beat. */
+  clipCount: number;
   comments: TimedComment[];
 };
 
@@ -136,6 +140,10 @@ export type FeedbackTrack = {
   userId: string;
   title: string;
   audioUrl: string;
+  /** Another version of the same song, to vote between. Empty when there is only one. */
+  secondUrl: string;
+  /** Seconds each listener got through. Only the owner gets these. */
+  heard: number[];
   startSecond: number;
   clipSeconds: number;
   prompt: string;
@@ -153,6 +161,7 @@ export type FeedbackReview = {
   reviewerId: string;
   body: string;
   reaction: string | null;
+  pick: "first" | "second" | null;
   createdAt: string;
   author: Profile;
 };
@@ -208,9 +217,18 @@ export type Show = {
   miles: number | null;
 };
 
+/** The beat everyone records on this week, and who did. */
+export type Cypher = {
+  beat: Listing;
+  entries: Post[];
+  endsAt: string;
+  /** Who took it last week. */
+  champ: { profile: Profile; beat: string } | null;
+};
+
 export type ActivityItem = {
   id: string;
-  kind: "follow" | "like" | "comment" | "collab" | "beat" | "rsvp" | "request";
+  kind: "follow" | "like" | "comment" | "collab" | "beat" | "rsvp" | "request" | "hop";
   text: string;
   href: string;
   createdAt: string;

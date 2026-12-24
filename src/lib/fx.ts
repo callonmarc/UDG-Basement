@@ -21,7 +21,25 @@ export type EditFxKey =
   | "pixel"
   | "duo"
   | "spot"
-  | "tape";
+  | "tape"
+  | "triple"
+  | "quad"
+  | "kaleido"
+  | "wavy"
+  | "swirl"
+  | "tunnel"
+  | "bounce"
+  | "zoomblur"
+  | "prism"
+  | "neon"
+  | "heat"
+  | "negative"
+  | "rainbow"
+  | "comic"
+  | "film"
+  | "burn"
+  | "cinema"
+  | "rave";
 
 export type EditFx = Record<EditFxKey, number>;
 
@@ -44,6 +62,24 @@ export const NO_EDIT_FX: EditFx = {
   duo: 0,
   spot: 0,
   tape: 0,
+  triple: 0,
+  quad: 0,
+  kaleido: 0,
+  wavy: 0,
+  swirl: 0,
+  tunnel: 0,
+  bounce: 0,
+  zoomblur: 0,
+  prism: 0,
+  neon: 0,
+  heat: 0,
+  negative: 0,
+  rainbow: 0,
+  comic: 0,
+  film: 0,
+  burn: 0,
+  cinema: 0,
+  rave: 0,
 };
 
 export function editFxOn(fx: EditFx) {
@@ -78,7 +114,35 @@ export const FX_LABEL: Record<EditFxKey, string> = {
   duo: "duotone",
   spot: "spotlight",
   tape: "tape stop",
+  triple: "triple",
+  quad: "four up",
+  kaleido: "kaleido",
+  wavy: "wavy",
+  swirl: "swirl",
+  tunnel: "tunnel",
+  bounce: "bounce",
+  zoomblur: "zoom blur",
+  prism: "prism",
+  neon: "neon",
+  heat: "heat",
+  negative: "negative",
+  rainbow: "rainbow",
+  comic: "comic",
+  film: "old film",
+  burn: "film burn",
+  cinema: "cinema",
+  rave: "rave",
 };
+
+/** How the editor sorts them. */
+export const FX_KINDS: { name: string; keys: EditFxKey[] }[] = [
+  { name: "retro", keys: ["vhs", "film", "burn", "grain", "tape", "comic", "pixel", "cinema"] },
+  { name: "glitch", keys: ["glitch", "rgb", "shake", "wavy", "echo", "motion"] },
+  { name: "lens", keys: ["fisheye", "zoomblur", "prism", "kaleido", "swirl", "tunnel", "pulse", "bounce"] },
+  { name: "split", keys: ["triple", "quad", "fold"] },
+  { name: "lights", keys: ["strobe", "rave", "flash", "leak", "spot", "neon"] },
+  { name: "color", keys: ["negative", "heat", "rainbow", "duo", "night"] },
+];
 
 export const FX_FADE = 0.22;
 
@@ -200,6 +264,167 @@ uniform float u_pixel;
 uniform float u_duo;
 uniform float u_spot;
 uniform float u_tape;
+#ifdef EXTRA
+uniform float u_triple;
+uniform float u_quad;
+uniform float u_kaleido;
+uniform float u_wavy;
+uniform float u_swirl;
+uniform float u_tunnel;
+uniform float u_bounce;
+uniform float u_zoomblur;
+uniform float u_prism;
+uniform float u_neon;
+uniform float u_heat;
+uniform float u_negative;
+uniform float u_rainbow;
+uniform float u_comic;
+uniform float u_film;
+uniform float u_burn;
+uniform float u_cinema;
+uniform float u_rave;
+
+// Bending the picture needs finer numbers than coloring it.
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+#define FINE highp
+#else
+#define FINE mediump
+#endif
+
+vec2 warp(vec2 uv) {
+  FINE vec2 shape = vec2(0.5625, 1.0);
+  FINE float t = u_time;
+  if (u_bounce > 0.0) {
+    float hop = abs(sin(t * 5.4));
+    uv = (uv - 0.5) * vec2(1.0 - 0.05 * u_bounce, 1.0 - 0.14 * u_bounce) + 0.5;
+    uv.y += (0.5 - hop) * 0.12 * u_bounce;
+  }
+  if (u_tunnel > 0.02) {
+    FINE vec2 p = (uv - 0.5) * 2.0;
+    float ratio = 0.62;
+    p *= pow(ratio, fract(t * 0.55));
+    FINE float edge = max(max(abs(p.x), abs(p.y)), 0.012);
+    p /= pow(ratio, floor(log(edge) / log(ratio)));
+    uv = p * 0.5 + 0.5;
+  }
+  if (u_kaleido > 0.0) {
+    FINE vec2 p = (uv - 0.5) * shape;
+    FINE float slice = 1.0471976;
+    FINE float a = abs(mod(atan(p.y, p.x) + t * 0.25, slice) - slice * 0.5);
+    FINE vec2 q = vec2(cos(a), sin(a)) * length(p);
+    uv = mix(uv, q / shape + vec2(0.5, 0.5), u_kaleido);
+    uv = 1.0 - abs(1.0 - mod(uv, 2.0));
+  }
+  if (u_swirl > 0.0) {
+    FINE vec2 p = (uv - 0.5) * shape;
+    float turn = u_swirl * 3.4 * smoothstep(0.5, 0.0, length(p)) * sin(t * 1.3);
+    p = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p;
+    uv = p / shape + 0.5;
+  }
+  if (u_wavy > 0.0) {
+    uv.x += sin(uv.y * 13.0 + t * 4.2) * 0.034 * u_wavy;
+    uv.y += cos(uv.x * 10.0 + t * 3.1) * 0.016 * u_wavy;
+  }
+  if (u_quad > 0.02) uv = (fract(uv * 2.0) - 0.5) * mix(1.0, 0.8, u_quad) + 0.5;
+  if (u_triple > 0.02) uv.y = fract(uv.y * 3.0) / 3.0 + 0.38;
+  return uv;
+}
+
+vec3 hues(float at) {
+  return 0.5 + 0.5 * cos(6.2832 * (at + vec3(0.0, 0.33, 0.67)));
+}
+
+float lumaAt(vec2 uv) {
+  return dot(texture2D(u_tex, uv).rgb, vec3(0.299, 0.587, 0.114));
+}
+
+/** Reads the picture around each spot. */
+vec3 smearing(vec3 color, vec2 uv) {
+  if (u_zoomblur > 0.0) {
+    vec2 pull = (vec2(0.5) - uv) * 0.045 * u_zoomblur;
+    float rush = 0.75 + 0.25 * sin(u_time * 5.0);
+    vec3 sum = color;
+    for (int i = 1; i < 8; i++) sum += texture2D(u_tex, uv + pull * float(i) * rush).rgb;
+    color = sum / 8.0;
+  }
+  if (u_prism > 0.0) {
+    float a = u_time * 0.5;
+    vec3 ghosts = vec3(0.0);
+    ghosts += texture2D(u_tex, uv + vec2(cos(a), sin(a) * 0.56) * 0.13 * u_prism).rgb * vec3(1.0, 0.35, 0.45);
+    ghosts += texture2D(u_tex, uv + vec2(cos(a + 2.094), sin(a + 2.094) * 0.56) * 0.13 * u_prism).rgb * vec3(0.4, 1.0, 0.45);
+    ghosts += texture2D(u_tex, uv + vec2(cos(a + 4.189), sin(a + 4.189) * 0.56) * 0.13 * u_prism).rgb * vec3(0.4, 0.5, 1.0);
+    color = mix(color, color * 0.45 + ghosts * 0.55, u_prism);
+  }
+  if (u_neon > 0.0) {
+    vec2 px = vec2(0.0036, 0.002);
+    float across = lumaAt(uv + vec2(px.x, 0.0)) - lumaAt(uv - vec2(px.x, 0.0));
+    float down = lumaAt(uv + vec2(0.0, px.y)) - lumaAt(uv - vec2(0.0, px.y));
+    float line = smoothstep(0.05, 0.4, length(vec2(across, down)) * 1.6);
+    vec3 glow = hues(uv.y * 0.7 + u_time * 0.18) * (0.35 + 0.65 * line) * line * 1.7;
+    color = mix(color, color * 0.16 + glow, u_neon);
+  }
+  return color;
+}
+
+/** Only changes colors, so it goes after everything that moves the picture. */
+vec3 coloring(vec3 color, vec2 uv) {
+  float luma = dot(color, vec3(0.299, 0.587, 0.114));
+  if (u_heat > 0.0) {
+    vec3 hot = mix(vec3(0.04, 0.0, 0.28), vec3(0.55, 0.0, 0.65), smoothstep(0.0, 0.28, luma));
+    hot = mix(hot, vec3(1.0, 0.18, 0.08), smoothstep(0.24, 0.48, luma));
+    hot = mix(hot, vec3(1.0, 0.82, 0.05), smoothstep(0.46, 0.72, luma));
+    hot = mix(hot, vec3(1.0), smoothstep(0.74, 0.98, luma));
+    color = mix(color, hot, u_heat);
+  }
+  if (u_rainbow > 0.0) {
+    float a = u_time * 2.2 + uv.y * 2.0;
+    vec3 axis = vec3(0.57735);
+    vec3 turned = color * cos(a) + cross(axis, color) * sin(a) + axis * dot(axis, color) * (1.0 - cos(a));
+    turned = mix(vec3(luma), turned, 1.35);
+    color = mix(color, clamp(turned, 0.0, 1.0), u_rainbow);
+  }
+  if (u_comic > 0.0) {
+    vec3 flat_ = floor(clamp(mix(vec3(luma), color, 1.5), 0.0, 1.0) * 3.0 + 0.5) / 3.0;
+    vec2 cell = mat2(0.866, 0.5, -0.5, 0.866) * (v_uv * vec2(56.0, 99.5));
+    float spot = length(fract(cell) - 0.5);
+    float ink = 1.0 - smoothstep(-0.06, 0.06, spot - (0.72 - luma) * 0.8);
+    color = mix(color, flat_ * (1.0 - 0.72 * ink), u_comic);
+  }
+  if (u_film > 0.0) {
+    float beat = floor(u_time * 16.0);
+    float flicker = 0.86 + 0.14 * fract(sin(beat * 12.9) * 4375.5);
+    vec3 old = vec3(luma * 1.08, luma * 0.98, luma * 0.8) * flicker + 0.03;
+    float hair = fract(sin(floor(beat / 5.0) * 7.31) * 4375.5);
+    old += smoothstep(0.004, 0.0, abs(v_uv.x - hair)) * 0.4;
+    float speck = fract(sin(dot(floor(v_uv * vec2(54.0, 96.0)) + beat, vec2(12.9, 78.2))) * 4375.5);
+    old *= 1.0 - step(0.9965, speck) * 0.85;
+    old *= 1.0 - smoothstep(0.32, 0.72, distance(v_uv, vec2(0.5))) * 0.75;
+    color = mix(color, old, u_film);
+  }
+  if (u_negative > 0.0) color = mix(color, 1.0 - color, u_negative);
+  if (u_burn > 0.0) {
+    float t = u_time;
+    float side = v_uv.x + 0.16 * sin(v_uv.y * 5.0 + t * 1.7) + 0.09 * sin(v_uv.y * 13.0 - t * 2.6);
+    float reach = 0.42 + 0.3 * sin(t * 1.9);
+    float fire = smoothstep(reach, reach - 0.42, side) + smoothstep(1.25 - reach * 0.5, 1.75 - reach * 0.5, side + 0.25 * v_uv.y);
+    fire = clamp(fire, 0.0, 1.0);
+    vec3 flame = mix(vec3(0.9, 0.12, 0.0), vec3(1.0, 0.68, 0.18), smoothstep(0.2, 0.7, fire));
+    flame = mix(flame, vec3(1.0, 0.97, 0.86), smoothstep(0.7, 1.0, fire));
+    color = mix(color, 1.0 - (1.0 - color) * (1.0 - flame * fire), u_burn);
+  }
+  if (u_rave > 0.0) {
+    float beat = floor(u_time * 6.0);
+    vec3 lamp = hues(beat * 0.37) * 1.5;
+    float on = step(0.22, fract(u_time * 6.0));
+    color = mix(color, (vec3(luma) * 0.55 + color * 0.6) * mix(vec3(0.25), lamp, on), u_rave);
+  }
+  if (u_cinema > 0.0) {
+    color = mix(color, mix(color * vec3(0.82, 1.0, 1.08), color * vec3(1.12, 1.0, 0.86), smoothstep(0.2, 0.75, luma)), u_cinema);
+    color *= step(0.13 * u_cinema, v_uv.y) * step(v_uv.y, 1.0 - 0.13 * u_cinema);
+  }
+  return color;
+}
+#endif
 
 vec3 applyLook(vec3 c, float fx) {
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
@@ -255,6 +480,9 @@ void main() {
     float hy = cos(u_time * 6.2) * 0.5 + sin(u_time * 11.7) * 0.35 + cos(u_time * 18.4) * 0.15;
     uv += vec2(hx, hy) * 0.018 * u_shake;
   }
+#ifdef EXTRA
+  uv = warp(uv);
+#endif
   uv = (uv - 0.5) * u_scale + 0.5;
   if (u_fisheye > 0.0) {
     vec2 p = uv - 0.5;
@@ -282,6 +510,9 @@ void main() {
     uv.x += slice * 0.045 * u_glitch * sin(u_time * 17.0);
   }
   vec3 color = sampleLook(uv, u_fx);
+#ifdef EXTRA
+  color = smearing(color, uv);
+#endif
   if (u_glitch > 0.0) {
     float tear = step(0.78, fract(sin(floor(uv.y * 28.0) + floor(u_time * 9.0)) * 43758.5453));
     color.r = mix(color.r, texture2D(u_tex, uv + vec2(0.022 * u_glitch, 0.0)).r, tear);
@@ -377,6 +608,9 @@ void main() {
     float hole = smoothstep(0.16, 0.52, distance(v_uv, vec2(0.5, 0.42)));
     color *= 1.0 - hole * 0.82 * u_spot;
   }
+#ifdef EXTRA
+  color = coloring(color, uv);
+#endif
   if (u_tape > 0.0) {
     // The power going out: colors drain and it dims as it slows.
     color = mix(color, vec3(dot(color, vec3(0.299, 0.587, 0.114))), 0.55 * u_tape);
@@ -385,6 +619,31 @@ void main() {
   gl_FragColor = vec4(color, 1.0);
 }
 `;
+
+/** These cost twice as much to draw, so their code only runs while one of them is on. */
+const EXTRA: EditFxKey[] = [
+  "triple",
+  "quad",
+  "kaleido",
+  "wavy",
+  "swirl",
+  "tunnel",
+  "bounce",
+  "zoomblur",
+  "prism",
+  "neon",
+  "heat",
+  "negative",
+  "rainbow",
+  "comic",
+  "film",
+  "burn",
+  "cinema",
+  "rave",
+];
+
+/** The effects the shader does. The other two move or smear whole frames. */
+const SHADED = (Object.keys(NO_EDIT_FX) as EditFxKey[]).filter((key) => key !== "motion" && key !== "pulse");
 
 function compile(gl: WebGLRenderingContext, type: number, source: string) {
   const shader = gl.createShader(type);
@@ -428,6 +687,8 @@ export class FxStage {
   private glCanvas: HTMLCanvasElement;
   private gl: WebGLRenderingContext | null = null;
   private program: WebGLProgram | null = null;
+  private extraProgram: WebGLProgram | null = null;
+  private extraReady = false;
   private overlayProgram: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
   private overlayTexture: WebGLTexture | null = null;
@@ -436,7 +697,7 @@ export class FxStage {
   private textKey = "";
   private markKey = "";
   private markSprite: HTMLCanvasElement | null = null;
-  private spots = new Map<string, WebGLUniformLocation | null>();
+  private spots = new WeakMap<WebGLProgram, Map<string, WebGLUniformLocation | null>>();
   private overlay: HTMLCanvasElement | null = null;
   private direct = false;
   private prev: HTMLCanvasElement | null = null;
@@ -469,12 +730,13 @@ export class FxStage {
   private initGl() {
     this.gl = null;
     this.program = null;
+    this.extraProgram = null;
+    this.extraReady = false;
     this.overlayProgram = null;
     this.texture = null;
     this.overlayTexture = null;
     this.textKey = "";
     this.markKey = "";
-    this.spots.clear();
     const gl = this.glCanvas.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
     if (!gl) return;
     const vs = compile(gl, gl.VERTEX_SHADER, VERT);
@@ -493,6 +755,21 @@ export class FxStage {
     const loc = gl.getAttribLocation(program, "a_pos");
     gl.enableVertexAttribArray(loc);
     gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+    // Started now and only checked when it's needed, so the phone can build it in the background.
+    const extra = gl.createProgram();
+    const extraVs = gl.createShader(gl.VERTEX_SHADER);
+    const extraFs = gl.createShader(gl.FRAGMENT_SHADER);
+    if (extra && extraVs && extraFs) {
+      gl.shaderSource(extraVs, VERT);
+      gl.shaderSource(extraFs, `#define EXTRA\n${FRAG}`);
+      gl.compileShader(extraVs);
+      gl.compileShader(extraFs);
+      gl.attachShader(extra, extraVs);
+      gl.attachShader(extra, extraFs);
+      gl.bindAttribLocation(extra, loc, "a_pos");
+      gl.linkProgram(extra);
+      this.extraProgram = extra;
+    }
     this.texture = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
@@ -527,11 +804,12 @@ export class FxStage {
 
   /** Looking a uniform up is slow on phones, so do it once per program. */
   private spot(program: WebGLProgram, name: string) {
-    const key = `${program === this.program ? "main" : "over"}:${name}`;
-    let found = this.spots.get(key);
+    let known = this.spots.get(program);
+    if (!known) this.spots.set(program, (known = new Map()));
+    let found = known.get(name);
     if (found === undefined) {
       found = this.gl!.getUniformLocation(program, name);
-      this.spots.set(key, found);
+      known.set(name, found);
     }
     return found;
   }
@@ -755,9 +1033,7 @@ export class FxStage {
   }
 
   private clearEditUniforms(gl: WebGLRenderingContext, program: WebGLProgram) {
-    for (const name of ["u_vhs", "u_glitch", "u_grain", "u_fisheye", "u_rgb", "u_shake", "u_strobe", "u_night", "u_flash", "u_leak", "u_echo", "u_fold", "u_pixel", "u_duo", "u_spot", "u_tape"]) {
-      gl.uniform1f(this.spot(program, name), 0);
-    }
+    for (const key of SHADED) gl.uniform1f(this.spot(program, `u_${key}`), 0);
   }
 
   private blackFrame() {
@@ -832,9 +1108,19 @@ export class FxStage {
     prevCtx.drawImage(this.target, 0, 0);
   }
 
+  private programFor(edit: EditFx) {
+    if (!this.extraProgram || !EXTRA.some((key) => edit[key] > 0)) return this.program!;
+    if (!this.extraReady) {
+      this.extraReady = Boolean(this.gl!.getProgramParameter(this.extraProgram, this.gl!.LINK_STATUS));
+      if (!this.extraReady) this.extraProgram = null;
+    }
+    return this.extraProgram ?? this.program!;
+  }
+
   private drawGl(video: Picture, opts: FrameOpts) {
     const gl = this.gl!;
-    const program = this.program!;
+    const edit = opts.edit ?? NO_EDIT_FX;
+    const program = this.programFor(edit);
     gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
     gl.useProgram(program);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
@@ -856,29 +1142,13 @@ export class FxStage {
     let scaleY = 1;
     if (videoAspect > canvasAspect) scaleX = canvasAspect / videoAspect;
     else scaleY = videoAspect / canvasAspect;
-    const edit = opts.edit ?? NO_EDIT_FX;
     gl.uniform2f(this.spot(program, "u_scale"), scaleX / zoom, scaleY / zoom);
     gl.uniform1f(this.spot(program, "u_mirror"), opts.mirror ? 1 : 0);
     gl.uniform1f(this.spot(program, "u_fx"), opts.look.fx);
     gl.uniform1f(this.spot(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
     gl.uniform1f(this.spot(program, "u_vignette"), opts.look.vignette);
     gl.uniform1f(this.spot(program, "u_time"), time);
-    gl.uniform1f(this.spot(program, "u_vhs"), edit.vhs);
-    gl.uniform1f(this.spot(program, "u_glitch"), edit.glitch);
-    gl.uniform1f(this.spot(program, "u_grain"), edit.grain);
-    gl.uniform1f(this.spot(program, "u_fisheye"), edit.fisheye);
-    gl.uniform1f(this.spot(program, "u_rgb"), edit.rgb);
-    gl.uniform1f(this.spot(program, "u_shake"), edit.shake);
-    gl.uniform1f(this.spot(program, "u_strobe"), edit.strobe);
-    gl.uniform1f(this.spot(program, "u_night"), edit.night);
-    gl.uniform1f(this.spot(program, "u_flash"), edit.flash);
-    gl.uniform1f(this.spot(program, "u_leak"), edit.leak);
-    gl.uniform1f(this.spot(program, "u_echo"), edit.echo);
-    gl.uniform1f(this.spot(program, "u_fold"), edit.fold);
-    gl.uniform1f(this.spot(program, "u_pixel"), edit.pixel);
-    gl.uniform1f(this.spot(program, "u_duo"), edit.duo);
-    gl.uniform1f(this.spot(program, "u_spot"), edit.spot);
-    gl.uniform1f(this.spot(program, "u_tape"), edit.tape);
+    for (const key of SHADED) gl.uniform1f(this.spot(program, `u_${key}`), edit[key]);
     gl.uniform1i(this.spot(program, "u_tex"), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }

@@ -2,7 +2,7 @@ import { BEAT_MOODS } from "@/lib/types";
 
 const PAINT = ["#ff4d8d", "#bf5af2", "#64d2ff", "#ff9f0a", "#32d74b", "#ffd60a", "#ff6b4a", "#0a84ff"];
 
-export const MOOD_COLOR: Record<(typeof BEAT_MOODS)[number], string> = {
+const MOOD_COLOR: Record<(typeof BEAT_MOODS)[number], string> = {
   dark: "#bf5af2",
   chill: "#64d2ff",
   hype: "#ff3b30",
@@ -23,10 +23,10 @@ export function moodColor(mood: string) {
   return MOOD_COLOR[mood as keyof typeof MOOD_COLOR] ?? "#8a8a8a";
 }
 
-/** Cover art for a track that has none. The same track always gets the same one, tinted by its mood. */
-export function coverStyle(seed: string, mood = ""): React.CSSProperties {
+/** A banner for people who have none. The same person always gets the same one. */
+export function coverStyle(seed: string): React.CSSProperties {
   const n = mix(seed);
-  const one = mood in MOOD_COLOR ? moodColor(mood) : PAINT[n % PAINT.length];
+  const one = PAINT[n % PAINT.length];
   const rest = PAINT.filter((color) => color !== one);
   return {
     ["--one" as string]: one,

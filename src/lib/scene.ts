@@ -307,6 +307,20 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       join profiles pr on pr.id = c.user_id
       where l.user_id = $1 and c.user_id <> $1
       union all
+      select p.id || '-hop', 'hop', 'made a clip on ' || l.title, '/clips?beat=' || l.id || '&at=' || p.id, p.created_at,
+        pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
+      from posts p
+      join listings l on l.id = p.listing_id
+      join profiles pr on pr.id = p.user_id
+      where l.user_id = $1 and p.user_id <> $1
+      union all
+      select r.id, 'comment', case when r.pick is null then 'reacted to ' else 'voted on ' end || t.title, '/feedback?tab=yours', r.created_at,
+        pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
+      from feedback_reviews r
+      join feedback_tracks t on t.id = r.track_id
+      join profiles pr on pr.id = r.reviewer_id
+      where t.user_id = $1
+      union all
       select c.id, 'collab', case when c.kind = 'beat' then 'asked for a beat' else 'wants to collab' end, '/profile/' || pr.username, c.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from collab_requests c

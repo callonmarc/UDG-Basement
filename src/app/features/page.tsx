@@ -1,4 +1,4 @@
-import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
+import { Empty, JoinBanner, SetupBanner } from "@/components/AppShell";
 import { ComposeSpot } from "@/components/ComposeSpot";
 import { FeatureBoard } from "@/components/FeatureBoard";
 import { ListingComposer } from "@/components/Marketplace";
@@ -13,7 +13,6 @@ export default async function FeaturesPage() {
   return (
     <>
       <WorkTabs />
-      <TopBar title="features" subtitle="Find Collaborators" />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       <ComposeSpot>{viewer.profile && <ListingComposer kind="feature" me={viewer.profile} />}</ComposeSpot>

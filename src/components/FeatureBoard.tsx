@@ -5,7 +5,7 @@ import { ListingCard } from "./Marketplace";
 import { FEATURE_SLOTS, type Listing, type Profile } from "@/lib/types";
 
 const SIDES = [
-  ["all", "all"],
+  ["all", "everyone"],
   ["need", "looking for"],
   ["offer", "offering"],
 ] as const;
@@ -18,28 +18,24 @@ export function FeatureBoard({ items, me }: { items: Listing[]; me: Profile | nu
 
   return (
     <>
-      <div className="board-top">
-        <div className="seg" role="group" aria-label="Looking for or offering">
+      <div className="board-line">
+        <select value={side} onChange={(event) => setSide(event.target.value as typeof side)} aria-label="Looking for or offering" className={side === "all" ? "" : "on"}>
           {SIDES.map(([id, label]) => (
-            <button key={id} type="button" aria-pressed={side === id} className={side === id ? "on on-yellow" : ""} onClick={() => setSide(id)}>
+            <option key={id} value={id}>
               {label}
-            </button>
+            </option>
           ))}
-        </div>
+        </select>
+        {slots.length > 1 ? (
+          <select value={slot} onChange={(event) => setSlot(event.target.value)} aria-label="What kind of feature" className={slot ? "on" : ""}>
+            <option value="">anything</option>
+            {slots.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        ) : null}
       </div>
-      {slots.length > 1 ? (
-        <div className="chips" role="group" aria-label="What kind of feature">
-          <button type="button" aria-pressed={!slot} className={slot ? "" : "on"} onClick={() => setSlot("")}>
-            anything
-          </button>
-          {slots.map((name) => (
-            <button key={name} type="button" aria-pressed={slot === name} className={slot === name ? "on" : ""} onClick={() => setSlot(slot === name ? "" : name)}>
-              {name}
-            </button>
-          ))}
-        </div>
-      ) : null}
-      <div className="track-list">
+      <div className="track-rows">
         {shown.map((item) => (
           <ListingCard key={item.id} item={item} me={me} />
         ))}

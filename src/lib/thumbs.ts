@@ -1,10 +1,9 @@
-import { FxStage, NO_EDIT_FX, type EditFxKey } from "./fx";
+import { FxStage } from "./fx";
 import { lookById, type LookId } from "./looks";
-import { paintTransition, type TransitionKey } from "./transitions";
 
-const SIZE = { width: 148, height: 128 };
+const SIZE = { width: 96, height: 96 };
 
-/** One small drawing surface for every tile. Phones only allow a few of these at once. */
+/** One small drawing surface for every swatch. Phones only allow a few of these at once. */
 let stage: { canvas: HTMLCanvasElement; fx: FxStage } | null = null;
 
 function surface() {
@@ -17,25 +16,7 @@ function surface() {
   return stage;
 }
 
-/** How strong each effect is on its tile, and a moment where it shows well. */
-const POSE: Partial<Record<EditFxKey, { amount?: number; time?: number }>> = {
-  glitch: { amount: 1, time: 1.06 },
-  vhs: { amount: 1, time: 3.4 },
-  grain: { amount: 1.6 },
-  rgb: { amount: 1, time: 0.5 },
-  leak: { amount: 1, time: 3.2 },
-  pixel: { amount: 0.93 },
-  echo: { amount: 1.2 },
-  fisheye: { amount: 1.5 },
-  // These move, so the tile itself does it.
-  strobe: { amount: 0 },
-  flash: { amount: 0 },
-  shake: { amount: 0 },
-  pulse: { amount: 0 },
-  tape: { amount: 0 },
-};
-
-/** A frame of the video to try things on. Without one, or in the dark, a drawn scene stands in. */
+/** A frame of the video to try filters on. Without one, or in the dark, a drawn scene stands in. */
 export function grabStill(video: HTMLVideoElement | null, mirror = false): HTMLCanvasElement {
   const still = document.createElement("canvas");
   still.width = SIZE.width;
@@ -91,62 +72,10 @@ function drawScene(ctx: CanvasRenderingContext2D, width: number, height: number)
   ctx.fillRect(width * 0.4, height * 0.38, width * 0.2, height * 0.055);
 }
 
-function onto(tile: HTMLCanvasElement, picture: CanvasImageSource) {
-  if (tile.width !== SIZE.width) tile.width = SIZE.width;
-  if (tile.height !== SIZE.height) tile.height = SIZE.height;
-  tile.getContext("2d")?.drawImage(picture, 0, 0, SIZE.width, SIZE.height);
-}
-
-export function paintTile(tile: HTMLCanvasElement, still: HTMLCanvasElement, other: HTMLCanvasElement | null) {
-  const [kind, key] = (tile.dataset.pic ?? "").split(":");
+export function paintTile(tile: HTMLCanvasElement, still: HTMLCanvasElement) {
   const { canvas, fx } = surface();
-  const base = { mirror: false, zoom: 1, instant: true, intensity: 1, look: lookById("none") };
-  if (kind === "look") {
-    fx.draw(still, { ...base, look: lookById(key as LookId), time: 1 });
-    onto(tile, canvas);
-  } else if (kind === "fx" && key in NO_EDIT_FX) {
-    const pose = POSE[key as EditFxKey];
-    fx.draw(still, { ...base, edit: { ...NO_EDIT_FX, [key]: pose?.amount ?? 1 }, time: pose?.time ?? 1 });
-    onto(tile, canvas);
-    if (key === "motion") smear(tile, still);
-  } else if (kind === "trans") {
-    onto(tile, still);
-    paintTurn(tile, still, other, HALFWAY[key as TransitionKey] ?? 0.5);
-  } else {
-    onto(tile, still);
-  }
-}
-
-/** Halfway through these there's nothing left to see. */
-const HALFWAY: Partial<Record<TransitionKey, number>> = { flash: 0.32, dip: 0.28, white: 0.7, slide: 0.42, split: 0.42, iris: 0.6 };
-
-/** One moment of a transition. With one shot, the second side is the same frame in other colors. */
-export function paintTurn(tile: HTMLCanvasElement, still: HTMLCanvasElement, other: HTMLCanvasElement | null, progress: number) {
-  const style = (tile.dataset.pic ?? "").split(":")[1] as TransitionKey;
-  let second = other;
-  if (!second) {
-    const { canvas, fx } = surface();
-    const look = lookById("none");
-    fx.draw(still, { mirror: false, zoom: 1, instant: true, intensity: 1, look, edit: { ...NO_EDIT_FX, duo: 1 }, time: 1 });
-    second = canvas;
-  }
-  const ctx = tile.getContext("2d");
-  if (!ctx) return;
-  if (style !== "cut") paintTransition(ctx, still, second, style, progress, tile.width, tile.height, "left");
-  else {
-    ctx.drawImage(still, 0, 0);
-    ctx.drawImage(second, tile.width / 2, 0, tile.width / 2, tile.height, tile.width / 2, 0, tile.width / 2, tile.height);
-    ctx.fillStyle = "#000";
-    ctx.fillRect(tile.width / 2 - 2, 0, 4, tile.height);
-  }
-}
-
-function smear(tile: HTMLCanvasElement, still: HTMLCanvasElement) {
-  const ctx = tile.getContext("2d");
-  if (!ctx) return;
-  for (let i = 1; i <= 7; i += 1) {
-    ctx.globalAlpha = 0.42 * (1 - i / 9);
-    ctx.drawImage(still, i * 4, 0, tile.width, tile.height);
-  }
-  ctx.globalAlpha = 1;
+  fx.draw(still, { mirror: false, zoom: 1, instant: true, intensity: 1, look: lookById((tile.dataset.look ?? "none") as LookId), time: 1 });
+  tile.width = SIZE.width;
+  tile.height = SIZE.height;
+  tile.getContext("2d")?.drawImage(canvas, 0, 0);
 }

@@ -1,11 +1,17 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { SlidersHorizontal } from "lucide-react";
 import { setQueue } from "@/lib/player";
 import { ListingCard } from "./Marketplace";
-import { moodColor } from "./Cover";
 import { BEAT_MOODS, type Listing, type Profile } from "@/lib/types";
+
+const TEMPOS = [
+  ["", "any speed"],
+  ["0-99", "under 100"],
+  ["100-129", "100 to 129"],
+  ["130-149", "130 to 149"],
+  ["150-999", "150 and up"],
+] as const;
 
 const SORTS = [
   ["new", "newest"],
@@ -18,15 +24,13 @@ export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null 
   const [price, setPrice] = useState<"all" | "free" | "lease">("all");
   const [mood, setMood] = useState("");
   const [keyName, setKeyName] = useState("");
-  const [bpm, setBpm] = useState("");
+  const [speed, setSpeed] = useState("");
   const [sort, setSort] = useState<(typeof SORTS)[number][0]>("new");
-  const [open, setOpen] = useState(false);
 
   const keys = useMemo(
     () => [...new Set(items.map((item) => item.musicalKey).filter((value): value is string => Boolean(value)))],
     [items],
   );
-  const extras = [keyName, bpm, sort !== "new"].filter(Boolean).length;
 
   const shown = useMemo(() => {
     const left = items.filter((item) => {
@@ -35,9 +39,9 @@ export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null 
       if (price === "lease" && free) return false;
       if (mood && item.mood !== mood) return false;
       if (keyName && item.musicalKey !== keyName) return false;
-      if (bpm) {
-        const target = Number(bpm);
-        if (!item.bpm || Math.abs(item.bpm - target) > 8) return false;
+      if (speed) {
+        const [low, high] = speed.split("-").map(Number);
+        if (!item.bpm || item.bpm < low || item.bpm > high) return false;
       }
       return true;
     });
@@ -46,7 +50,7 @@ export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null 
     if (sort === "slow") return left.sort((a, b) => (a.bpm ?? 999) - (b.bpm ?? 999));
     if (sort === "fast") return left.sort((a, b) => (b.bpm ?? 0) - (a.bpm ?? 0));
     return left;
-  }, [items, price, mood, keyName, bpm, sort]);
+  }, [items, price, mood, keyName, speed, sort]);
 
   // What the mini player moves on to after you leave this page.
   useEffect(() => {
@@ -69,71 +73,42 @@ export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null 
 
   return (
     <>
-      <div className="board-top">
-        <div className="seg" role="group" aria-label="Price">
-          {(["all", "free", "lease"] as const).map((item) => (
-            <button key={item} type="button" aria-pressed={price === item} className={price === item ? "on on-yellow" : ""} onClick={() => setPrice(item)}>
-              {item}
-            </button>
+      <div className="board-line">
+        <select value={price} onChange={(event) => setPrice(event.target.value as typeof price)} aria-label="Price" className={price === "all" ? "" : "on"}>
+          <option value="all">any price</option>
+          <option value="free">free</option>
+          <option value="lease">for sale</option>
+        </select>
+        <select value={mood} onChange={(event) => setMood(event.target.value)} aria-label="Mood" className={mood ? "on" : ""}>
+          <option value="">any mood</option>
+          {BEAT_MOODS.map((item) => (
+            <option key={item}>{item}</option>
           ))}
-        </div>
-        <button type="button" className={`board-more ${open || extras ? "on" : ""}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-          <SlidersHorizontal size={16} />
-          filters{extras ? ` · ${extras}` : ""}
-        </button>
+        </select>
+        <select value={speed} onChange={(event) => setSpeed(event.target.value)} aria-label="Speed" className={speed ? "on" : ""}>
+          {TEMPOS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
+        {keys.length > 1 ? (
+          <select value={keyName} onChange={(event) => setKeyName(event.target.value)} aria-label="Key" className={keyName ? "on" : ""}>
+            <option value="">any key</option>
+            {keys.map((item) => (
+              <option key={item}>{item}</option>
+            ))}
+          </select>
+        ) : null}
+        <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="Sort beats" className={sort === "new" ? "" : "on"}>
+          {SORTS.map(([id, label]) => (
+            <option key={id} value={id}>
+              {label}
+            </option>
+          ))}
+        </select>
       </div>
-      <div className="chips" role="group" aria-label="Mood">
-        <button type="button" aria-pressed={!mood} className={mood ? "" : "on"} onClick={() => setMood("")}>
-          any mood
-        </button>
-        {BEAT_MOODS.map((item) => (
-          <button
-            key={item}
-            type="button"
-            aria-pressed={mood === item}
-            className={mood === item ? "on" : ""}
-            style={{ ["--chip" as string]: moodColor(item) }}
-            onClick={() => setMood(mood === item ? "" : item)}
-          >
-            <i aria-hidden />
-            {item}
-          </button>
-        ))}
-      </div>
-      {open ? (
-        <div className="board-filters">
-          <label>
-            key
-            <select value={keyName} onChange={(event) => setKeyName(event.target.value)} aria-label="Filter key">
-              <option value="">any</option>
-              {keys.map((item) => (
-                <option key={item}>{item}</option>
-              ))}
-            </select>
-          </label>
-          <label>
-            bpm
-            <input
-              inputMode="numeric"
-              value={bpm}
-              onChange={(event) => setBpm(event.target.value.replace(/[^\d]/g, "").slice(0, 3))}
-              placeholder="any"
-              aria-label="Filter BPM"
-            />
-          </label>
-          <label>
-            sort
-            <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="Sort beats">
-              {SORTS.map(([id, label]) => (
-                <option key={id} value={id}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      ) : null}
-      <div className="track-list">
+      <div className="track-rows">
         {shown.map((item) => (
           <ListingCard key={item.id} item={item} me={me} />
         ))}

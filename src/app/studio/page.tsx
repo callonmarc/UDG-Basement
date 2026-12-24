@@ -3,7 +3,7 @@ import { ClipStudio } from "@/components/ClipStudio";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
 
-export default async function StudioPage() {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<{ beat?: string }> }) {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
   const beats = viewer.profile ? await listListings(stage, "beat", viewer.profile.id) : [];
@@ -16,5 +16,7 @@ export default async function StudioPage() {
       </div>
     );
   }
-  return <ClipStudio me={viewer.profile} beats={beats} />;
+  const wanted = (await searchParams).beat;
+  const beat = beats.find((item) => item.id === wanted && (item.fileUrl || item.previewUrl));
+  return <ClipStudio key={beat?.id ?? ""} me={viewer.profile} beats={beats} hopOn={beat} />;
 }
