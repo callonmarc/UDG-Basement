@@ -320,6 +320,7 @@ export async function bakeClip(input: {
   ramp?: boolean;
   songUrl?: string;
   songStart?: number;
+  mark?: string;
 }): Promise<File> {
   unlockAudio();
   const canvas = document.createElement("canvas");
@@ -394,6 +395,7 @@ export async function bakeClip(input: {
       next: join ? nextVideo : undefined,
       nextEdit: join?.nextFx ? fxAt(join.nextFx, nextVideo.currentTime) : undefined,
       transition: join ? { style: join.style, progress: join.progress, mode: join.mode } : undefined,
+      mark: input.mark,
     });
   };
 

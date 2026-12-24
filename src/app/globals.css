@@ -652,6 +652,38 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   pointer-events: none;
 }
 .studio-video.mirror { transform: scaleX(-1); }
+.studio-shell.editing {
+  display: flex;
+  flex-direction: column;
+}
+.studio-shell.editing .studio-video {
+  position: relative;
+  inset: auto;
+  width: auto;
+  height: min(36dvh, 18.5rem);
+  max-width: calc(100% - 2rem);
+  aspect-ratio: 9 / 16;
+  margin: max(3.3rem, calc(env(safe-area-inset-top) + 2.6rem)) auto .45rem;
+  object-fit: contain;
+  border-radius: 16px;
+}
+.studio-shell.editing .studio-edit {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  gap: .45rem;
+  padding-bottom: max(.7rem, env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+}
+.studio-shell.editing .studio-sheet-handle { display: none; }
+.studio-shell.editing .studio-edit-head { top: 0; position: relative; }
+.studio-shell.editing .studio-take-actions {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  padding-bottom: .15rem;
+}
 .studio-top {
   position: absolute;
   top: 0;
