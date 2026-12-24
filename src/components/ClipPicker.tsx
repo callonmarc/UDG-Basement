@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { clock } from "@/lib/format";
+import { leavePage, startTrack, type Track } from "@/lib/player";
 import { ErrorNote } from "./ui";
 
 export function useLocalClip() {
@@ -218,6 +219,7 @@ export function ClipWindowPlayer({
   onClock,
   seekTo,
   offset = 0,
+  track,
 }: {
   src: string;
   start: number;
@@ -228,6 +230,8 @@ export function ClipWindowPlayer({
   seekTo?: ClipSeek | null;
   /** Where in the song this file begins. A preview is cut from the middle, but its times should match the song. */
   offset?: number;
+  /** Set this to let the mini player carry on when the card is off screen. */
+  track?: Pick<Track, "id" | "title" | "artist" | "href">;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [position, setPosition] = useState(0);
@@ -241,9 +245,20 @@ export function ClipWindowPlayer({
   const fromRef = useRef(from);
   const done = position >= clip - 0.25;
 
+  const trackRef = useRef<Track | null>(null);
+
   useEffect(() => {
     fromRef.current = from;
-  }, [from]);
+    trackRef.current = track ? { ...track, src, from, length: clip } : null;
+  }, [from, clip, src, track]);
+
+  // Runs right before the element leaves the page, in time to hand it over while it's still playing.
+  useLayoutEffect(() => {
+    const audio = audioRef.current;
+    return () => {
+      if (audio) leavePage(audio);
+    };
+  }, []);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -257,7 +272,10 @@ export function ClipWindowPlayer({
       setBroken(true);
       setPlaying(false);
     };
-    const go = () => setPlaying(!audio.paused);
+    const go = () => {
+      setPlaying(!audio.paused);
+      if (!audio.paused && trackRef.current) startTrack(trackRef.current, audio);
+    };
     const stop = () => setPlaying(false);
     const yieldTo = (event: Event) => {
       const other = event.target;

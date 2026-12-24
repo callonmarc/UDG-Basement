@@ -1,6 +1,7 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { setQueue } from "@/lib/player";
 import { ListingCard } from "./Marketplace";
 import { BEAT_MOODS, type Listing, type Profile } from "@/lib/types";
 
@@ -27,6 +28,25 @@ export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null 
     }
     return true;
   });
+
+  // What the mini player moves on to after you leave this page.
+  useEffect(() => {
+    setQueue(
+      shown.flatMap((item) => {
+        const src = item.fileUrl || item.previewUrl;
+        if (!src) return [];
+        return {
+          id: item.id,
+          src,
+          title: item.title,
+          artist: item.author.displayName,
+          href: "/beats",
+          from: item.fileUrl ? item.previewStart : 0,
+          length: item.clipSeconds,
+        };
+      }),
+    );
+  }, [shown]);
 
   return (
     <>

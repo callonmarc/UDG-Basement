@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { turnOffPush } from "@/lib/push-client";
 
 export function SignOut() {
   const router = useRouter();
@@ -9,6 +10,8 @@ export function SignOut() {
 
   async function onClick() {
     setBusy(true);
+    // This phone shouldn't keep getting an account's messages after it signs out.
+    await turnOffPush().catch(() => undefined);
     await fetch("/api/auth/logout", { method: "POST" });
     router.push("/");
     router.refresh();

@@ -124,9 +124,7 @@ export type FrameOpts = {
   zoom: number;
   look: Look;
   intensity: number;
-  text?: string;
-  textPos?: "top" | "mid" | "bottom";
-  textColor?: string;
+  text?: ClipText;
   time?: number;
   edit?: EditFx;
   instant?: boolean;
@@ -393,6 +391,22 @@ function compile(gl: WebGLRenderingContext, type: number, source: string) {
   return shader;
 }
 
+/** Words on the clip. x and y are the middle of the text, from 0 to 1 across the picture. */
+export type ClipText = {
+  body: string;
+  x: number;
+  y: number;
+  size: number;
+  color: string;
+  /** Seconds into the finished clip. No end means it stays up. */
+  from: number;
+  to: number | null;
+};
+
+export function textAt(text: ClipText, time: number): ClipText | undefined {
+  return time >= text.from && (text.to === null || time < text.to) ? text : undefined;
+}
+
 function incomingFrame(opts: FrameOpts, framed: FrameOpts): FrameOpts {
   return {
     ...framed,
@@ -563,17 +577,17 @@ export class FxStage {
     }
     const time = opts.time ?? performance.now() / 1000;
     if (this.direct) {
-      if (opts.text?.trim()) this.stampText(opts);
+      if (opts.text?.body.trim()) this.stampText(opts);
       if (opts.mark?.trim()) this.stampMark(opts.mark.trim(), time);
       return;
     }
-    if (opts.text?.trim()) this.drawText(opts);
+    if (opts.text?.body.trim()) this.drawText(opts);
     if (opts.mark?.trim() && this.out) this.drawMark(opts.mark.trim(), time);
   }
 
   private stampText(opts: FrameOpts) {
     if (!this.overlay) return;
-    const key = [opts.text, opts.textPos, opts.textColor, this.overlay.width, this.overlay.height].join("|");
+    const key = [JSON.stringify(opts.text), this.overlay.width, this.overlay.height].join("|");
     const changed = key !== this.textKey;
     if (changed) {
       this.textKey = key;
@@ -883,18 +897,28 @@ export class FxStage {
 
   private drawText(opts: FrameOpts) {
     const ctx = this.painter();
-    if (!ctx || !opts.text?.trim()) return;
+    const body = opts.text?.body.trim();
+    if (!ctx || !opts.text || !body) return;
     const { width, height } = this.target;
-    const y = opts.textPos === "top" ? height * 0.16 : opts.textPos === "bottom" ? height * 0.82 : height * 0.5;
+    const { x, y, size, color } = opts.text;
     ctx.save();
-    ctx.font = `700 ${Math.round(width * 0.07)}px ui-sans-serif, system-ui, sans-serif`;
+    const font = (px: number) => `700 ${px}px ui-sans-serif, system-ui, sans-serif`;
+    let px = Math.round(width * 0.07 * size);
+    ctx.font = font(px);
+    // Long text gets smaller instead of squashed.
+    const wide = ctx.measureText(body).width;
+    if (wide > width * 0.94) {
+      px = Math.floor((px * width * 0.94) / wide);
+      ctx.font = font(px);
+    }
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.lineWidth = 6;
+    ctx.lineWidth = px * 0.12;
+    ctx.lineJoin = "round";
     ctx.strokeStyle = "rgba(0,0,0,.65)";
-    ctx.fillStyle = opts.textColor || "#fff";
-    ctx.strokeText(opts.text.trim(), width / 2, y, width * 0.86);
-    ctx.fillText(opts.text.trim(), width / 2, y, width * 0.86);
+    ctx.fillStyle = color;
+    ctx.strokeText(body, width * x, height * y);
+    ctx.fillText(body, width * x, height * y);
     ctx.restore();
   }
 
