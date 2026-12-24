@@ -91,11 +91,6 @@ export function fxEnvelope(clip: FxClip, time: number) {
   return edge * edge * (3 - 2 * edge);
 }
 
-export function nearestBeat(songTime: number, origin: number, bpm: number) {
-  const step = 60 / Math.max(1, bpm);
-  return origin + Math.round((songTime - origin) / step) * step;
-}
-
 export function fxClipsOn(clips: FxClip[] | undefined) {
   return Boolean(clips?.length);
 }
@@ -109,14 +104,6 @@ export function fxAt(clips: FxClip[] | undefined, time: number): EditFx {
     }
   }
   return next;
-}
-
-export function clampFxClip(clip: FxClip, duration: number): FxClip {
-  const span = Math.max(0.25, duration || 0.25);
-  const length = Math.min(span, Math.max(0.25, clip.end - clip.start));
-  const start = Math.min(Math.max(0, clip.start), Math.max(0, span - length));
-  const fade = Math.min(length / 2, Math.max(0, clip.fade ?? FX_FADE));
-  return { ...clip, start, end: start + length, amount: Math.min(1, Math.max(0.15, clip.amount)), fade };
 }
 
 export type FrameOpts = {

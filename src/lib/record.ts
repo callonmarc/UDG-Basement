@@ -339,11 +339,14 @@ export function startCanvasPump(
   canvas: HTMLCanvasElement,
   read: () => FrameOpts | null,
   pace: "camera" | "screen" = "screen",
+  /** Which video is on screen now, for a preview that switches between two. */
+  live: () => HTMLVideoElement | null = () => video,
 ): () => void {
   const paint = () => {
-    if (video.readyState < 2) return;
+    const source = live();
+    if (!source || source.readyState < 2) return;
     const opts = read();
-    if (opts) drawCover(canvas, video, opts);
+    if (opts) drawCover(canvas, source, opts);
   };
   // A camera makes about 30 pictures a second. Drawing more often than that is wasted work.
   if (pace === "camera" && "requestVideoFrameCallback" in video) {
@@ -389,6 +392,8 @@ export async function bakeClip(input: {
   ramp?: boolean;
   songUrl?: string;
   songStart?: number;
+  /** Drops the sound of the takes. In a music video they only hold the song again, out of a phone speaker. */
+  mute?: boolean;
   mark?: string;
   onProgress?: (ratio: number) => void;
 }): Promise<File> {
@@ -403,12 +408,12 @@ export async function bakeClip(input: {
   const surface = graded || effected || input.reverse || input.freeze || input.ramp ? "gl" : "2d";
   const probe = document.createElement("canvas");
   if (!probe.getContext("webgl") && !probe.getContext("2d")) throw new Error("Couldn't edit this clip.");
-  const video = document.createElement("video");
+  let video = document.createElement("video");
   video.playsInline = true;
   video.muted = false;
   video.setAttribute("playsinline", "true");
   if (!input.takes[0]?.url.startsWith("blob:")) video.crossOrigin = "anonymous";
-  const nextVideo = document.createElement("video");
+  let nextVideo = document.createElement("video");
   nextVideo.playsInline = true;
   nextVideo.crossOrigin = "anonymous";
   nextVideo.muted = true;
@@ -420,15 +425,19 @@ export async function bakeClip(input: {
   const audioCtx = unlockAudio();
   let audioTrack: MediaStreamTrack | undefined;
   let songSource: AudioBufferSourceNode | undefined;
+  let songZero = 0;
+  // Stopping the song to load the next take chops the beat the cut lands on. So with a song, the next take
+  // gets ready in the second video while this one plays, and the song runs straight through.
+  const relay = Boolean(input.songUrl) && !input.reverse && !input.freeze && !input.ramp;
   if (audioCtx) {
     await audioCtx.resume().catch(() => undefined);
     const dest = audioCtx.createMediaStreamDestination();
     try {
-      const src = audioCtx.createMediaElementSource(video);
       const takeGain = audioCtx.createGain();
-      takeGain.gain.value = input.songUrl ? 0.22 : 1;
-      src.connect(takeGain);
+      takeGain.gain.value = !input.songUrl ? 1 : input.mute ? 0 : 0.22;
       takeGain.connect(dest);
+      audioCtx.createMediaElementSource(video).connect(takeGain);
+      if (relay) audioCtx.createMediaElementSource(nextVideo).connect(takeGain);
     } catch {
       /* some takes have no audio graph */
     }
@@ -445,6 +454,7 @@ export async function bakeClip(input: {
         // The clock is stopped here, so the song waits for the first frame.
         await audioCtx.suspend().catch(() => undefined);
         songSource.start(0, offset);
+        songZero = audioCtx.currentTime;
       }
     }
     audioTrack = dest.stream.getAudioTracks()[0];
@@ -505,18 +515,44 @@ export async function bakeClip(input: {
     });
   };
 
+  let primed = false;
+  let priming: Promise<void> | undefined;
+  /** Loads a take and waits, silent, on its first frame. */
+  const prime = async (node: HTMLVideoElement, take: (typeof input.takes)[number]) => {
+    primed = false;
+    node.muted = true;
+    if (node.src !== take.url) node.src = take.url;
+    node.playbackRate = take.speed || 1;
+    await node.play().catch(() => undefined);
+    await waitMeta(node);
+    node.pause();
+    await seekTo(node, take.start);
+    primed = true;
+  };
+
   for (let index = 0; index < input.takes.length; index += 1) {
     const take = input.takes[index];
     const following = input.takes[index + 1];
-    await hold();
+    const handover = relay && index > 0;
+    if (!handover) await hold();
+    else if (!primed) {
+      await hold();
+      await priming;
+    }
     current = take;
     upcoming = following;
-    video.crossOrigin = take.url.startsWith("blob:") ? "" : "anonymous";
-    video.src = take.url;
-    video.playbackRate = take.speed || 1;
-    await video.play().catch(() => undefined);
-    await waitMeta(video);
-    video.pause();
+    if (handover) {
+      video.pause();
+      [video, nextVideo] = [nextVideo, video];
+      video.muted = false;
+    } else {
+      video.crossOrigin = take.url.startsWith("blob:") ? "" : "anonymous";
+      video.src = take.url;
+      video.playbackRate = take.speed || 1;
+      await video.play().catch(() => undefined);
+      await waitMeta(video);
+      video.pause();
+    }
     const end = take.start + Math.max(0.2, take.length);
     const span = Math.max(0.2, take.length / (take.speed || 1));
     const inLen = cutLength(take.inLen, span);
@@ -524,7 +560,10 @@ export async function bakeClip(input: {
     const inStyle = index === 0 ? (take.inStyle ?? "cut") : "cut";
     const outStyle = following ? joinStyle(take.outStyle ?? "cut", following.inStyle ?? "cut") : (take.outStyle ?? "cut");
     const outDir = take.outDir ?? following?.inDir ?? "left";
-    if (following && outStyle !== "cut") {
+    if (following && relay) {
+      priming = prime(nextVideo, following);
+      if (!handover) await priming;
+    } else if (following && outStyle !== "cut") {
       nextVideo.src = following.url;
       nextVideo.playbackRate = following.speed || 1;
       // It waits on its first frame. Playing it early would show footage twice.
@@ -534,7 +573,7 @@ export async function bakeClip(input: {
       await seekTo(nextVideo, following.start);
     }
     if (input.reverse) await seekTo(video, end);
-    else await seekTo(video, take.start);
+    else if (!handover) await seekTo(video, take.start);
     if (input.freeze) {
       await roll();
       const holdStarted = performance.now();
@@ -562,12 +601,17 @@ export async function bakeClip(input: {
     }
     draw(take.fx, undefined, markTime);
     await roll();
-    await video.play().catch(() => undefined);
+    await video.play().catch(() => {
+      // Some phones only let one video make sound. The song matters more than the take's own audio.
+      video.muted = true;
+      return video.play().catch(() => undefined);
+    });
     const started = performance.now();
     let drawn = 0;
     await new Promise<void>((resolve) => {
       const step = () => {
-        const over = video.ended || video.currentTime >= end - 0.04;
+        const heard = relay && songSource && audioCtx ? audioCtx.currentTime - songZero - markTime : null;
+        const over = video.ended || video.currentTime >= end - 0.04 || (heard !== null && heard >= span);
         // 30 even frames a second. Timers drift, which made posted clips stutter.
         if (!over && performance.now() - drawn < 1000 / 30 - 5) {
           window.requestAnimationFrame(step);
@@ -578,6 +622,10 @@ export async function bakeClip(input: {
         if (input.ramp) {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
+        } else if (heard !== null) {
+          // The picture catches up to the song in steps too small to see.
+          const late = heard - (video.currentTime - take.start) / (take.speed || 1);
+          video.playbackRate = (take.speed || 1) * (1 + (Math.abs(late) > 0.02 ? Math.max(-0.12, Math.min(0.12, late)) : 0));
         } else if (!input.songUrl) {
           video.playbackRate = (take.speed || 1) * (1 - tape * 0.55);
         }
@@ -585,7 +633,7 @@ export async function bakeClip(input: {
         let join: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join"; dir?: TransitionDir } | undefined;
         if (inStyle !== "cut" && played < inLen) {
           join = { style: inStyle, progress: played / inLen, mode: "in", dir: take.inDir };
-        } else if (following && outStyle !== "cut" && video.currentTime >= end - outLen * (take.speed || 1)) {
+        } else if (following && outStyle !== "cut" && (primed || !relay) && video.currentTime >= end - outLen * (take.speed || 1)) {
           const left = Math.max(0, end - video.currentTime) / (take.speed || 1);
           join = { style: outStyle, progress: 1 - left / outLen, nextFx: following.fx, mode: "join", dir: outDir };
         } else if (!following && outStyle !== "cut" && played > span - outLen) {
