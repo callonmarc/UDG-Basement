@@ -1,5 +1,5 @@
 import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip } from "./fx";
-import { joinStyle, TRANSITION_SEC, type TransitionKey } from "./transitions";
+import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import { LOOKS, type Look } from "./looks";
 
@@ -308,6 +308,10 @@ export async function bakeClip(input: {
     fx?: FxClip[];
     inStyle?: TransitionKey;
     outStyle?: TransitionKey;
+    inLen?: number;
+    outLen?: number;
+    inDir?: TransitionDir;
+    outDir?: TransitionDir;
   }[];
   look: Look;
   intensity: number;
@@ -396,7 +400,7 @@ export async function bakeClip(input: {
   let markTime = 0;
   const draw = (
     fx?: FxClip[],
-    join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" },
+    join?: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join"; dir?: TransitionDir },
     time = markTime,
   ) => {
     stageFor(canvas, surface).draw(video, {
@@ -411,7 +415,7 @@ export async function bakeClip(input: {
       instant: true,
       next: join ? nextVideo : undefined,
       nextEdit: join?.nextFx ? fxAt(join.nextFx, nextVideo.currentTime) : undefined,
-      transition: join ? { style: join.style, progress: join.progress, mode: join.mode } : undefined,
+      transition: join ? { style: join.style, progress: join.progress, mode: join.mode, dir: join.dir } : undefined,
       mark: input.mark,
       time,
     });
@@ -427,9 +431,11 @@ export async function bakeClip(input: {
     await waitMeta(video);
     const end = take.start + Math.max(0.2, take.length);
     const span = Math.max(0.2, take.length / (take.speed || 1));
-    const joinLen = Math.min(TRANSITION_SEC, span * 0.45);
-    const inStyle = take.inStyle ?? "cut";
+    const inLen = cutLength(take.inLen, span);
+    const outLen = cutLength(take.outLen, span);
+    const inStyle = index === 0 ? (take.inStyle ?? "cut") : "cut";
     const outStyle = following ? joinStyle(take.outStyle ?? "cut", following.inStyle ?? "cut") : (take.outStyle ?? "cut");
+    const outDir = take.outDir ?? following?.inDir ?? "left";
     if (following && outStyle !== "cut") {
       nextVideo.src = following.url;
       nextVideo.playbackRate = following.speed || 1;
@@ -468,19 +474,22 @@ export async function bakeClip(input: {
     const started = performance.now();
     await new Promise<void>((resolve) => {
       const step = () => {
+        const tape = take.fx ? fxAt(take.fx, video.currentTime).tape : 0;
         if (input.ramp) {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
+        } else if (!input.songUrl) {
+          video.playbackRate = (take.speed || 1) * (1 - tape * 0.55);
         }
         const played = Math.max(0, (performance.now() - started) / 1000);
-        let join: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join" } | undefined;
-        if (inStyle !== "cut" && played < joinLen) {
-          join = { style: inStyle, progress: played / joinLen, mode: "in" };
-        } else if (following && outStyle !== "cut" && video.currentTime >= end - joinLen * (take.speed || 1)) {
+        let join: { style: TransitionKey; progress: number; nextFx?: FxClip[]; mode: "in" | "out" | "join"; dir?: TransitionDir } | undefined;
+        if (inStyle !== "cut" && played < inLen) {
+          join = { style: inStyle, progress: played / inLen, mode: "in", dir: take.inDir };
+        } else if (following && outStyle !== "cut" && video.currentTime >= end - outLen * (take.speed || 1)) {
           const left = Math.max(0, end - video.currentTime) / (take.speed || 1);
-          join = { style: outStyle, progress: 1 - left / joinLen, nextFx: following.fx, mode: "join" };
-        } else if (!following && outStyle !== "cut" && played > span - joinLen) {
-          join = { style: outStyle, progress: (played - (span - joinLen)) / joinLen, mode: "out" };
+          join = { style: outStyle, progress: 1 - left / outLen, nextFx: following.fx, mode: "join", dir: outDir };
+        } else if (!following && outStyle !== "cut" && played > span - outLen) {
+          join = { style: outStyle, progress: (played - (span - outLen)) / outLen, mode: "out", dir: take.outDir };
         }
         draw(take.fx, join, markTime + played);
         if (video.ended || video.currentTime >= end - 0.04) {

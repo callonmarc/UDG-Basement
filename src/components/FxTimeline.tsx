@@ -27,6 +27,30 @@ export function FxTimeline({
   const headRef = useRef<HTMLElement>(null);
   const timeRef = useRef<HTMLSpanElement>(null);
   const span = Math.max(0.25, duration || 0.25);
+  const lanes: string[] = [];
+  for (const clip of clips) {
+    if (!lanes.includes(clip.key)) lanes.push(clip.key);
+  }
+  const rowOf = new Map<string, number>();
+  const rowEnds: number[][] = lanes.map(() => []);
+  for (const clip of [...clips].sort((a, b) => a.start - b.start)) {
+    const lane = Math.max(0, lanes.indexOf(clip.key));
+    const ends = rowEnds[lane];
+    let row = ends.findIndex((end) => clip.start >= end - 0.001);
+    if (row < 0) {
+      row = ends.length;
+      ends.push(clip.end);
+    } else {
+      ends[row] = clip.end;
+    }
+    rowOf.set(clip.id, row);
+  }
+  const rowCount = rowEnds.reduce((sum, ends) => sum + Math.max(1, ends.length), 0);
+  const rowTop = (clip: FxClip) => {
+    const lane = Math.max(0, lanes.indexOf(clip.key));
+    const before = rowEnds.slice(0, lane).reduce((sum, ends) => sum + Math.max(1, ends.length), 0);
+    return before + (rowOf.get(clip.id) ?? 0);
+  };
 
   useEffect(() => {
     let raf = 0;
@@ -100,14 +124,16 @@ export function FxTimeline({
       <div
         ref={trackRef}
         className="fx-timeline-board"
-        style={{ height: `${Math.max(4.4, 2.1 + clips.length * 1.85)}rem` }}
+        style={{ height: `${Math.max(4.4, 2.1 + rowCount * 1.85)}rem` }}
         onPointerDown={(event) => onSeek(timeAt(event.clientX))}
       >
         <i ref={headRef} className="fx-playhead" style={{ left: "0%" }} />
         {clips.length === 0 ? <p>tap an effect, then drag its edges to trim</p> : null}
-        {clips.map((clip, index) => {
+        {clips.map((clip) => {
           const left = (clip.start / span) * 100;
           const width = Math.max(6, ((clip.end - clip.start) / span) * 100);
+          const lane = Math.max(0, lanes.indexOf(clip.key));
+          const row = rowTop(clip);
           return (
             <div
               key={clip.id}
@@ -116,8 +142,8 @@ export function FxTimeline({
               style={{
                 left: `${left}%`,
                 width: `${width}%`,
-                top: `${1.7 + index * 1.85}rem`,
-                background: TRACK[index % TRACK.length],
+                top: `${1.7 + row * 1.85}rem`,
+                background: TRACK[lane % TRACK.length],
               }}
               onPointerDown={(event) => startDrag(event, clip, "move")}
             >

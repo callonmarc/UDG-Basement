@@ -1,5 +1,5 @@
 import type { Look } from "./looks";
-import { paintTransition, type TransitionKey } from "./transitions";
+import { paintTransition, type TransitionDir, type TransitionKey } from "./transitions";
 
 export type EditFxKey =
   | "vhs"
@@ -12,7 +12,14 @@ export type EditFxKey =
   | "strobe"
   | "night"
   | "flash"
-  | "pulse";
+  | "pulse"
+  | "leak"
+  | "echo"
+  | "fold"
+  | "pixel"
+  | "duo"
+  | "spot"
+  | "tape";
 
 export type EditFx = Record<EditFxKey, number>;
 
@@ -28,6 +35,13 @@ export const NO_EDIT_FX: EditFx = {
   night: 0,
   flash: 0,
   pulse: 0,
+  leak: 0,
+  echo: 0,
+  fold: 0,
+  pixel: 0,
+  duo: 0,
+  spot: 0,
+  tape: 0,
 };
 
 export function editFxOn(fx: EditFx) {
@@ -40,6 +54,7 @@ export type FxClip = {
   amount: number;
   start: number;
   end: number;
+  fade?: number;
 };
 
 export const FX_LABEL: Record<EditFxKey, string> = {
@@ -54,7 +69,32 @@ export const FX_LABEL: Record<EditFxKey, string> = {
   night: "night vision",
   flash: "flash",
   pulse: "zoom pulse",
+  leak: "light leak",
+  echo: "echo",
+  fold: "mirror",
+  pixel: "pixelate",
+  duo: "duotone",
+  spot: "spotlight",
+  tape: "tape stop",
 };
+
+export const FX_FADE = 0.22;
+
+export function fxEnvelope(clip: FxClip, time: number) {
+  if (time + 0.001 < clip.start || time - 0.001 > clip.end) return 0;
+  const span = Math.max(0.05, clip.end - clip.start);
+  const fade = Math.min(Math.max(0, clip.fade ?? FX_FADE), span / 2);
+  if (fade <= 0.001) return 1;
+  const rise = Math.min(1, Math.max(0, (time - clip.start) / fade));
+  const fall = Math.min(1, Math.max(0, (clip.end - time) / fade));
+  const edge = Math.min(rise, fall);
+  return edge * edge * (3 - 2 * edge);
+}
+
+export function nearestBeat(songTime: number, origin: number, bpm: number) {
+  const step = 60 / Math.max(1, bpm);
+  return origin + Math.round((songTime - origin) / step) * step;
+}
 
 export function fxClipsOn(clips: FxClip[] | undefined) {
   return Boolean(clips?.length);
@@ -65,7 +105,7 @@ export function fxAt(clips: FxClip[] | undefined, time: number): EditFx {
   if (!clips?.length) return next;
   for (const clip of clips) {
     if (time + 0.001 >= clip.start && time - 0.001 <= clip.end) {
-      next[clip.key] = Math.max(next[clip.key], clip.amount);
+      next[clip.key] = Math.max(next[clip.key], clip.amount * fxEnvelope(clip, time));
     }
   }
   return next;
@@ -75,7 +115,8 @@ export function clampFxClip(clip: FxClip, duration: number): FxClip {
   const span = Math.max(0.25, duration || 0.25);
   const length = Math.min(span, Math.max(0.25, clip.end - clip.start));
   const start = Math.min(Math.max(0, clip.start), Math.max(0, span - length));
-  return { ...clip, start, end: start + length, amount: Math.min(1, Math.max(0.15, clip.amount)) };
+  const fade = Math.min(length / 2, Math.max(0, clip.fade ?? FX_FADE));
+  return { ...clip, start, end: start + length, amount: Math.min(1, Math.max(0.15, clip.amount)), fade };
 }
 
 export type FrameOpts = {
@@ -91,7 +132,7 @@ export type FrameOpts = {
   instant?: boolean;
   next?: HTMLVideoElement | null;
   nextEdit?: EditFx;
-  transition?: { style: TransitionKey; progress: number; mode?: "in" | "out" | "join" };
+  transition?: { style: TransitionKey; progress: number; mode?: "in" | "out" | "join"; dir?: TransitionDir };
   mark?: string;
 };
 
@@ -132,6 +173,13 @@ uniform float u_shake;
 uniform float u_strobe;
 uniform float u_night;
 uniform float u_flash;
+uniform float u_leak;
+uniform float u_echo;
+uniform float u_fold;
+uniform float u_pixel;
+uniform float u_duo;
+uniform float u_spot;
+uniform float u_tape;
 
 vec3 applyLook(vec3 c, float fx) {
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
@@ -193,6 +241,19 @@ void main() {
     float r2 = dot(p, p);
     vec2 bent = 0.5 + p * (1.0 + r2 * 1.35 + r2 * r2 * 0.8);
     uv = mix(uv, bent, u_fisheye);
+  }
+  if (u_fold > 0.0) {
+    float folded = uv.x < 0.5 ? uv.x : 1.0 - uv.x;
+    uv.x = mix(uv.x, folded, u_fold);
+  }
+  if (u_pixel > 0.0) {
+    float cells = mix(220.0, 16.0, u_pixel);
+    vec2 block = (floor(uv * cells) + 0.5) / cells;
+    uv = mix(uv, block, u_pixel);
+  }
+  if (u_tape > 0.0) {
+    float drag = u_tape * (0.35 + 0.65 * abs(sin(u_time * 2.4)));
+    uv.x += sin(uv.y * 18.0 + u_time * 3.0) * 0.01 * drag;
   }
   float gseed = fract(sin(floor(u_time * 14.0) * 12.9898) * 43758.5453);
   if (u_glitch > 0.0) {
@@ -276,6 +337,36 @@ void main() {
     float falloff = 1.0 - smoothstep(0.1, 0.85, distance(v_uv, vec2(0.5)));
     color = mix(color, vec3(1.0, 0.97, 0.9), flashWave * falloff * u_flash);
     color *= 1.0 - flashWave * 0.15 * u_flash;
+  }
+  if (u_echo > 0.0) {
+    vec3 ghost = texture2D(u_tex, uv + vec2(0.018, 0.0)).rgb;
+    ghost += texture2D(u_tex, uv + vec2(0.036, 0.006)).rgb;
+    ghost += texture2D(u_tex, uv - vec2(0.012, 0.01)).rgb;
+    color = mix(color, (color + ghost) / 4.0, u_echo * 0.85);
+  }
+  if (u_leak > 0.0) {
+    float drift = fract(u_time * 0.12);
+    float band = smoothstep(0.22, 0.0, abs(uv.x - drift));
+    float wash = smoothstep(0.55, 0.0, abs(uv.y - 0.28 - 0.08 * sin(u_time)));
+    vec3 leak = vec3(1.0, 0.42, 0.16) * band + vec3(1.0, 0.72, 0.28) * wash * 0.45;
+    color += leak * u_leak * 0.85;
+  }
+  if (u_duo > 0.0) {
+    float luma = dot(color, vec3(0.299, 0.587, 0.114));
+    vec3 duo = mix(vec3(0.05, 0.02, 0.1), vec3(1.0, 0.28, 0.62), smoothstep(0.08, 0.92, luma));
+    duo = mix(duo, vec3(0.25, 0.85, 1.0), smoothstep(0.62, 1.0, luma) * 0.35);
+    color = mix(color, duo, u_duo);
+  }
+  if (u_spot > 0.0) {
+    float hole = smoothstep(0.16, 0.52, distance(v_uv, vec2(0.5, 0.42)));
+    color *= 1.0 - hole * 0.82 * u_spot;
+  }
+  if (u_tape > 0.0) {
+    vec3 smear = color;
+    smear += texture2D(u_tex, uv + vec2(0.02 * u_tape, 0.0)).rgb;
+    smear += texture2D(u_tex, uv - vec2(0.028 * u_tape, 0.0)).rgb;
+    color = mix(color, smear / 3.0, u_tape);
+    color *= 1.0 - 0.08 * u_tape;
   }
   gl_FragColor = vec4(color, 1.0);
 }
@@ -458,7 +549,7 @@ export class FxStage {
     holdCtx.drawImage(this.target, 0, 0);
     const mode = opts.transition.mode ?? (opts.next ? "join" : "out");
     if (mode === "in") {
-      paintTransition(ctx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+      paintTransition(ctx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
       return;
     }
     if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
@@ -473,7 +564,7 @@ export class FxStage {
         incoming = this.target;
       }
     }
-    paintTransition(ctx, this.hold, incoming, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+    paintTransition(ctx, this.hold, incoming, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
   }
 
   private paintJoinDirect(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
@@ -495,7 +586,7 @@ export class FxStage {
     const scratchCtx = this.prev.getContext("2d");
     if (!scratchCtx) return;
     if (mode === "in") {
-      paintTransition(scratchCtx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height);
+      paintTransition(scratchCtx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
     } else {
       if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
       if (mode === "join" && opts.next && opts.next.readyState >= 2) {
@@ -514,6 +605,7 @@ export class FxStage {
         opts.transition.progress,
         this.target.width,
         this.target.height,
+        opts.transition.dir,
       );
     }
     const gl = this.gl;
@@ -527,7 +619,14 @@ export class FxStage {
     gl.uniform1f(gl.getUniformLocation(this.program!, "u_fx"), 0);
     gl.uniform1f(gl.getUniformLocation(this.program!, "u_intensity"), 0);
     gl.uniform1f(gl.getUniformLocation(this.program!, "u_vignette"), 0);
+    this.clearEditUniforms(gl, this.program!);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private clearEditUniforms(gl: WebGLRenderingContext, program: WebGLProgram) {
+    for (const name of ["u_vhs", "u_glitch", "u_grain", "u_fisheye", "u_rgb", "u_shake", "u_strobe", "u_night", "u_flash", "u_leak", "u_echo", "u_fold", "u_pixel", "u_duo", "u_spot", "u_tape"]) {
+      gl.uniform1f(gl.getUniformLocation(program, name), 0);
+    }
   }
 
   private blackFrame() {
@@ -640,6 +739,13 @@ export class FxStage {
     gl.uniform1f(gl.getUniformLocation(program, "u_strobe"), edit.strobe);
     gl.uniform1f(gl.getUniformLocation(program, "u_night"), edit.night);
     gl.uniform1f(gl.getUniformLocation(program, "u_flash"), edit.flash);
+    gl.uniform1f(gl.getUniformLocation(program, "u_leak"), edit.leak);
+    gl.uniform1f(gl.getUniformLocation(program, "u_echo"), edit.echo);
+    gl.uniform1f(gl.getUniformLocation(program, "u_fold"), edit.fold);
+    gl.uniform1f(gl.getUniformLocation(program, "u_pixel"), edit.pixel);
+    gl.uniform1f(gl.getUniformLocation(program, "u_duo"), edit.duo);
+    gl.uniform1f(gl.getUniformLocation(program, "u_spot"), edit.spot);
+    gl.uniform1f(gl.getUniformLocation(program, "u_tape"), edit.tape);
     gl.uniform1i(gl.getUniformLocation(program, "u_tex"), 0);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
   }
