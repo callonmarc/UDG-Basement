@@ -40,6 +40,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   const inbox = unread.requests ? "/inbox" : unread.messages ? "/inbox?tab=messages" : "/inbox?tab=activity";
   const studio = pathname === "/studio";
   const clips = pathname === "/clips";
+  const chat = pathname.startsWith("/messages/");
   const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
   const tabs = tabsFor(profileHref);
   // The tab lights up on the tap itself, without waiting for the page.
@@ -72,7 +73,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   ];
 
   return (
-    <div className={`min-h-screen page-${pageKey(pathname)} ${clips ? "on-clips" : "mobile-safe-bottom"}`}>
+    <div className={`min-h-screen page-${pageKey(pathname)} ${clips ? "on-clips" : chat ? "on-chat" : "mobile-safe-bottom"}`}>
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
           <Link href="/" className="mb-8" aria-label="UDG Basement home">
@@ -146,7 +147,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               )}
             </div>
           </div>
-          {!clips && <InstallApp />}
+          {!clips && !chat && <InstallApp />}
           {children}
         </main>
         <aside className="right-rail hidden min-w-0">
@@ -212,6 +213,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
 function pageKey(pathname: string) {
   if (pathname === "/") return "home";
   if (pathname.startsWith("/profile")) return "you";
+  if (pathname.startsWith("/messages")) return "inbox";
   return pathname.split("/").filter(Boolean)[0] || "home";
 }
 

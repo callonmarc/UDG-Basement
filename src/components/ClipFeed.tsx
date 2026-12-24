@@ -2,9 +2,10 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Download, Heart, MessageCircle, Music2 } from "lucide-react";
+import { Download, Heart, MessageCircle, Music2, Send } from "lucide-react";
 import { Avatar, NameLink, OwnerDelete } from "./ui";
 import { SaveSheet } from "./SaveSheet";
+import { SendTo } from "./SendTo";
 import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
 import type { Comment, Post, Profile } from "@/lib/types";
@@ -299,6 +300,12 @@ function ClipSlide({
             <MessageCircle size={28} />
             <span>{comments.length || post.commentCount || ""}</span>
           </button>
+          {me ? (
+            <SendTo item={{ postId: post.id }} meId={me.id}>
+              <Send size={26} />
+              <span>send</span>
+            </SendTo>
+          ) : null}
           {mine && post.clipUrl && isVideoFile(post.clipUrl) ? (
             <button type="button" onClick={() => void save()} aria-label="Save to your phone">
               <Download size={26} />

@@ -5,7 +5,7 @@ import { uploadMedia } from "./client-upload";
 const RATE = 32000;
 const FADE = 0.03;
 
-function wav(audio: AudioBuffer): Blob {
+export function wav(audio: AudioBuffer): Blob {
   const channels = audio.numberOfChannels;
   const bytes = audio.length * channels * 2;
   const view = new DataView(new ArrayBuffer(44 + bytes));

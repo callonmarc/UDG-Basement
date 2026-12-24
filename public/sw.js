@@ -16,8 +16,8 @@ self.addEventListener("push", (event) => {
   event.waitUntil(
     self.registration.showNotification(note.title || "UDG", {
       body: note.body || "Something new for you.",
-      icon: "/icon-192",
-      badge: "/icon-192",
+      icon: "/icon-192.png",
+      badge: "/badge.png",
       data: { url: note.url || "/inbox" },
     }),
   );

@@ -12,6 +12,7 @@ import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
 import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
+import { SendTo } from "./SendTo";
 import { TimedNotes } from "./TimedNotes";
 
 function stem(fileName: string) {
@@ -336,6 +337,11 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
                 <Link href={me ? `/studio?beat=${item.id}` : "/join"} className="btn btn-yellow">
                   hop on
                 </Link>
+              ) : null}
+              {me ? (
+                <SendTo item={{ listingId: item.id }} meId={me.id} className="row-link">
+                  send
+                </SendTo>
               ) : null}
               {item.clipCount ? (
                 <Link href={`/clips?beat=${item.id}`} className="row-link">
