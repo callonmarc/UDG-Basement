@@ -32,6 +32,7 @@ export async function POST(request: Request) {
     title = title || (slot === "adlibs" ? `${who} adlibs` : `${who} a ${slot}`);
   }
   const dollars = int(body.price, 0);
+  const bpm = int(body.bpm, 0);
   await createListing({
     userId: ctx.profile.id,
     stage: ctx.profile.stage,
@@ -41,9 +42,10 @@ export async function POST(request: Request) {
     description: str(body.description, 800),
     genre,
     priceCents: dollars > 0 ? Math.max(100, dollars * 100) : null,
-    bpm: null,
-    musicalKey: null,
-    licenseType: null,
+    bpm: bpm >= 40 && bpm <= 240 ? bpm : null,
+    musicalKey: str(body.musicalKey, 8) || null,
+    licenseType: dollars > 0 ? "lease" : "free",
+    mood: str(body.mood, 24),
     previewUrl,
     fileUrl,
     previewStart,

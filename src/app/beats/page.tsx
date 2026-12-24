@@ -1,13 +1,15 @@
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
-import { ListingCard, ListingComposer } from "@/components/Marketplace";
+import { ListingComposer } from "@/components/Marketplace";
+import { BeatBoard } from "@/components/BeatBoard";
 import { WorkTabs } from "@/components/WorkTabs";
 import { listListings } from "@/lib/queries";
+import { attachListingComments } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 
 export default async function BeatsPage() {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const items = await listListings(stage, "beat", viewer.profile?.id ?? null);
+  const items = await attachListingComments(await listListings(stage, "beat", viewer.profile?.id ?? null), viewer.profile?.id ?? null);
   return (
     <>
       <WorkTabs />
@@ -15,12 +17,7 @@ export default async function BeatsPage() {
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
       {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}
-      <div className="grid gap-3 lg:grid-cols-2">
-        {items.map((item) => (
-          <ListingCard key={item.id} item={item} me={viewer.profile} />
-        ))}
-      </div>
-      {items.length === 0 && <Empty title="no beats yet" hint="upload one." />}
+      {items.length === 0 ? <Empty title="no beats yet" hint="upload one." /> : <BeatBoard items={items} me={viewer.profile} />}
     </>
   );
 }

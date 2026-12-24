@@ -6,7 +6,8 @@ import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./C
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
-import { FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
+import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
+import { TimedNotes } from "./TimedNotes";
 
 function stem(fileName: string) {
   return fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
@@ -40,6 +41,9 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const [title, setTitle] = useState("");
   const [fileUrl, setFileUrl] = useState("");
   const [price, setPrice] = useState("");
+  const [bpm, setBpm] = useState("");
+  const [musicalKey, setMusicalKey] = useState("");
+  const [mood, setMood] = useState("");
   const [side, setSide] = useState<FeatureSide>("need");
   const [slot, setSlot] = useState<FeatureSlot>("verse");
   const [start, setStart] = useState(0);
@@ -60,6 +64,9 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         title,
         fileUrl,
         price,
+        bpm,
+        musicalKey,
+        mood,
         side,
         slot,
         previewStart: start,
@@ -112,6 +119,21 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
           {clipSrc ? (
             <ClipPicker key={clipSrc} src={clipSrc} start={start} length={length} onStart={setStart} onLength={setLength} />
           ) : null}
+          <div className="beat-meta-fields">
+            <input inputMode="numeric" value={bpm} onChange={(event) => setBpm(event.target.value.replace(/[^\d]/g, "").slice(0, 3))} placeholder="bpm" aria-label="BPM" />
+            <select value={musicalKey} onChange={(event) => setMusicalKey(event.target.value)} aria-label="Key">
+              <option value="">key</option>
+              {BEAT_KEYS.map((key) => (
+                <option key={key}>{key}</option>
+              ))}
+            </select>
+            <select value={mood} onChange={(event) => setMood(event.target.value)} aria-label="Mood">
+              <option value="">mood</option>
+              {BEAT_MOODS.map((item) => (
+                <option key={item}>{item}</option>
+              ))}
+            </select>
+          </div>
         </>
       ) : (
         <>
@@ -164,10 +186,13 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
   const [error, setError] = useState("");
   const [done, setDone] = useState(item.inquired);
   const [busy, setBusy] = useState(false);
+  const [atSecond, setAtSecond] = useState(item.previewStart);
+  const [seekTo, setSeekTo] = useState<number | null>(null);
   const mine = me?.id === item.userId;
   const free = item.priceCents === null;
+  const lease = item.licenseType === "lease" || (!free && item.kind === "beat");
   const listenUrl = item.fileUrl || item.previewUrl;
-  const useWindow = Boolean(item.fileUrl);
+  const useWindow = Boolean(listenUrl);
   const sideLabel = item.project === "offer" ? "offering" : item.project === "need" ? "need" : "";
 
   async function send() {
@@ -194,7 +219,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
       <div className="flex items-start justify-between gap-3">
         <h3 className="min-w-0 truncate text-lg font-semibold tracking-tight">{item.title}</h3>
         <p className="shrink-0 text-sm font-semibold" style={{ color: free ? "var(--green)" : "var(--fg)" }}>
-          {money(item.priceCents)}
+          {free ? "Free" : `${money(item.priceCents)}${lease ? " lease" : ""}`}
         </p>
       </div>
       <p className="muted mt-1 flex items-center gap-2 text-xs">
@@ -204,10 +229,33 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
         {useWindow ? <span>· {item.clipSeconds}s</span> : null}
         {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
       </p>
+      {item.kind === "beat" ? (
+        <p className="beat-tags">
+          {item.bpm ? <span>{item.bpm} bpm</span> : null}
+          {item.musicalKey ? <span>{item.musicalKey}</span> : null}
+          {item.mood ? <span>{item.mood}</span> : null}
+          <span>{free ? "free" : "lease"}</span>
+        </p>
+      ) : null}
       {listenUrl && useWindow ? (
-        <ClipWindowPlayer src={listenUrl} start={item.previewStart} length={item.clipSeconds} />
+        <ClipWindowPlayer
+          src={listenUrl}
+          start={item.previewStart}
+          length={item.clipSeconds}
+          seekTo={seekTo}
+          onClock={setAtSecond}
+        />
       ) : listenUrl ? (
         <audio className="mt-4 w-full" src={listenUrl} controls preload="metadata" />
+      ) : null}
+      {item.kind === "beat" ? (
+        <TimedNotes
+          comments={item.comments ?? []}
+          me={me}
+          atSecond={atSecond}
+          endpoint={`/api/listings/${item.id}/comments`}
+          onSeek={(seconds) => setSeekTo(seconds)}
+        />
       ) : null}
       {!mine && me && (
         <div className="mt-4">

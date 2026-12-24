@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useEffect } from "react";
 import { AudioLines, CalendarDays, Clapperboard, Compass, Drum, House, Menu, Mic, Plus, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
 import { BrandLockup } from "./Logo";
@@ -97,6 +98,9 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   const clips = pathname === "/clips";
   const film = clips || studio;
   const page = pageKey(pathname);
+  useEffect(() => {
+    document.querySelectorAll("details.more-menu[open]").forEach((menu) => menu.removeAttribute("open"));
+  }, [pathname]);
   if (studio) {
     return <div className="min-h-screen bg-black">{children}</div>;
   }
@@ -114,9 +118,14 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
             {viewer.profile ? "record" : "join"}
           </Link>
           {viewer.profile && (
-            <Link href="/inbox" className="btn btn-ghost mt-2">
-              requests
-            </Link>
+            <>
+              <Link href="/activity" className="btn btn-ghost mt-2">
+                activity
+              </Link>
+              <Link href="/inbox" className="btn btn-ghost mt-2">
+                requests
+              </Link>
+            </>
           )}
           {viewer.signedIn ? (
             <div className="mt-2 hidden md:block">
@@ -150,12 +159,20 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
                   aria-label="Close menu"
                   onClick={(event) => event.currentTarget.parentElement?.removeAttribute("open")}
                 />
-                <div className="more-panel">
+                <div
+                  className="more-panel"
+                  onClick={(event) => {
+                    if ((event.target as HTMLElement).closest("a")) {
+                      event.currentTarget.parentElement?.removeAttribute("open");
+                    }
+                  }}
+                >
                   <Link href="/beats">beats</Link>
                   <Link href="/discover">discover</Link>
                   <Link href="/shows">shows</Link>
                   {viewer.signedIn ? (
                     <>
+                      <Link href="/activity">activity</Link>
                       <Link href="/inbox">requests</Link>
                       <Link href="/setup">account</Link>
                       {viewer.isAdmin ? <Link href="/admin">admin</Link> : null}

@@ -199,17 +199,28 @@ export function ClipWindowPlayer({
   start,
   length,
   onPlay,
+  onClock,
+  seekTo,
 }: {
   src: string;
   start: number;
   length: number;
   onPlay?: () => void;
+  onClock?: (seconds: number) => void;
+  seekTo?: number | null;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [heard, setHeard] = useState(0);
   const maxHeard = useRef(0);
   const clip = Math.max(1, length);
   const done = heard >= clip - 0.25;
+
+  useEffect(() => {
+    const audio = audioRef.current;
+    if (!audio || seekTo == null) return;
+    audio.currentTime = Math.max(start, seekTo);
+    void audio.play().catch(() => undefined);
+  }, [seekTo, start]);
 
   useEffect(() => {
     const audio = audioRef.current;
@@ -224,6 +235,7 @@ export function ClipWindowPlayer({
       const seconds = Math.min(clip, Math.max(0, audio.currentTime - start));
       if (seconds > maxHeard.current) maxHeard.current = seconds;
       setHeard(maxHeard.current);
+      onClock?.(audio.currentTime);
     };
     audio.addEventListener("timeupdate", onTime);
     audio.addEventListener("seeking", onTime);
@@ -231,7 +243,7 @@ export function ClipWindowPlayer({
       audio.removeEventListener("timeupdate", onTime);
       audio.removeEventListener("seeking", onTime);
     };
-  }, [start, clip]);
+  }, [start, clip, onClock]);
 
   async function play() {
     onPlay?.();

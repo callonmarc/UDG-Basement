@@ -5,7 +5,7 @@ import { useState } from "react";
 import { FileDrop } from "./FileDrop";
 import { ErrorNote } from "./ui";
 import { SOCIALS } from "@/lib/media";
-import { PAYOUT_METHODS, ROLES, type Profile } from "@/lib/types";
+import { ONBOARD_ROLES, PAYOUT_METHODS, ROLES, type CreatorRole, type Profile } from "@/lib/types";
 
 export function SetupForm({ profile, heading }: { profile: Profile | null; heading: string }) {
   const router = useRouter();
@@ -13,6 +13,9 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
   const [busy, setBusy] = useState(false);
   const [method, setMethod] = useState(profile?.payoutMethod ?? "cashapp");
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl ?? "");
+  const [bannerUrl, setBannerUrl] = useState(profile?.bannerUrl ?? "");
+  const [role, setRole] = useState<CreatorRole | "">(profile?.role ?? "");
+  const [picked, setPicked] = useState(Boolean(profile?.onboarded));
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -25,7 +28,8 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
       body: JSON.stringify({
         displayName: form.get("displayName"),
         username: form.get("username"),
-        role: form.get("role"),
+        role: role || form.get("role"),
+        bannerUrl,
         bio: form.get("bio"),
         location: form.get("location"),
         genres: String(form.get("genres") ?? ""),
@@ -57,12 +61,39 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
     x_url: profile?.xUrl ?? "",
   };
 
+  if (!picked) {
+    return (
+      <div className="card">
+        <h2 className="text-xl font-semibold">who are you here as</h2>
+        <p className="muted mt-1 text-sm">your home feed follows this.</p>
+        <div className="role-pick">
+          {ONBOARD_ROLES.map((item) => (
+            <button
+              key={item}
+              type="button"
+              className="btn btn-ghost"
+              onClick={() => {
+                setRole(item);
+                setPicked(true);
+              }}
+            >
+              {item}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   return (
     <form onSubmit={onSubmit} className="card">
       <h2 className="text-xl font-semibold">{heading}</h2>
       <p className="muted mt-1 text-sm">pic, socials, how you get paid. we don&apos;t take cards.</p>
       <div className="mt-4">
         <FileDrop kind="image" label="profile picture" value={avatarUrl} onChange={setAvatarUrl} />
+      </div>
+      <div className="mt-3">
+        <FileDrop kind="image" label="profile banner" hint="wide photo for the top of your page" value={bannerUrl} previewShape="wide" onChange={setBannerUrl} />
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2">
         <label className="muted text-xs">
@@ -75,9 +106,9 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
         </label>
         <label className="muted text-xs">
           role
-          <select name="role" defaultValue={profile?.role ?? "Artist"} className="mt-1">
-            {ROLES.map((role) => (
-              <option key={role}>{role}</option>
+          <select name="role" value={role || "Artist"} onChange={(event) => setRole(event.target.value as CreatorRole)} className="mt-1">
+            {ROLES.map((item) => (
+              <option key={item}>{item}</option>
             ))}
           </select>
         </label>

@@ -2,12 +2,13 @@ import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { FeedbackCard, FeedbackComposer } from "@/components/Feedback";
 import { WorkTabs } from "@/components/WorkTabs";
 import { feedbackCredit, listFeedback } from "@/lib/queries";
+import { attachTrackComments } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 
 export default async function FeedbackPage() {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const tracks = await listFeedback(stage, viewer.profile?.id ?? null);
+  const tracks = await attachTrackComments(await listFeedback(stage, viewer.profile?.id ?? null));
   const credit = viewer.profile ? await feedbackCredit(viewer.profile.id) : null;
   return (
     <>

@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Avatar, accentOf } from "./ui";
+import { useState } from "react";
+import { Avatar } from "./ui";
 import { payoutLabel } from "@/lib/format";
 import { SOCIALS } from "@/lib/media";
 import type { Profile } from "@/lib/types";
@@ -18,6 +19,7 @@ export function ProfileHeader({
 }) {
   const router = useRouter();
   const mine = me?.id === user.id;
+  const [sent, setSent] = useState("");
 
   async function follow() {
     await fetch("/api/follow", {
@@ -28,9 +30,22 @@ export function ProfileHeader({
     router.refresh();
   }
 
+  async function collab(kind: "collab" | "beat") {
+    const res = await fetch("/api/collab", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ username: user.username, kind }),
+    });
+    if (res.ok) setSent(kind === "beat" ? "beat request sent" : "collab request sent");
+  }
+
   return (
     <section className="card overflow-hidden p-0">
-      <div className="h-3 w-full" style={{ background: accentOf(user.avatarHue) }} />
+      {user.bannerUrl ? (
+        <img src={user.bannerUrl} alt="" className="profile-banner" />
+      ) : (
+        <div className="profile-banner empty" />
+      )}
       <div className="p-4 sm:p-5">
         <div className="flex items-end gap-3">
           <Avatar profile={user} size={72} />
@@ -44,6 +59,17 @@ export function ProfileHeader({
             </button>
           ) : null}
         </div>
+        {!mine && me ? (
+          <div className="mt-3 flex flex-wrap gap-2">
+            <button type="button" className="btn btn-yellow" onClick={() => void collab("collab")}>
+              down to collab
+            </button>
+            <button type="button" className="btn btn-ghost" onClick={() => void collab("beat")}>
+              send me this beat
+            </button>
+            {sent ? <p className="muted self-center text-xs">{sent}</p> : null}
+          </div>
+        ) : null}
         <h1 className="mt-4 text-2xl font-semibold tracking-tight">{user.displayName}</h1>
         <p className="muted mt-1 text-sm">
           @{user.username} · {user.role}
@@ -77,6 +103,7 @@ export function ProfileHeader({
             <Link href="/beats">beats</Link>
             <Link href="/shows">shows</Link>
             <Link href="/discover">discover</Link>
+            <Link href="/activity">activity</Link>
             <Link href="/inbox">requests</Link>
           </div>
         )}

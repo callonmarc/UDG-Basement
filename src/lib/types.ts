@@ -1,4 +1,7 @@
-export const ROLES = ["Artist", "Producer", "Songwriter", "Engineer", "DJ"] as const;
+export const ROLES = ["Artist", "Producer", "Fan", "Songwriter", "Engineer", "DJ"] as const;
+export const ONBOARD_ROLES = ["Artist", "Producer", "Fan"] as const;
+export const BEAT_MOODS = ["dark", "chill", "hype", "sad", "bounce", "dreamy", "hard"] as const;
+export const BEAT_KEYS = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B", "Cm", "C#m", "Dm", "D#m", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "A#m", "Bm"] as const;
 export type CreatorRole = (typeof ROLES)[number];
 
 export const PAYOUT_METHODS = [
@@ -35,6 +38,10 @@ export type Profile = {
   genres: string[];
   avatarHue: number;
   avatarUrl: string;
+  bannerUrl: string;
+  lat: number | null;
+  lng: number | null;
+  onboarded: boolean;
   payoutMethod: PayoutMethod;
   payoutHandle: string;
   instagram: string;
@@ -84,6 +91,7 @@ export type Listing = {
   bpm: number | null;
   musicalKey: string | null;
   licenseType: string | null;
+  mood: string;
   previewUrl: string | null;
   fileUrl: string | null;
   previewStart: number;
@@ -92,6 +100,16 @@ export type Listing = {
   createdAt: string;
   author: Profile;
   inquired: boolean;
+  comments: TimedComment[];
+};
+
+export type TimedComment = {
+  id: string;
+  userId: string;
+  body: string;
+  atSecond: number;
+  createdAt: string;
+  author: Profile;
 };
 
 export type FeedbackTrack = {
@@ -108,6 +126,7 @@ export type FeedbackTrack = {
   reviewed: boolean;
   listening: boolean;
   reviews: FeedbackReview[];
+  comments: TimedComment[];
 };
 
 export type FeedbackReview = {
@@ -127,6 +146,32 @@ export type Inquiry = {
   note: string;
   createdAt: string;
   buyer: Profile;
+};
+
+export type Show = {
+  id: string;
+  userId: string;
+  title: string;
+  flyerUrl: string;
+  city: string;
+  venue: string;
+  startsAt: string;
+  lat: number | null;
+  lng: number | null;
+  createdAt: string;
+  author: Profile;
+  rsvpCount: number;
+  going: boolean;
+  miles: number | null;
+};
+
+export type ActivityItem = {
+  id: string;
+  kind: "follow" | "like" | "comment" | "collab" | "beat" | "rsvp" | "request";
+  text: string;
+  href: string;
+  createdAt: string;
+  actor: Profile;
 };
 
 export type Viewer = {

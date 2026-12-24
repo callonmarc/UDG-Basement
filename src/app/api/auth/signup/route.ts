@@ -40,6 +40,7 @@ export async function POST(request: Request) {
     genres: [],
     payoutMethod: "dm",
     payoutHandle: "",
+    onboarded: false,
   });
   const sessionId = await createSession(account.id, SESSION_DAYS);
   (await cookies()).set(SESSION_COOKIE, sessionId, sessionCookieOptions());

@@ -5,7 +5,7 @@ import { pageViewer } from "@/lib/session";
 
 export default async function JoinPage() {
   const viewer = await pageViewer();
-  if (viewer.signedIn) redirect(viewer.profile ? "/" : "/setup");
+  if (viewer.signedIn) redirect(viewer.needsSetup ? "/setup" : "/");
   return (
     <>
       <TopBar title="join" subtitle="make an account. this is yours." />
