@@ -31,7 +31,7 @@ export type Take = Omit<Shot, "id"> & {
 };
 
 /** An effect on the finished clip. No end means it stays on. */
-export type ClipEffect = { id: string; key: EditFxKey; amount: number; from: number; to: number | null };
+export type ClipEffect = { id: string; key: EditFxKey; amount: number; from: number; to: number | null; color: string };
 
 export type SongHit = { at: number; strength: number };
 
@@ -216,16 +216,23 @@ export function cutOut(takes: Take[], index: number, tied: boolean): Take[] {
   );
 }
 
+/** Trimming can leave the clip shorter than something's own time, so it moves back inside. */
+export function fitSpan(from: number, to: number | null, total: number) {
+  const start = Math.min(from, Math.max(0, total - LEAST));
+  return { from: start, to: to === null || to >= total - 0.02 ? null : Math.max(start + LEAST, to) };
+}
+
 /** Effects are set on the finished clip, but each piece draws its own. */
 export function spreadEffects(takes: Take[], effects: ClipEffect[]): Take[] {
   const total = clipTimeAt(takes, takes.length);
+  const placed = effects.map((item) => ({ ...item, ...fitSpan(item.from, item.to, total) }));
   return takes.map((take, index) => {
     const from = clipTimeAt(takes, index);
     const to = from + takePlay(take);
     const inside = (time: number) => take.start + (time - from) * take.speed;
     return {
       ...take,
-      fx: effects
+      fx: placed
         .filter((item) => item.from < to && (item.to ?? total) > from)
         .map((item) => ({
           id: item.id,

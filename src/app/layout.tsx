@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
+import { LetterPaint } from "@/components/LetterPaint";
 import { pageViewer } from "@/lib/session";
 
 export const metadata: Metadata = {
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     <html lang="en">
       <body>
         <AppShell viewer={viewer}>{children}</AppShell>
+        <LetterPaint />
       </body>
     </html>
   );

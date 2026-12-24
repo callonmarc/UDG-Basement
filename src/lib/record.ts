@@ -1,4 +1,4 @@
-import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip, textAt, type ClipText } from "./fx";
+import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip, spanAmount, textAt, type ClipText } from "./fx";
 import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import type { Look } from "./looks";
@@ -385,6 +385,8 @@ export async function bakeClip(input: {
   }[];
   look: Look;
   intensity: number;
+  /** The part of the clip the filter is on for. */
+  lookSpan: { from: number; to: number | null };
   text: ClipText;
   edit?: EditFx;
   reverse?: boolean;
@@ -503,7 +505,7 @@ export async function bakeClip(input: {
       nextMirror: Boolean(upcoming?.mirror),
       nextZoom: zoomAt(upcoming?.zooms, nextVideo.currentTime),
       look: input.look,
-      intensity: input.intensity,
+      intensity: input.intensity * spanAmount(input.lookSpan.from, input.lookSpan.to, time),
       text: textAt(input.text, time),
       edit: fx ? fxAt(fx, video.currentTime) : input.edit,
       instant: true,

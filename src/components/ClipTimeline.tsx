@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { Fragment, useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 import { clock } from "@/lib/format";
 import { Filmstrip } from "./Filmstrip";
 
@@ -16,9 +16,30 @@ export type TimelinePart = {
   label: string;
 };
 
+/** One bar under the clip: an effect, the filter, the words or the song. */
+export type Layer = {
+  id: string;
+  name: string;
+  color: string;
+  from: number;
+  to: number;
+  /** The song runs under everything, so it can be tapped but not moved. */
+  still?: boolean;
+};
+
+export type CutMark = { index: number; on: boolean; active: boolean };
+
+const SNAP = 7;
+const LEAST = 0.3;
+
 const lengthOf = (part: TimelinePart) => part.span / (part.speed || 1);
 
-/** The whole clip in one strip. Tap to jump there, drag the ends of the picked part to trim it. */
+function fine(seconds: number) {
+  const tenths = Math.round(seconds * 10);
+  return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
+}
+
+/** The clip on top and everything stacked on it below, all against the same clock. */
 export function ClipTimeline({
   parts,
   active,
@@ -28,18 +49,36 @@ export function ClipTimeline({
   onJump,
   onMove,
   onTrim,
+  layers,
+  picked,
+  onLayer,
+  onSpan,
+  cuts,
+  onCut,
+  onSeek,
 }: {
   parts: TimelinePart[];
   active: number;
   playing: number;
   videoRef: RefObject<HTMLVideoElement | null>;
-  timeRef: RefObject<HTMLElement | null>;
+  timeRef?: RefObject<HTMLElement | null>;
   onJump: (index: number, time: number) => void;
   /** Left out in a music video, where moving a part would take it off the song. */
   onMove?: (from: number, to: number) => void;
   /** `by` is in seconds since the drag began. */
-  onTrim: (edge: "start" | "end", by: number, step: "begin" | "drag" | "end") => void;
+  onTrim?: (edge: "start" | "end", by: number, step: "begin" | "drag" | "end") => void;
+  layers: Layer[];
+  picked: string;
+  onLayer: (id: string) => void;
+  onSpan: (id: string, from: number, to: number, step: "begin" | "drag" | "end") => void;
+  cuts: CutMark[];
+  onCut: (index: number) => void;
+  onSeek: (time: number) => void;
 }) {
+  const lanes = useRef<HTMLDivElement>(null);
+  const seeking = useRef<number | null>(null);
+  const now = useRef(0);
+  const [moving, setMoving] = useState("");
   const row = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLElement>(null);
   const [drop, setDrop] = useState<{ from: number; to: number; x: number } | null>(null);
@@ -47,23 +86,37 @@ export function ClipTimeline({
   const [held, setHeld] = useState<{ edge: "start" | "end"; total: number } | null>(null);
   const total = parts.reduce((sum, part) => sum + lengthOf(part), 0);
   const spare = held ? Math.max(0, held.total - total) : 0;
+  const scale = Math.max(0.1, total + spare);
+  const startOf = (index: number) => parts.slice(0, index).reduce((sum, part) => sum + lengthOf(part), 0);
+  // The hole left by a trim sits beside the part, so everything after it is shifted.
+  const hole = held ? startOf(held.edge === "start" ? active : active + 1) : Infinity;
+  const spot = (time: number) => ((time + (spare > 0 && time >= hole - 0.001 ? spare : 0)) / scale) * 100;
 
   useEffect(() => {
     let raf = 0;
     const tick = () => {
       const part = parts[playing];
-      const block = row.current?.querySelectorAll<HTMLElement>(".clip-part")[playing];
-      if (part && block) {
+      if (part && head.current) {
         const heard = Math.min(1, Math.max(0, ((videoRef.current?.currentTime ?? 0) - part.start) / part.span));
-        const before = parts.slice(0, playing).reduce((sum, item) => sum + lengthOf(item), 0);
-        if (head.current) head.current.style.transform = `translateX(${block.offsetLeft + heard * block.offsetWidth}px)`;
-        if (timeRef.current) timeRef.current.textContent = `${clock(before + heard * lengthOf(part))} / ${clock(total)}`;
+        now.current = seeking.current ?? startOf(playing) + heard * lengthOf(part);
+        head.current.style.left = `${spot(now.current)}%`;
+        if (timeRef?.current) timeRef.current.textContent = `${clock(now.current)} / ${clock(total)}`;
       }
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
-  }, [parts, playing, total, timeRef, videoRef]);
+  });
+
+  // A long stack scrolls, so bring the picked bar into view.
+  useEffect(() => {
+    const box = lanes.current;
+    const lane = picked ? box?.querySelector<HTMLElement>(`[data-layer="${CSS.escape(picked)}"]`) : null;
+    if (!box || !lane) return;
+    const top = lane.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+    if (top < box.scrollTop) box.scrollTop = top;
+    else if (top + lane.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = top + lane.offsetHeight - box.clientHeight;
+  }, [picked, layers.length]);
 
   function press(event: React.PointerEvent<HTMLButtonElement>, index: number) {
     const block = event.currentTarget.parentElement;
@@ -100,8 +153,8 @@ export function ClipTimeline({
       }
       const box = block.getBoundingClientRect();
       const part = parts[index];
-      const spot = Math.min(0.98, Math.max(0, (next.clientX - box.left) / box.width));
-      onJump(index, part.start + spot * part.span);
+      const inside = Math.min(0.98, Math.max(0, (next.clientX - box.left) / box.width));
+      onJump(index, part.start + inside * part.span);
     };
     const cancel = (next: PointerEvent) => {
       if (next.pointerId === pointer) finish();
@@ -121,11 +174,11 @@ export function ClipTimeline({
     const perPixel = lengthOf(parts[active]) / Math.max(1, block.offsetWidth);
     let by = 0;
     setHeld({ edge, total });
-    onTrim(edge, 0, "begin");
+    onTrim?.(edge, 0, "begin");
     const move = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
       by = (next.clientX - startX) * perPixel;
-      onTrim(edge, by, "drag");
+      onTrim?.(edge, by, "drag");
     };
     const stop = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
@@ -133,22 +186,132 @@ export function ClipTimeline({
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
       setHeld(null);
-      onTrim(edge, by, "end");
+      onTrim?.(edge, by, "end");
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
     window.addEventListener("pointercancel", stop);
   }
 
-  const gap = spare > 0 ? <i style={{ flex: `${spare} 1 0` }} aria-hidden /> : null;
+  function follow(event: React.PointerEvent, move: (dx: number, x: number) => void, done: (tapped: boolean) => void) {
+    const pointer = event.pointerId;
+    const startX = event.clientX;
+    let far = false;
+    const onMovePointer = (next: PointerEvent) => {
+      if (next.pointerId !== pointer) return;
+      const dx = next.clientX - startX;
+      if (Math.abs(dx) > 4) far = true;
+      if (far) move(dx, next.clientX);
+    };
+    const stop = (next: PointerEvent) => {
+      if (next.pointerId !== pointer) return;
+      window.removeEventListener("pointermove", onMovePointer);
+      window.removeEventListener("pointerup", stop);
+      window.removeEventListener("pointercancel", stop);
+      done(!far && next.type === "pointerup");
+    };
+    window.addEventListener("pointermove", onMovePointer);
+    window.addEventListener("pointerup", stop);
+    window.addEventListener("pointercancel", stop);
+  }
+
+  /** Moves a bar or pulls one end. It clicks onto cuts, the playhead and the ends of the clip. */
+  function grab(event: React.PointerEvent, layer: Layer, mode: "from" | "to" | "move") {
+    event.stopPropagation();
+    const width = row.current?.offsetWidth ?? 0;
+    if (!width) return;
+    if (layer.still) {
+      follow(event, () => undefined, (tapped) => tapped && onLayer(layer.id));
+      return;
+    }
+    const perPixel = total / width;
+    const stops = [0, total, now.current, ...parts.map((_, index) => startOf(index))];
+    const snap = (time: number) => {
+      const near = stops.reduce((best, stop) => (Math.abs(stop - time) < Math.abs(best - time) ? stop : best));
+      return Math.abs(near - time) < SNAP * perPixel ? near : time;
+    };
+    const long = layer.to - layer.from;
+    let from = layer.from;
+    let to = layer.to;
+    let begun = false;
+    follow(
+      event,
+      (dx) => {
+        if (!begun) {
+          begun = true;
+          setMoving(layer.id);
+          onSpan(layer.id, from, to, "begin");
+        }
+        const by = dx * perPixel;
+        if (mode === "from") from = Math.min(to - LEAST, Math.max(0, snap(layer.from + by)));
+        else if (mode === "to") to = Math.max(from + LEAST, Math.min(total, snap(layer.to + by)));
+        else {
+          const want = layer.from + by;
+          const front = snap(want);
+          const back = snap(want + long) - long;
+          from = Math.max(0, Math.min(total - long, front !== want ? front : back));
+          to = from + long;
+        }
+        onSpan(layer.id, from, to, "drag");
+      },
+      (tapped) => {
+        setMoving("");
+        if (begun) onSpan(layer.id, from, to, "end");
+        else if (tapped && mode === "move") onLayer(layer.id);
+      },
+    );
+  }
+
+  function nudge(event: React.KeyboardEvent, layer: Layer) {
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      onLayer(layer.id);
+    }
+    const step = event.key === "ArrowLeft" ? -0.1 : event.key === "ArrowRight" ? 0.1 : 0;
+    if (!step || layer.still) return;
+    event.preventDefault();
+    const from = Math.max(0, Math.min(total - (layer.to - layer.from), layer.from + step));
+    onSpan(layer.id, layer.from, layer.to, "begin");
+    onSpan(layer.id, from, from + layer.to - layer.from, "end");
+  }
+
+  function seek(event: React.PointerEvent) {
+    const box = row.current?.getBoundingClientRect();
+    if (!box?.width) return;
+    const at = (x: number) => Math.min(total, Math.max(0, ((x - box.left) / box.width) * total));
+    seeking.current = at(event.clientX);
+    follow(
+      event,
+      (_, x) => {
+        seeking.current = at(x);
+      },
+      () => {
+        const time = seeking.current ?? 0;
+        seeking.current = null;
+        onSeek(time);
+      },
+    );
+  }
+
+  const every = total <= 9 ? 1 : total <= 20 ? 2 : 5;
+  const ticks = Array.from({ length: Math.floor((total - every * 0.35) / every) + 1 }, (_, i) => i * every);
+  const gap = spare > 0 ? <i style={{ flex: `${spare * 100} 1 0` }} aria-hidden /> : null;
   return (
+    <div className="tray" data-plain>
+      <div className="tray-ruler" onPointerDown={seek} aria-hidden>
+        {ticks.map((time) => (
+          <span key={time} style={{ left: `${spot(time)}%` }}>
+            {clock(time)}
+          </span>
+        ))}
+      </div>
     <div ref={row} className="clip-parts">
       {parts.map((part, index) => (
         <Fragment key={part.id}>
           {held?.edge === "start" && index === active ? gap : null}
           <div
-            className={`clip-part ${index === active ? "on" : ""} ${drop?.from === index ? "held" : ""}`}
-            style={{ flexGrow: Math.max(0.1, lengthOf(part)) }}
+            className={`clip-part ${onTrim && index === active ? "on" : ""} ${drop?.from === index ? "held" : ""}`}
+            style={{ flexGrow: Math.max(0.1, lengthOf(part)) * 100 }}
           >
             <button
               type="button"
@@ -176,7 +339,7 @@ export function ClipTimeline({
               </span>
               {part.label ? <b>{part.label}</b> : null}
             </button>
-            {index === active ? (
+            {onTrim && index === active ? (
               <>
                 <button type="button" className="clip-grab start" aria-label="Trim start" onPointerDown={(event) => pull(event, "start")} />
                 <button type="button" className="clip-grab end" aria-label="Trim end" onPointerDown={(event) => pull(event, "end")} />
@@ -187,66 +350,54 @@ export function ClipTimeline({
         </Fragment>
       ))}
       {drop && drop.to !== drop.from ? <i className="clip-drop" style={{ left: drop.x }} aria-hidden /> : null}
-      <i ref={head} className="clip-head" aria-hidden />
+      {cuts.map((cut) => (
+        <button
+          type="button"
+          key={cut.index}
+          className={`tray-cut ${cut.on ? "on" : ""} ${cut.active ? "active" : ""}`}
+          style={{ left: `${spot(startOf(cut.index + 1))}%` }}
+          aria-label={`Cut ${cut.index + 1}`}
+          onClick={() => onCut(cut.index)}
+        />
+      ))}
     </div>
-  );
-}
-
-/** When some text or an effect shows, out of the whole clip. */
-export function TimeRange({
-  total,
-  from,
-  to,
-  onChange,
-}: {
-  total: number;
-  from: number;
-  to: number;
-  onChange: (from: number, to: number) => void;
-}) {
-  const track = useRef<HTMLDivElement>(null);
-
-  function press(event: React.PointerEvent, mode: "from" | "to" | "move") {
-    event.preventDefault();
-    event.stopPropagation();
-    const box = track.current?.getBoundingClientRect();
-    if (!box?.width) return;
-    const startX = event.clientX;
-    const least = Math.min(0.3, total);
-    const move = (next: PointerEvent) => {
-      const by = ((next.clientX - startX) / box.width) * total;
-      if (mode === "from") onChange(Math.min(to - least, Math.max(0, from + by)), to);
-      else if (mode === "to") onChange(from, Math.max(from + least, Math.min(total, to + by)));
-      else {
-        const start = Math.min(total - (to - from), Math.max(0, from + by));
-        onChange(start, start + (to - from));
-      }
-    };
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      window.removeEventListener("pointercancel", stop);
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-    window.addEventListener("pointercancel", stop);
-  }
-
-  return (
-    <div>
-      <div ref={track} className="take-trim-track text-range">
-        <i
-          className="take-trim-window"
-          style={{ left: `${(from / total) * 100}%`, width: `${((to - from) / total) * 100}%` }}
-          onPointerDown={(event) => press(event, "move")}
-        >
-          <button type="button" className="take-trim-handle start" aria-label="Starts" onPointerDown={(event) => press(event, "from")} />
-          <button type="button" className="take-trim-handle end" aria-label="Ends" onPointerDown={(event) => press(event, "to")} />
-        </i>
+      {layers.length > 0 ? (
+        <div ref={lanes} className="tray-lanes">
+          {layers.map((layer) => {
+            const left = spot(layer.from);
+            const wide = spot(layer.to) - left;
+            const place = wide > (moving === layer.id ? 48 : 26) ? "in" : left + wide < 62 ? "after" : "before";
+            return (
+              <div key={layer.id} className="tray-lane" data-layer={layer.id}>
+                <div
+                  className={`tray-bar ${place} ${picked === layer.id ? "on" : ""} ${layer.still ? "still" : ""}`}
+                  style={{ left: `${left}%`, width: `${wide}%`, ["--bar" as keyof CSSProperties]: layer.color }}
+                >
+                  <button
+                    type="button"
+                    className="tray-bar-body"
+                    aria-label={`${layer.name}, ${fine(layer.from)} to ${fine(layer.to)}`}
+                    aria-pressed={picked === layer.id}
+                    onPointerDown={(event) => grab(event, layer, "move")}
+                    onKeyDown={(event) => nudge(event, layer)}
+                  >
+                    <span>{moving === layer.id ? `${fine(layer.from)} – ${fine(layer.to)}` : layer.name}</span>
+                  </button>
+                  {picked === layer.id && !layer.still ? (
+                    <>
+                      <button type="button" className="tray-end from" aria-label="Starts" onPointerDown={(event) => grab(event, layer, "from")} />
+                      <button type="button" className="tray-end to" aria-label="Ends" onPointerDown={(event) => grab(event, layer, "to")} />
+                    </>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      ) : null}
+      <div className="tray-over" aria-hidden>
+        <i ref={head} className="clip-head" />
       </div>
-      <p className="muted mt-1 text-center text-xs">
-        shows {clock(from)} – {clock(to)}
-      </p>
     </div>
   );
 }

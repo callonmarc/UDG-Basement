@@ -137,7 +137,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
 
   function onSwipeStart(event: React.PointerEvent) {
     if (studio || window.matchMedia("(min-width: 768px)").matches) return;
-    if ((event.target as HTMLElement).closest("input, textarea, select, .take-trim, .fx-timeline, .clip-track, .mini-player")) return;
+    if ((event.target as HTMLElement).closest("input, textarea, select, .mini-player")) return;
     const nav = event.currentTarget instanceof HTMLElement && event.currentTarget.classList.contains("mobile-nav");
     swipe.current = { x: event.clientX, y: event.clientY, axis: null, nav };
     swiped.current = false;
