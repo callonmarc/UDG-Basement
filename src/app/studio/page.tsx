@@ -7,7 +7,7 @@ export default async function StudioPage() {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
   const beats = viewer.profile ? await listListings(stage, "beat", viewer.profile.id) : [];
-  if (!viewer.profile) {
+  if (!viewer.profile || viewer.needsSetup) {
     return (
       <div className="p-4">
         <JoinBanner signedIn={viewer.signedIn} />

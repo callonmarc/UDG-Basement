@@ -15,7 +15,7 @@ export function toViewer(actor: Actor, profile: Profile | null): Viewer {
     signedIn: true,
     simulated: actor.simulated,
     name: actor.name,
-    needsSetup: !profile,
+    needsSetup: !profile || !profile.onboarded,
     isAdmin: actor.isAdmin,
     profile,
   };

@@ -19,6 +19,6 @@ export async function requireProfile(
     }
   }
   const profile = await profileForActor(actor);
-  if (!profile) return json({ error: "Finish setting up your account first.", needsSetup: true }, 403);
+  if (!profile || !profile.onboarded) return json({ error: "Finish setting up your account first.", needsSetup: true }, 403);
   return { actor, profile };
 }

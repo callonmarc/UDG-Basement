@@ -27,6 +27,10 @@ type ProfileRow = {
   genres: string[] | string;
   avatar_hue: number;
   avatar_url?: string;
+  banner_url?: string;
+  lat?: number | string | null;
+  lng?: number | string | null;
+  onboarded?: boolean | null;
   payout_method: string;
   payout_handle: string;
   instagram?: string;
@@ -66,6 +70,10 @@ function mapProfile(row: ProfileRow): Profile {
     genres: genresOf(row.genres),
     avatarHue: Number(row.avatar_hue) || 140,
     avatarUrl: row.avatar_url ?? "",
+    bannerUrl: row.banner_url ?? "",
+    lat: row.lat === null || row.lat === undefined || row.lat === "" ? null : Number(row.lat),
+    lng: row.lng === null || row.lng === undefined || row.lng === "" ? null : Number(row.lng),
+    onboarded: row.onboarded !== false,
     payoutMethod: (PAYOUT_METHODS.some((item) => item.id === row.payout_method)
       ? row.payout_method
       : "dm") as PayoutMethod,
@@ -81,7 +89,7 @@ function mapProfile(row: ProfileRow): Profile {
   };
 }
 
-const PROFILE_SELECT = `id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, avatar_url, payout_method, payout_handle, instagram, tiktok, youtube, soundcloud, x_url, created_at`;
+const PROFILE_SELECT = `id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, avatar_url, banner_url, lat, lng, onboarded, payout_method, payout_handle, instagram, tiktok, youtube, soundcloud, x_url, created_at`;
 
 function visibleProfile(profile: Profile, viewerId: string | null): Profile {
   if (viewerId && profile.id === viewerId) return profile;
@@ -153,6 +161,10 @@ export async function upsertProfile(input: {
   payoutMethod: PayoutMethod;
   payoutHandle: string;
   avatarUrl?: string;
+  bannerUrl?: string;
+  lat?: number | null;
+  lng?: number | null;
+  onboarded?: boolean;
   instagram?: string;
   tiktok?: string;
   youtube?: string;
@@ -170,6 +182,10 @@ export async function upsertProfile(input: {
   }
   const hue = input.existing?.avatarHue ?? 20 + Math.abs(hash(input.identitySub)) % 320;
   const avatarUrl = (input.avatarUrl ?? input.existing?.avatarUrl ?? "").slice(0, 800);
+  const bannerUrl = (input.bannerUrl ?? input.existing?.bannerUrl ?? "").slice(0, 800);
+  const lat = input.lat === undefined ? (input.existing?.lat ?? null) : input.lat;
+  const lng = input.lng === undefined ? (input.existing?.lng ?? null) : input.lng;
+  const onboarded = input.onboarded ?? input.existing?.onboarded ?? true;
   const instagram = (input.instagram ?? input.existing?.instagram ?? "").slice(0, 200);
   const tiktok = (input.tiktok ?? input.existing?.tiktok ?? "").slice(0, 200);
   const youtube = (input.youtube ?? input.existing?.youtube ?? "").slice(0, 200);
@@ -179,8 +195,8 @@ export async function upsertProfile(input: {
     const rows = await sql<ProfileRow>(
       `update profiles set username = $1, display_name = $2, role = $3, bio = $4, location = $5,
         genres = $6, payout_method = $7, payout_handle = $8, avatar_url = $9, instagram = $10,
-        tiktok = $11, youtube = $12, soundcloud = $13, x_url = $14
-       where id = $15
+        tiktok = $11, youtube = $12, soundcloud = $13, x_url = $14, banner_url = $15, lat = $16, lng = $17, onboarded = $18
+       where id = $19
        returning ${PROFILE_SELECT}`,
       [
         username,
@@ -197,6 +213,10 @@ export async function upsertProfile(input: {
         youtube,
         soundcloud,
         xUrl,
+        bannerUrl,
+        lat,
+        lng,
+        onboarded,
         input.existing.id,
       ],
     );
@@ -210,8 +230,8 @@ export async function upsertProfile(input: {
   }
   const id = randomUUID();
   const rows = await sql<ProfileRow>(
-    `insert into profiles (id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle, avatar_url, instagram, tiktok, youtube, soundcloud, x_url)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
+    `insert into profiles (id, identity_sub, stage, username, display_name, role, bio, location, genres, avatar_hue, payout_method, payout_handle, avatar_url, instagram, tiktok, youtube, soundcloud, x_url, banner_url, lat, lng, onboarded)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
      returning ${PROFILE_SELECT}`,
     [
       id,
@@ -232,6 +252,10 @@ export async function upsertProfile(input: {
       youtube,
       soundcloud,
       xUrl,
+      bannerUrl,
+      lat,
+      lng,
+      onboarded,
     ],
   );
   return mapProfile(rows[0]);
@@ -422,6 +446,7 @@ type ListingRow = ProfileRow & {
   bpm: number | null;
   musical_key: string | null;
   license_type: string | null;
+  mood?: string | null;
   preview_url: string | null;
   file_url: string | null;
   preview_start?: number | null;
@@ -444,6 +469,7 @@ function mapListing(row: ListingRow): Listing {
     bpm: row.bpm === null || row.bpm === undefined ? null : Number(row.bpm),
     musicalKey: row.musical_key,
     licenseType: row.license_type,
+    mood: row.mood ?? "",
     previewUrl: row.preview_url,
     fileUrl: row.file_url,
     previewStart: Number(row.preview_start) || 0,
@@ -452,6 +478,7 @@ function mapListing(row: ListingRow): Listing {
     createdAt: iso(row.listing_created),
     author: mapProfile(row),
     inquired: Boolean(row.inquired),
+    comments: [],
   };
 }
 
@@ -462,7 +489,7 @@ export async function listListings(
 ): Promise<Listing[]> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
-      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.mood, l.preview_url, l.file_url,
       l.preview_start, l.clip_seconds, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
@@ -480,7 +507,7 @@ export async function listListings(
 export async function getListing(id: string, viewerId: string | null): Promise<Listing | null> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
-      l.price_cents, l.bpm, l.musical_key, l.license_type, l.preview_url, l.file_url,
+      l.price_cents, l.bpm, l.musical_key, l.license_type, l.mood, l.preview_url, l.file_url,
       l.preview_start, l.clip_seconds, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
@@ -506,6 +533,7 @@ export async function createListing(input: {
   bpm: number | null;
   musicalKey: string | null;
   licenseType: string | null;
+  mood: string;
   previewUrl: string | null;
   fileUrl: string | null;
   previewStart: number;
@@ -513,8 +541,8 @@ export async function createListing(input: {
   availability: string;
 }): Promise<void> {
   await sql(
-    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, preview_url, availability, file_url, preview_start, clip_seconds)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)`,
+    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, mood, preview_url, availability, file_url, preview_start, clip_seconds)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
     [
       randomUUID(),
       input.userId,
@@ -528,6 +556,7 @@ export async function createListing(input: {
       input.bpm,
       input.musicalKey,
       input.licenseType,
+      input.mood,
       input.previewUrl,
       input.availability,
       input.fileUrl,
@@ -654,6 +683,7 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
     reviewed: Boolean(row.reviewed),
     listening: Boolean(row.listening),
     reviews: [] as FeedbackReview[],
+    comments: [],
   }));
   if (tracks.length === 0) return tracks;
   const reviews = await sql<

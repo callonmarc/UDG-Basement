@@ -27,10 +27,10 @@ export default async function SetupPage() {
   return (
     <>
       <TopBar
-        title={viewer.profile ? "settings" : "account"}
-        subtitle="name, role, how you get paid."
+        title={viewer.profile?.onboarded ? "settings" : "account"}
+        subtitle={viewer.profile?.onboarded ? "name, role, how you get paid." : "artist, producer, or fan first."}
       />
-      <SetupForm profile={viewer.profile} heading={viewer.profile ? "your page" : "set it up"} />
+      <SetupForm profile={viewer.profile} heading={viewer.profile?.onboarded ? "your page" : "set it up"} />
       <SignOut />
     </>
   );

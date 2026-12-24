@@ -2,6 +2,7 @@ import { ProfileHeader } from "@/components/Profile";
 import { PostCard } from "@/components/Social";
 import { ListingCard } from "@/components/Marketplace";
 import { findProfileByUsername, isFollowing, listListings, listPosts } from "@/lib/queries";
+import { attachListingComments } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
 import { notFound } from "next/navigation";
 
@@ -20,8 +21,9 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
   const features = (await listListings(stage, "feature", viewer.profile?.id ?? null)).filter(
     (item) => item.userId === user.id,
   );
-  const beats = (await listListings(stage, "beat", viewer.profile?.id ?? null)).filter(
-    (item) => item.userId === user.id,
+  const beats = await attachListingComments(
+    (await listListings(stage, "beat", viewer.profile?.id ?? null)).filter((item) => item.userId === user.id),
+    viewer.profile?.id ?? null,
   );
   return (
     <div className="space-y-4">

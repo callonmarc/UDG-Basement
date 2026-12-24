@@ -7,6 +7,7 @@ import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { timeAgo } from "@/lib/format";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
+import { TimedNotes } from "./TimedNotes";
 
 function stem(fileName: string) {
   return fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
@@ -100,6 +101,8 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
   const [busy, setBusy] = useState(false);
   const mine = me?.id === item.userId;
   const clip = item.clipSeconds === 30 ? 30 : 20;
+  const [atSecond, setAtSecond] = useState(item.startSecond);
+  const [seekTo, setSeekTo] = useState<number | null>(null);
 
   async function play() {
     if (!me || mine) return;
@@ -138,10 +141,19 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
         src={item.audioUrl}
         start={item.startSecond}
         length={clip}
+        seekTo={seekTo}
+        onClock={setAtSecond}
         onPlay={() => {
           void play();
           setTimeout(() => setUnlocked(true), Math.max(8, clip - 2) * 1000);
         }}
+      />
+      <TimedNotes
+        comments={item.comments ?? []}
+        me={me}
+        atSecond={atSecond}
+        endpoint={`/api/feedback/${item.id}/comments`}
+        onSeek={(seconds) => setSeekTo(seconds)}
       />
       {mine ? (
         <div className="mt-4 space-y-2">
