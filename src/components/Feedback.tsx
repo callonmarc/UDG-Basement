@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength } from "./ClipPicker";
+import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { FileDrop } from "./FileDrop";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { timeAgo } from "@/lib/format";
@@ -102,7 +102,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
   const mine = me?.id === item.userId;
   const clip = item.clipSeconds === 30 ? 30 : 20;
   const [atSecond, setAtSecond] = useState(item.startSecond);
-  const [seekTo, setSeekTo] = useState<number | null>(null);
+  const [seekTo, setSeekTo] = useState<ClipSeek | null>(null);
 
   async function play() {
     if (!me || mine) return;
@@ -153,7 +153,7 @@ export function FeedbackCard({ item, me }: { item: FeedbackTrack; me: Profile | 
         me={me}
         atSecond={atSecond}
         endpoint={`/api/feedback/${item.id}/comments`}
-        onSeek={(seconds) => setSeekTo(seconds)}
+        onSeek={(seconds) => setSeekTo({ at: seconds })}
       />
       {mine ? (
         <div className="mt-4 space-y-2">

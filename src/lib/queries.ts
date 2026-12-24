@@ -131,12 +131,31 @@ export async function listProfiles(stage: string): Promise<Profile[]> {
   return rows.map((row) => visibleProfile(mapProfile(row), null));
 }
 
+function isAdminAccount(accountId: string | null | undefined): boolean {
+  const adminId = process.env.ADMIN_ACCOUNT_ID?.trim() ?? "";
+  return adminId !== "" && accountId === adminId;
+}
+
+/** ADMIN_USERNAME is off limits, except to the admin account and to whoever already has it. */
+async function usernameReserved(username: string, profileId?: string, accountId?: string): Promise<boolean> {
+  const reserved = slugifyUsername(process.env.ADMIN_USERNAME ?? "");
+  if (!reserved || slugifyUsername(username) !== reserved || isAdminAccount(accountId)) return false;
+  const holder = await sql<{ id: string }>(
+    `select id from accounts where id = $1 and lower(username) = $3
+     union all
+     select id from profiles where id = $2 and lower(username) = $3`,
+    [accountId ?? null, profileId ?? null, reserved],
+  );
+  return holder.length === 0;
+}
+
 export async function usernameTaken(
   username: string,
   stage: string,
   exceptId?: string,
   exceptAccountId?: string,
 ) {
+  if (await usernameReserved(username, exceptId, exceptAccountId)) return true;
   const rows = await sql<{ id: string }>(
     `select id from profiles where lower(username) = lower($1) and stage = $2 and ($3::text is null or id <> $3)`,
     [username, stage, exceptId ?? null],
@@ -456,7 +475,8 @@ type ListingRow = ProfileRow & {
   inquired: boolean;
 };
 
-function mapListing(row: ListingRow): Listing {
+function mapListing(row: ListingRow, viewerId: string | null): Listing {
+  const author = mapProfile(row);
   return {
     id: row.listing_id,
     userId: row.user_id,
@@ -476,7 +496,7 @@ function mapListing(row: ListingRow): Listing {
     clipSeconds: Number(row.clip_seconds) || 20,
     availability: row.availability,
     createdAt: iso(row.listing_created),
-    author: mapProfile(row),
+    author: row.inquired ? author : visibleProfile(author, viewerId),
     inquired: Boolean(row.inquired),
     comments: [],
   };
@@ -501,7 +521,7 @@ export async function listListings(
      order by l.created_at desc`,
     [stage, kind, viewerId],
   );
-  return rows.map(mapListing);
+  return rows.map((row) => mapListing(row, viewerId));
 }
 
 export async function getListing(id: string, viewerId: string | null): Promise<Listing | null> {
@@ -518,7 +538,7 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
      where l.id = $1`,
     [id, viewerId],
   );
-  return rows[0] ? mapListing(rows[0]) : null;
+  return rows[0] ? mapListing(rows[0], viewerId) : null;
 }
 
 export async function createListing(input: {
@@ -613,7 +633,7 @@ export async function listInquiries(sellerId: string): Promise<Inquiry[]> {
     listingKind: row.listing_kind,
     note: row.note,
     createdAt: iso(row.inquiry_created),
-    buyer: mapProfile(row),
+    buyer: visibleProfile(mapProfile(row), sellerId),
   }));
 }
 
@@ -882,8 +902,8 @@ export async function createSession(accountId: string, days = 30): Promise<strin
 export async function findSession(
   id: string,
 ): Promise<{ accountId: string; username: string; isAdmin: boolean } | null> {
-  const rows = await sql<{ account_id: string; username: string; is_admin: boolean; disabled_at: Date | string | null }>(
-    `select s.account_id, a.username, a.is_admin, a.disabled_at
+  const rows = await sql<{ account_id: string; username: string; disabled_at: Date | string | null }>(
+    `select s.account_id, a.username, a.disabled_at
      from sessions s
      join accounts a on a.id = s.account_id
      where s.id = $1 and s.expires_at > now()`,
@@ -891,13 +911,7 @@ export async function findSession(
   );
   const row = rows[0];
   if (!row || row.disabled_at) return null;
-  const adminName = process.env.ADMIN_USERNAME?.trim().toLowerCase() ?? "";
-  let isAdmin = Boolean(row.is_admin);
-  if (adminName && row.username.toLowerCase() === adminName && !isAdmin) {
-    await sql(`update accounts set is_admin = true where id = $1`, [row.account_id]);
-    isAdmin = true;
-  }
-  return { accountId: row.account_id, username: row.username, isAdmin };
+  return { accountId: row.account_id, username: row.username, isAdmin: isAdminAccount(row.account_id) };
 }
 
 export async function deleteSession(id: string) {
@@ -920,11 +934,10 @@ export async function listAdminAccounts(): Promise<AdminAccount[]> {
   const rows = await sql<{
     id: string;
     username: string;
-    is_admin: boolean;
     disabled_at: Date | string | null;
     created_at: Date | string;
   }>(
-    `select id, username, is_admin, disabled_at, created_at
+    `select id, username, disabled_at, created_at
      from accounts
      order by created_at desc
      limit 80`,
@@ -932,7 +945,7 @@ export async function listAdminAccounts(): Promise<AdminAccount[]> {
   return rows.map((row) => ({
     id: row.id,
     username: row.username,
-    isAdmin: Boolean(row.is_admin),
+    isAdmin: isAdminAccount(row.id),
     disabled: Boolean(row.disabled_at),
     createdAt: iso(row.created_at),
   }));
@@ -940,12 +953,12 @@ export async function listAdminAccounts(): Promise<AdminAccount[]> {
 
 export async function setAccountDisabled(accountId: string, disabled: boolean, actorAccountId: string) {
   if (accountId === actorAccountId) throw new Error("You can't disable your own account.");
-  const rows = await sql<{ id: string; is_admin: boolean }>(
-    `select id, is_admin from accounts where id = $1`,
+  const rows = await sql<{ id: string }>(
+    `select id from accounts where id = $1`,
     [accountId],
   );
   if (!rows[0]) throw new Error("That account is gone.");
-  if (rows[0].is_admin) throw new Error("Can't disable an admin.");
+  if (isAdminAccount(accountId)) throw new Error("Can't disable an admin.");
   await sql(`update accounts set disabled_at = $2 where id = $1`, [
     accountId,
     disabled ? new Date().toISOString() : null,
