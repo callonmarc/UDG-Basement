@@ -92,6 +92,7 @@ export type FrameOpts = {
   next?: HTMLVideoElement | null;
   nextEdit?: EditFx;
   transition?: { style: TransitionKey; progress: number; mode?: "in" | "out" | "join" };
+  mark?: string;
 };
 
 const VERT = `
@@ -357,6 +358,7 @@ export class FxStage {
       this.paintJoin(video, opts, framed);
     }
     if (opts.text?.trim()) this.drawText(opts);
+    if (opts.mark?.trim()) this.drawMark(opts.mark.trim());
   }
 
   private paintJoin(video: HTMLVideoElement, opts: FrameOpts, framed: FrameOpts) {
@@ -533,6 +535,29 @@ export class FxStage {
     ctx.fillStyle = opts.textColor || "#fff";
     ctx.strokeText(opts.text.trim(), width / 2, y, width * 0.86);
     ctx.fillText(opts.text.trim(), width / 2, y, width * 0.86);
+    ctx.restore();
+  }
+
+  private drawMark(mark: string) {
+    const ctx = this.out;
+    if (!ctx) return;
+    const { width, height } = this.target;
+    const size = Math.round(width * 0.068);
+    ctx.save();
+    ctx.translate(width / 2, height / 2);
+    ctx.rotate(-Math.atan2(height, width));
+    ctx.font = `700 ${size}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.lineWidth = Math.max(2, size * 0.08);
+    ctx.strokeStyle = "rgba(0,0,0,.35)";
+    ctx.fillStyle = "rgba(255,255,255,.42)";
+    const span = Math.hypot(width, height);
+    for (let i = -2; i <= 2; i += 1) {
+      const x = i * span * 0.42;
+      ctx.strokeText(mark, x, 0);
+      ctx.fillText(mark, x, 0);
+    }
     ctx.restore();
   }
 }

@@ -110,6 +110,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   const freezeRef = useRef(false);
   const rampRef = useRef(false);
   const phaseRef = useRef<Phase>("pick");
+  const markRef = useRef({ text: "", textPos: "mid" as "top" | "mid" | "bottom", textColor: "#ffffff", mark: "" });
 
   const [mode, setMode] = useState<Mode | null>(null);
   const [facing, setFacing] = useState<"user" | "environment">("user");
@@ -171,6 +172,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
   songOnRef.current = songOn;
   previewPaused.current = !previewOn;
   phaseRef.current = phase;
+  markRef.current = { text: overlay, textPos, textColor, mark: `UDG  @${me.username}` };
 
   useEffect(() => {
     setSongLive(true);
@@ -228,6 +230,10 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
       next: joinRef.current?.mode === "join" ? nextRef.current : undefined,
       nextEdit: nextRef.current ? fxAt(takesRef.current[playIndexRef.current + 1]?.fx ?? takesRef.current[0]?.fx, nextRef.current.currentTime) : undefined,
       transition: joinRef.current ?? undefined,
+      text: markRef.current.text,
+      textPos: markRef.current.textPos,
+      textColor: markRef.current.textColor,
+      mark: markRef.current.mark,
     }));
     return () => {
       pumpStop.current();
@@ -720,7 +726,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         setActiveTake(next.length - 1);
         return next;
       });
-      setPhase("takes");
+      setPhase("edit");
       stopCam();
     };
     recRef.current = rec;
@@ -758,7 +764,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     };
     setTakes((list) => (list.length ? [...list, take] : [take]));
     setActiveTake(takes.length ? takes.length : 0);
-    setPhase(takes.length ? "takes" : "edit");
+    setPhase("edit");
     setError("");
   }
 
@@ -840,45 +846,33 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
     setError("");
     try {
       let file = takes[0].file;
-      const needsBake =
-        takes.length > 1 ||
-        lookId !== "none" ||
-        overlay.trim() !== "" ||
-        takes.some((item) => fxClipsOn(item.fx)) ||
-        reverse ||
-        freeze ||
-        ramp ||
-        Boolean(songUrl && songOn) ||
-        takes.some((take) => take.inStyle !== "cut" || take.outStyle !== "cut") ||
-        takes.some((take) => take.speed !== 1 || take.start > 0 || (take.duration && take.length < take.duration - 0.2));
-      if (needsBake) {
-        try {
-          file = await bakeClip({
-            takes: takes.map((take) => ({
-              url: take.url,
-              start: take.start,
-              length: take.duration ? Math.min(take.length, take.duration - take.start) : take.length,
-              speed: take.speed,
-              fx: take.fx,
-              inStyle: take.inStyle,
-              outStyle: take.outStyle,
-            })),
-            look,
-            intensity,
-            text: overlay,
-            textPos,
-            textColor,
-            reverse,
-            freeze,
-            ramp,
-            songUrl: songUrl && songOn ? songUrl : undefined,
-            songStart,
-          });
-        } catch {
-          setError("Couldn't apply the effect. Try posting again.");
-          setBusy(false);
-          return;
-        }
+      try {
+        file = await bakeClip({
+          takes: takes.map((take) => ({
+            url: take.url,
+            start: take.start,
+            length: take.duration ? Math.min(take.length, take.duration - take.start) : take.length,
+            speed: take.speed,
+            fx: take.fx,
+            inStyle: take.inStyle,
+            outStyle: take.outStyle,
+          })),
+          look,
+          intensity,
+          text: overlay,
+          textPos,
+          textColor,
+          reverse,
+          freeze,
+          ramp,
+          songUrl: songUrl && songOn ? songUrl : undefined,
+          songStart,
+          mark: `UDG  @${me.username}`,
+        });
+      } catch {
+        setError("Couldn't apply the effect. Try posting again.");
+        setBusy(false);
+        return;
       }
       const clipUrl = await uploadMedia(file, "video");
       const first = takes[0];
@@ -1068,7 +1062,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
 
   return (
     <div
-      className="studio-shell"
+      className={`studio-shell ${phase === "edit" || phase === "takes" ? "editing" : ""}`}
       onPointerDown={() => {
         unlockAudio();
         const song = songRef.current;
@@ -1103,7 +1097,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
         </>
       ) : null}
       {live || take ? <canvas ref={canvasRef} className="studio-video" /> : null}
-      {overlay.trim() && !live ? (
+      {overlay.trim() && !live && phase !== "edit" && phase !== "takes" ? (
         <p className={`studio-overlay ${textPos}`} style={{ color: textColor }}>
           {overlay}
         </p>
@@ -1115,12 +1109,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           onClick={() => {
             hushSongs();
             mixHear.current(false);
-            if (phase === "edit" || (takes.length > 0 && phase !== "takes")) {
-              setSheetSnap("mid");
-              setPhase("takes");
-            }
-            else if (phase === "takes") setPhase("pick");
-            else router.push("/clips");
+            router.push("/clips");
           }}
           aria-label="Close"
         >
@@ -1248,7 +1237,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             ))}
           </div>
           <p className="muted text-center text-xs">
-            trim this take, edit it, or record another first
+            trim this take, edit it, or record more first
           </p>
           {take ? (
             <TakeTrim
@@ -1259,7 +1248,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           ) : null}
           <div className="studio-take-actions">
             <button type="button" className="btn btn-ghost" onClick={anotherTake}>
-              record another
+              record more
             </button>
             <button
               type="button"
@@ -1285,7 +1274,9 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           <div className="studio-edit-head" onPointerDown={dragSheet}>
             <div>
               <b>edit</b>
-              <span className="studio-edit-meta">take {activeTake + 1} · {songName || "no song"}</span>
+              <span className="studio-edit-meta">
+                {takes.length > 1 ? `part ${activeTake + 1} of ${takes.length}` : "your clip"} · {songName || "no song"}
+              </span>
             </div>
             <div className="studio-edit-song">
               <button
@@ -1512,18 +1503,21 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
             </div>
           )}
           {takes.length > 1 ? (
-            <>
-              <div className="studio-takes">
-                {takes.map((item, i) => (
-                  <button type="button" key={item.id} className={i === activeTake ? "on" : ""} onClick={() => jumpTake(i)}>
-                    {i + 1}
-                  </button>
-                ))}
-              </div>
-              <p className="muted text-center text-xs">playing take {playingTake + 1} of {takes.length}</p>
-            </>
+            <div className="studio-takes">
+              {takes.map((item, i) => (
+                <button type="button" key={item.id} className={i === activeTake ? "on" : ""} onClick={() => jumpTake(i)}>
+                  part {i + 1}
+                </button>
+              ))}
+            </div>
           ) : null}
+          <p className="muted text-center text-xs">trim this part if the recording ran long</p>
           <TakeTrim take={take} videoRef={takeRef} onTrim={(start, length) => patchTake({ start, length })} />
+          {takes.length > 1 ? (
+            <button type="button" className="muted text-sm" onClick={() => dropTake(take.id)}>
+              drop this part
+            </button>
+          ) : null}
           <input
             value={caption}
             maxLength={200}
@@ -1532,7 +1526,7 @@ export function ClipStudio({ me, beats }: { me: Profile; beats: Listing[] }) {
           />
           <div className="studio-take-actions">
             <button type="button" className="btn btn-ghost" onClick={anotherTake}>
-              record another
+              record more
             </button>
             <button type="button" disabled={busy || !takes.length} className="btn btn-yellow" onClick={() => void post()}>
               {busy ? "posting…" : "post clip"}
