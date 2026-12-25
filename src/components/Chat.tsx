@@ -1,5 +1,6 @@
 "use client";
 
+import { rip } from "@/lib/paper";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -275,6 +276,8 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
   }
 
   function unsend(message: DirectMessage) {
+    const row = document.querySelector<HTMLElement>(`[data-message="${message.id}"]`);
+    rip(row, false, row?.querySelector(".chat-bubble"));
     setMenu("");
     if (replyTo?.id === message.id) setReplyTo(null);
     setGoing((now) => now.filter((item) => item.id !== message.id));
@@ -386,7 +389,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
             const gap = !before || Date.parse(message.createdAt) - Date.parse(before.createdAt) > 60 * 60 * 1000;
             const nextGap = !after || Date.parse(after.createdAt) - Date.parse(message.createdAt) > 60 * 60 * 1000;
             return (
-              <div key={message.id} className="chat-item">
+              <div key={message.id} className="chat-item" data-message={message.id}>
                 {gap ? <p className="chat-time">{chatTime(message.createdAt, here)}</p> : null}
                 <ChatBubble
                   message={message}

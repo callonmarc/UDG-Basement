@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
+import { BeatPulse } from "@/components/BeatPulse";
 import { LetterPaint } from "@/components/LetterPaint";
 import { preview, siteUrl } from "@/lib/share";
 import { pageViewer } from "@/lib/session";
@@ -39,6 +40,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body>
         <AppShell viewer={viewer}>{children}</AppShell>
         <LetterPaint />
+        <BeatPulse />
       </body>
     </html>
   );

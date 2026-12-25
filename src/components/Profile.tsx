@@ -2,13 +2,15 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowRight, Drum, Ellipsis, Handshake, MapPin, MessageCircle, Settings, ShieldCheck } from "lucide-react";
 import { coverStyle } from "./Cover";
+import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { ShareButton } from "./ShareButton";
 import { SocialLogo, socialColor } from "./SocialLogo";
 import { Avatar } from "./ui";
+import { stamp, unstamp } from "@/lib/paper";
 import { payoutLabel } from "@/lib/format";
 import { SOCIALS, type SocialId } from "@/lib/media";
 import type { Profile } from "@/lib/types";
@@ -18,7 +20,7 @@ const socialHref = (user: Profile, id: SocialId) => (id === "x_url" ? user.xUrl 
 export function ProfileHeader({
   user,
   me,
-  following,
+  following: before,
   posts,
   isAdmin = false,
   reports = 0,
@@ -40,12 +42,32 @@ export function ProfileHeader({
     return href ? [{ ...item, href }] : [];
   });
 
+  const [following, setFollowing] = useState(before);
+  const [told, setTold] = useState(before);
+  if (told !== before) {
+    setTold(before);
+    setFollowing(before);
+  }
+  const followButton = useRef<HTMLButtonElement>(null);
+  const asking = useRef(false);
+
   async function follow() {
-    await fetch("/api/follow", {
+    if (asking.current) return;
+    asking.current = true;
+    setFollowing(!following);
+    if (following) unstamp(followButton.current);
+    else stamp(followButton.current);
+    const ok = await fetch("/api/follow", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ username: user.username }),
-    });
+    }).then((res) => res.ok, () => false);
+    asking.current = false;
+    if (!ok) {
+      setFollowing(following);
+      unstamp(followButton.current);
+      return;
+    }
     router.refresh();
   }
 
@@ -87,7 +109,7 @@ export function ProfileHeader({
               <Settings size={16} /> settings
             </Link>
           ) : me ? (
-            <button onClick={follow} className={`btn ${following ? "btn-ghost" : "btn-yellow"}`}>
+            <button ref={followButton} onClick={follow} className={`btn ${following ? "btn-ghost" : "btn-yellow"}`}>
               {following ? "following" : "follow"}
             </button>
           ) : null}
@@ -119,7 +141,9 @@ export function ProfileHeader({
           <dt>posts</dt>
         </div>
         <div>
-          <dd>{user.followers ?? 0}</dd>
+          <dd>
+            <Roll value={user.followers ?? 0} />
+          </dd>
           <dt>followers</dt>
         </div>
         <div>

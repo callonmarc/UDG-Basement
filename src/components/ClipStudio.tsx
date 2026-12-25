@@ -34,6 +34,7 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock, timeAgo } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
+import { rip, stampWord } from "@/lib/paper";
 import { uploadCover } from "@/lib/cover";
 import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
@@ -1687,6 +1688,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
       const payload = await res.json();
       if (!res.ok) throw new Error(payload.error ?? "Could not post.");
       if (draftId) await deleteDraft(draftId).catch(() => undefined);
+      stampWord("posted");
       router.push("/clips");
       router.refresh();
     } catch (err) {
@@ -1804,8 +1806,9 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
     setPhase("edit");
   }
 
-  async function dropDraft(id: string) {
+  async function dropDraft(id: string, card: HTMLElement | null) {
     if (!window.confirm("Delete this draft?")) return;
+    rip(card, false);
     await deleteDraft(id).catch(() => undefined);
     setDrafts((list) => list.filter((item) => item.id !== id));
   }
@@ -1954,7 +1957,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
                     {draft.cover ? <img src={draft.cover} alt="" /> : null}
                     <b>{clock(draft.seconds)}</b>
                   </button>
-                  <button type="button" className="studio-draft-x" onClick={() => void dropDraft(draft.id)} aria-label="Delete draft">
+                  <button type="button" className="studio-draft-x" onClick={(event) => void dropDraft(draft.id, event.currentTarget.closest("div"))} aria-label="Delete draft">
                     <X size={14} />
                   </button>
                   <span>{timeAgo(new Date(draft.savedAt).toISOString())}</span>

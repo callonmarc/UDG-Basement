@@ -11,6 +11,8 @@ export type Track = {
   /** The part to play, in seconds of this file. */
   from: number;
   length: number;
+  /** Picks the shape of the bars. */
+  seed: string;
 };
 
 export type NowPlaying = {

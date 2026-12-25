@@ -3,6 +3,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pause, Play } from "lucide-react";
 import { clock } from "@/lib/format";
+import { follow, scratch, tapePause, tapePlay, warm } from "@/lib/deck";
 import { leavePage, startTrack, type Track } from "@/lib/player";
 import { waveMask } from "./Cover";
 import { ErrorNote } from "./ui";
@@ -281,6 +282,11 @@ export function ClipWindowPlayer({
   const spots = [...new Set(marks)].filter((at) => at - offset >= from - 0.5 && at - offset <= from + clip);
 
   const trackRef = useRef<Track | null>(null);
+  const partRef = useRef({ src, from, length: clip });
+  // A finger on the bars. It becomes a scratch once it moves sideways.
+  const hand = useRef<{ x: number; y: number; at: number; was: boolean; deck: ReturnType<typeof scratch> | null } | null>(null);
+  const scratching = useRef(false);
+  const scratched = useRef(0);
   const spotRef = useRef({ src, at: 0, playing: false });
   const stopRef = useRef(onStop);
 
@@ -300,13 +306,15 @@ export function ClipWindowPlayer({
 
   useEffect(() => {
     fromRef.current = from;
-    trackRef.current = track ? { ...track, src, from, length: clip } : null;
-  }, [from, clip, src, track]);
+    partRef.current = { src, from, length: clip };
+    trackRef.current = track ? { ...track, src, from, length: clip, seed } : null;
+  }, [from, clip, src, track, seed]);
 
   // Runs right before the element leaves the page, in time to hand it over while it's still playing.
   useLayoutEffect(() => {
     const audio = audioRef.current;
     return () => {
+      hand.current?.deck?.stop();
       if (audio) leavePage(audio);
     };
   }, []);
@@ -326,11 +334,13 @@ export function ClipWindowPlayer({
     const go = () => {
       setPlaying(!audio.paused);
       spotRef.current.playing = !audio.paused;
-      if (!audio.paused && trackRef.current) startTrack(trackRef.current, audio);
+      if (audio.paused) return;
+      follow(audio, partRef.current);
+      if (trackRef.current) startTrack(trackRef.current, audio);
     };
     const stop = () => {
       // Late news from the version that was just swapped out.
-      if (!audio.paused) return;
+      if (!audio.paused || scratching.current) return;
       setPlaying(false);
       spotRef.current.playing = false;
       stopRef.current?.(audio.ended);
@@ -371,12 +381,14 @@ export function ClipWindowPlayer({
     if (!audio) return;
     const end = from + clip;
     const showSpot = () => {
+      if (scratching.current) return;
       if (!audio.seeking) spotRef.current.at = audio.currentTime;
       const atEnd = audio.ended || audio.currentTime >= end - 0.01;
       setPosition(atEnd ? clip : Math.max(0, audio.currentTime - from));
       onClock?.(audio.currentTime + offset);
     };
     const onTime = () => {
+      if (scratching.current) return;
       if (audio.currentTime < from) audio.currentTime = from;
       if (audio.currentTime >= end && !audio.paused) {
         audio.pause();
@@ -399,19 +411,63 @@ export function ClipWindowPlayer({
     const audio = audioRef.current;
     if (!audio) return;
     if (!audio.paused && !audio.error) {
-      audio.pause();
+      tapePause(audio);
       return;
     }
     onPlay?.();
     const at = audio.currentTime;
+    tapePlay(audio);
     playFrom(audio, audio.ended || at < from || at >= from + clip - 0.05 ? from : at);
+  }
+
+  function spotUnder(event: React.MouseEvent<HTMLElement>) {
+    const box = event.currentTarget.getBoundingClientRect();
+    return from + Math.min(0.97, Math.max(0, (event.clientX - box.left) / box.width)) * clip;
+  }
+
+  function touchBars(event: React.PointerEvent<HTMLElement>) {
+    if (event.button !== 0 || !event.isPrimary || !duration) return;
+    warm(partRef.current);
+    hand.current = { x: event.clientX, y: event.clientY, at: spotUnder(event), was: false, deck: null };
+  }
+
+  function dragBars(event: React.PointerEvent<HTMLElement>) {
+    const audio = audioRef.current;
+    const held = hand.current;
+    if (!audio || !held || !event.isPrimary) return;
+    if (!held.deck) {
+      const far = Math.abs(event.clientX - held.x);
+      if (far < 7 || far < Math.abs(event.clientY - held.y)) return;
+      event.currentTarget.setPointerCapture(event.pointerId);
+      held.was = !audio.paused;
+      scratching.current = true;
+      pauseOthers(audio);
+      audio.pause();
+      held.deck = scratch(partRef.current, held.at);
+    }
+    held.at = spotUnder(event);
+    held.deck.move(held.at);
+    setPosition(held.at - from);
+  }
+
+  function dropBars(event: React.PointerEvent<HTMLElement>) {
+    const audio = audioRef.current;
+    const held = hand.current;
+    hand.current = null;
+    if (!audio || !held?.deck) return;
+    held.deck.stop();
+    scratching.current = false;
+    scratched.current = event.timeStamp;
+    audio.currentTime = held.at;
+    if (held.was) playFrom(audio, held.at);
   }
 
   function jump(event: React.MouseEvent<HTMLElement>) {
     const audio = audioRef.current;
     if (!audio || !duration) return;
-    const box = event.currentTarget.getBoundingClientRect();
-    const at = from + Math.min(0.97, Math.max(0, (event.clientX - box.left) / box.width)) * clip;
+    // Letting go of a scratch counts as a click too.
+    if (scratched.current && event.timeStamp - scratched.current < 80) return;
+    const at = spotUnder(event);
     if (audio.paused) onPlay?.();
     playFrom(audio, at);
   }
@@ -425,8 +481,8 @@ export function ClipWindowPlayer({
         {end}
       </div>
       <div className="track-wave" hidden={show === "never" || (show === "played" && !playing && position === 0)}>
-        <div className="track-bars" onClick={jump}>
-          <div className={`progress ${done ? "done" : ""}`} style={mask}>
+        <div className="track-bars" onClick={jump} onPointerDown={touchBars} onPointerMove={dragBars} onPointerUp={dropBars} onPointerCancel={dropBars}>
+          <div className={`progress ${done ? "done" : ""} ${!playing && !done && position > 0 ? "sagging" : ""}`} style={mask}>
             <span style={{ width: `${(position / clip) * 100}%` }} />
           </div>
           <p className="muted">

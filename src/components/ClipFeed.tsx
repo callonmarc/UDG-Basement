@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Download, Flag, Heart, MessageCircle, Music2, Send } from "lucide-react";
 import { Avatar, NameLink, OwnerDelete } from "./ui";
+import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { SaveForLater } from "./SaveForLater";
 import { SaveSheet } from "./SaveSheet";
@@ -299,11 +300,15 @@ function ClipSlide({
           </Link>
           <button type="button" className={liked ? "on" : ""} onClick={() => void like()} aria-label="Like">
             <Heart size={28} fill={liked ? "currentColor" : "none"} />
-            <span>{likes || ""}</span>
+            <span>
+              <Roll value={likes} zero="" />
+            </span>
           </button>
           <button type="button" onClick={() => setOpen((v) => !v)} aria-label="Comments">
             <MessageCircle size={28} />
-            <span>{comments.length || post.commentCount || ""}</span>
+            <span>
+              <Roll value={comments.length || post.commentCount} zero="" />
+            </span>
           </button>
           {me ? (
             <SendTo item={{ postId: post.id }} link={link} title={`${post.author.displayName} on UDG`} meId={me.id}>

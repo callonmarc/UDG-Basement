@@ -7,9 +7,11 @@ import { X } from "lucide-react";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { Dropoff } from "./Dropoff";
 import { FileDrop } from "./FileDrop";
+import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { Launcher } from "./Launcher";
 import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { stampWord } from "@/lib/paper";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
 import { TimedNotes } from "./TimedNotes";
 
@@ -63,6 +65,7 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
     setLength(20);
     local.clear();
     setOpen(false);
+    stampWord("posted");
     router.refresh();
   }
 
@@ -434,7 +437,9 @@ function Result({ item, me }: { item: FeedbackTrack; me: Profile | null }) {
               <i>
                 <u style={{ width: `${(count / cast) * 100}%` }} />
               </i>
-              <b>{count}</b>
+              <b>
+                <Roll value={count} />
+              </b>
             </p>
           ))}
         </div>

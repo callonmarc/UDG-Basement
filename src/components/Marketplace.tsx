@@ -10,6 +10,7 @@ import { FileDrop } from "./FileDrop";
 import { Launcher } from "./Launcher";
 import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
+import { stampWord } from "@/lib/paper";
 import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
 import { ReportButton } from "./Report";
@@ -111,6 +112,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
     local.clear();
     beatFile.current = null;
     setOpen(false);
+    stampWord("posted");
     router.refresh();
   }
 
