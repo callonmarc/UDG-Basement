@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { Dropoff } from "./Dropoff";
 import { FileDrop } from "./FileDrop";
+import { ReportButton } from "./Report";
 import { Launcher } from "./Launcher";
 import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { FEEDBACK_EMOJIS, type FeedbackCredit, type FeedbackTrack, type Profile } from "@/lib/types";
@@ -369,6 +370,7 @@ function Hear({ item, me, onSkip }: { item: FeedbackTrack; me: Profile | null; o
         <button type="button" className="track-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
           {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "leave a note"}
         </button>
+        {me && me.id !== item.userId ? <ReportButton kind="feedback" id={item.id} className="row-link" /> : null}
         {onSkip ? (
           <button type="button" className="hear-skip" onClick={onSkip}>
             skip
@@ -380,6 +382,7 @@ function Hear({ item, me, onSkip }: { item: FeedbackTrack; me: Profile | null; o
           comments={notes}
           me={me}
           atSecond={atSecond}
+          kind="track_note"
           endpoint={`/api/feedback/${item.id}/comments`}
           onSeek={(seconds) => setSeekTo({ at: seconds })}
         />
@@ -450,7 +453,7 @@ function Result({ item, me }: { item: FeedbackTrack; me: Profile | null }) {
         <button type="button" className="track-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
           {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : mine ? "who answered" : "leave a note"}
         </button>
-        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : null}
+        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : me ? <ReportButton kind="feedback" id={item.id} className="row-link" /> : null}
       </div>
       {open ? (
         <>
@@ -458,6 +461,7 @@ function Result({ item, me }: { item: FeedbackTrack; me: Profile | null }) {
             comments={notes}
             me={me}
             atSecond={atSecond}
+            kind="track_note"
             endpoint={`/api/feedback/${item.id}/comments`}
             onSeek={(seconds) => setSeekTo({ at: seconds })}
           />

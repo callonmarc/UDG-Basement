@@ -1,5 +1,6 @@
 "use client";
 
+import { ReportButton } from "./Report";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FileDrop } from "./FileDrop";
@@ -101,6 +102,7 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
         <p className="text-sm">
           <b>{count}</b> <span className="muted">going</span>
         </p>
+        {me && me.id !== show.userId ? <ReportButton kind="show" id={show.id} className="row-link ml-auto" /> : null}
       </div>
     </article>
   );

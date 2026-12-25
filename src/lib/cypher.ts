@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { sql } from "./db";
 import { findProfileById, getListing, listPosts } from "./queries";
+import { tellCypher } from "./news";
 import type { Cypher } from "./types";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -16,7 +18,7 @@ async function beatOfWeek(stage: string, week: string): Promise<string | null> {
   const find = () => sql<{ listing_id: string }>(`select listing_id from cyphers where stage = $1 and week = $2`, [stage, week]);
   const found = await find();
   if (found[0]) return found[0].listing_id;
-  await sql(
+  const picked = await sql<{ listing_id: string }>(
     `insert into cyphers (stage, week, listing_id)
      select $1::text, $2::date, l.id from listings l
      where l.stage = $1 and l.kind = 'beat'
@@ -25,9 +27,12 @@ async function beatOfWeek(stage: string, week: string): Promise<string | null> {
        (select count(*) from listing_comments n where n.listing_id = l.id) + (select count(*) from posts p where p.listing_id = l.id) desc,
        l.created_at desc
      limit 1
-     on conflict do nothing`,
+     on conflict do nothing
+     returning listing_id`,
     [stage, week],
   );
+  // Only whoever really picked it gets a row back, so everyone hears about it once.
+  if (picked[0]) after(() => tellCypher(stage, picked[0].listing_id));
   return (await find())[0]?.listing_id ?? null;
 }
 

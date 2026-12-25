@@ -12,7 +12,10 @@ import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { money, payoutLabel } from "@/lib/format";
 import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
+import { ReportButton } from "./Report";
+import { SaveForLater } from "./SaveForLater";
 import { SendTo } from "./SendTo";
+import { ShareButton } from "./ShareButton";
 import { TimedNotes } from "./TimedNotes";
 
 function stem(fileName: string) {
@@ -213,12 +216,12 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   );
 }
 
-export function ListingCard({ item, me }: { item: Listing; me: Profile | null }) {
+export function ListingCard({ item, me, lead = false }: { item: Listing; me: Profile | null; /** Somebody followed a link to this one, so it starts open. */ lead?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(lead);
   const [note, setNote] = useState("");
   const [refreshing, startRefresh] = useTransition();
   const waiting = busy || refreshing;
@@ -254,6 +257,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
 
   const notes = item.comments ?? [];
   const beat = item.kind === "beat";
+  const link = `/${beat ? "beats" : "features"}?at=${item.id}`;
   const words = (
     <>
       <h3>
@@ -339,16 +343,19 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
                 </Link>
               ) : null}
               {me ? (
-                <SendTo item={{ listingId: item.id }} meId={me.id} className="row-link">
+                <SendTo item={{ listingId: item.id }} link={link} title={`${item.title} on UDG`} meId={me.id} className="row-link">
                   send
                 </SendTo>
-              ) : null}
+              ) : (
+                <ShareButton path={link} title={`${item.title} on UDG`} label="share" className="row-link" />
+              )}
+              {me && !mine ? <SaveForLater kind="listing" id={item.id} saved={item.saved} className="row-link" /> : null}
               {item.clipCount ? (
                 <Link href={`/clips?beat=${item.id}`} className="row-link">
                   {item.clipCount} {item.clipCount === 1 ? "clip" : "clips"} on it
                 </Link>
               ) : null}
-              {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : null}
+              {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : me ? <ReportButton kind="listing" id={item.id} className="row-link" /> : null}
             </div>
           )}
           {!mine && me && item.inquired ? (
@@ -363,6 +370,7 @@ export function ListingCard({ item, me }: { item: Listing; me: Profile | null })
               comments={notes}
               me={me}
               atSecond={atSecond}
+              kind="beat_note"
               endpoint={`/api/listings/${item.id}/comments`}
               onSeek={(seconds) => setSeekTo({ at: seconds })}
             />

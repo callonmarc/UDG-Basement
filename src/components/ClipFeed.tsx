@@ -2,10 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { Download, Heart, MessageCircle, Music2, Send } from "lucide-react";
+import { Download, Flag, Heart, MessageCircle, Music2, Send } from "lucide-react";
 import { Avatar, NameLink, OwnerDelete } from "./ui";
+import { ReportButton } from "./Report";
+import { SaveForLater } from "./SaveForLater";
 import { SaveSheet } from "./SaveSheet";
 import { SendTo } from "./SendTo";
+import { ShareButton } from "./ShareButton";
 import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
 import type { Comment, Post, Profile } from "@/lib/types";
@@ -128,6 +131,7 @@ function ClipSlide({
   const start = post.startSecond;
   const length = post.clipSeconds;
   const mine = me?.id === post.userId;
+  const link = `/clips?at=${post.id}`;
 
   useEffect(() => {
     soundRef.current = sound;
@@ -250,6 +254,7 @@ function ClipSlide({
           ref={videoRef}
           className="clip-slide-video"
           src={post.clipUrl}
+          poster={post.coverUrl || undefined}
           playsInline
           loop
           preload="auto"
@@ -301,10 +306,18 @@ function ClipSlide({
             <span>{comments.length || post.commentCount || ""}</span>
           </button>
           {me ? (
-            <SendTo item={{ postId: post.id }} meId={me.id}>
+            <SendTo item={{ postId: post.id }} link={link} title={`${post.author.displayName} on UDG`} meId={me.id}>
               <Send size={26} />
               <span>send</span>
             </SendTo>
+          ) : (
+            <ShareButton path={link} title={`${post.author.displayName} on UDG`} label="share" />
+          )}
+          {me && !mine ? <SaveForLater kind="post" id={post.id} saved={post.saved} size={26} /> : null}
+          {me && !mine ? (
+            <ReportButton kind="post" id={post.id} className="rail-quiet">
+              <Flag size={19} aria-hidden />
+            </ReportButton>
           ) : null}
           {mine && post.clipUrl && isVideoFile(post.clipUrl) ? (
             <button type="button" onClick={() => void save()} aria-label="Save to your phone">
@@ -331,6 +344,7 @@ function ClipSlide({
           {comments.map((row) => (
             <p key={row.id} className="text-sm">
               <NameLink profile={row.author} /> {row.body}
+              {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} className="say-report" /> : null}
             </p>
           ))}
           {me && (

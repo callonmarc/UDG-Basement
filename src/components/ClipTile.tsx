@@ -25,6 +25,8 @@ export function ClipTile({ post, href, by = false }: { post: Post; href: string;
     <Link ref={box} href={href} className="clip-tile" aria-label={`Clip by ${post.author.displayName}: ${post.body}`}>
       {yt ? (
         <img src={`https://i.ytimg.com/vi/${yt}/hqdefault.jpg`} alt="" loading="lazy" />
+      ) : post.coverUrl ? (
+        <img src={post.coverUrl} alt="" loading="lazy" />
       ) : near && !bad ? (
         // The time makes iPhones draw a frame instead of leaving it black.
         <video src={`${url}#t=${post.startSecond + 0.1}`} muted playsInline preload="metadata" tabIndex={-1} onError={() => setBad(true)} />

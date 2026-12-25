@@ -3,14 +3,8 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
-import { initials, timeAgo } from "@/lib/format";
+import { accentOf, initials, timeAgo } from "@/lib/format";
 import type { Profile } from "@/lib/types";
-
-const ACCENTS = ["#ff3b30", "#0a84ff", "#ff9f0a", "#32d74b", "#ffd60a"];
-
-export function accentOf(hue: number) {
-  return ACCENTS[Math.abs(hue) % ACCENTS.length];
-}
 
 export function Avatar({
   profile,

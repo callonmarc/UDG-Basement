@@ -310,8 +310,9 @@ export async function reactToMessage(user: Profile, other: Person, messageId: st
 }
 
 /** Takes back your own message, for both sides. */
-export async function unsendMessage(userId: string, messageId: string): Promise<void> {
-  await sql(`delete from dm_messages where id = $1 and user_id = $2`, [messageId, userId]);
+export async function unsendMessage(userId: string, messageId: string): Promise<string[]> {
+  const gone = await sql<{ media_url: string | null }>(`delete from dm_messages where id = $1 and user_id = $2 returning media_url`, [messageId, userId]);
+  return gone.flatMap((row) => row.media_url ?? []);
 }
 
 export async function markTyping(userId: string, otherId: string): Promise<void> {
@@ -396,6 +397,8 @@ export async function unreadCounts(userId: string): Promise<{ activity: number; 
             where l.user_id = $1 and p.user_id <> $1 and p.created_at > me.activity_seen_at)
          + (select count(*) from feedback_reviews r join feedback_tracks t on t.id = r.track_id
             where t.user_id = $1 and r.created_at > me.activity_seen_at)
+         + (select count(*) from track_comments c join feedback_tracks t on t.id = c.track_id
+            where t.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
          + (select count(*) from collab_requests c where c.to_id = $1 and c.created_at > me.activity_seen_at)
          + (select count(*) from show_rsvps r join shows s on s.id = r.show_id
             where s.user_id = $1 and r.user_id <> $1 and r.created_at > me.activity_seen_at)

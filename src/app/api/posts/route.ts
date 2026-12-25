@@ -2,7 +2,7 @@ import { after } from "next/server";
 import { requireProfile } from "../../../lib/api";
 import { bad, int, json, readBody, str } from "../../../lib/http";
 import { mediaUrl } from "../../../lib/media";
-import { notify } from "../../../lib/push";
+import { tell } from "../../../lib/news";
 import { createPost } from "../../../lib/queries";
 
 export async function POST(request: Request) {
@@ -24,11 +24,12 @@ export async function POST(request: Request) {
     startSecond: Math.max(0, int(body.startSecond, 0)),
     clipSeconds: kind === "triller" && clipSeconds > 0 ? clipSeconds : null,
     song: str(body.song, 80),
+    coverUrl: kind === "triller" ? mediaUrl(body.coverUrl) : null,
     beatId: kind === "triller" ? str(body.beatId, 60) : "",
   });
   if (news) {
     const title = `${ctx.profile.displayName} hopped on ${news.title}`;
-    after(() => notify(news.userId, { title, body: "Tap to watch.", url: "/inbox?tab=activity" }));
+    after(() => tell({ to: news.userId, from: ctx.profile, kind: "hops", title, body: "Tap to watch.", url: "/inbox?tab=activity" }));
   }
   return json({ ok: true });
 }

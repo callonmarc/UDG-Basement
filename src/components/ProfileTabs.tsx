@@ -5,15 +5,17 @@ import { useState } from "react";
 import { ClipTile } from "./ClipTile";
 import { ListingCard } from "./Marketplace";
 import { PostCard } from "./Social";
+import { isClip } from "@/lib/format";
 import type { Listing, Post, Profile } from "@/lib/types";
 
 const TABS = ["posts", "clips", "beats", "features"] as const;
-type Tab = (typeof TABS)[number];
+type Tab = (typeof TABS)[number] | "saved";
 
 const START: Record<Tab, { none: string; go: string; href: string }> = {
   posts: { none: "nothing posted yet", go: "say something", href: "/?new" },
   clips: { none: "no clips yet", go: "record one", href: "/studio" },
   beats: { none: "no beats up yet", go: "post a beat", href: "/beats?new" },
+  saved: { none: "nothing saved. hit save on a beat or clip and it waits here", go: "find a beat", href: "/beats" },
   features: { none: "no features up yet", go: "post a feature", href: "/features?new" },
 };
 
@@ -24,6 +26,7 @@ export function ProfileTabs({
   clips,
   beats,
   features,
+  saved,
 }: {
   user: Profile;
   me: Profile | null;
@@ -31,8 +34,12 @@ export function ProfileTabs({
   clips: Post[];
   beats: Listing[];
   features: Listing[];
+  /** Only on your own page. */
+  saved: { posts: Post[]; listings: Listing[] } | null;
 }) {
   const lists = { posts, clips, beats, features };
+  const names: Tab[] = saved ? [...TABS, "saved"] : [...TABS];
+  const count = (name: Tab) => (name === "saved" ? (saved ? saved.posts.length + saved.listings.length : 0) : lists[name].length);
   const [tab, setTab] = useState<Tab>(() => TABS.find((name) => lists[name].length) ?? "posts");
   const mine = me?.id === user.id;
   const start = START[tab];
@@ -40,14 +47,14 @@ export function ProfileTabs({
   return (
     <>
       <div className="you-tabs" role="tablist" aria-label={`From ${user.displayName}`}>
-        {TABS.map((name) => (
+        {names.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "on" : ""} onClick={() => setTab(name)}>
             {name}
-            {lists[name].length ? <small>{lists[name].length}</small> : null}
+            {count(name) && name !== "saved" ? <small>{count(name)}</small> : null}
           </button>
         ))}
       </div>
-      {lists[tab].length === 0 ? (
+      {count(tab) === 0 ? (
         <div className="you-empty">
           <p>{start.none}</p>
           {mine ? (
@@ -56,6 +63,8 @@ export function ProfileTabs({
             </Link>
           ) : null}
         </div>
+      ) : tab === "saved" ? (
+        <Saved posts={saved?.posts ?? []} listings={saved?.listings ?? []} me={me} />
       ) : tab === "clips" ? (
         <div className="clip-grid">
           {clips.map((post) => (
@@ -76,5 +85,35 @@ export function ProfileTabs({
         </div>
       )}
     </>
+  );
+}
+
+function Saved({ posts, listings, me }: { posts: Post[]; listings: Listing[]; me: Profile | null }) {
+  const clips = posts.filter(isClip);
+  const talk = posts.filter((post) => !isClip(post));
+  return (
+    <div className="you-saved">
+      {listings.length ? (
+        <div className="track-rows">
+          {listings.map((item) => (
+            <ListingCard key={item.id} item={item} me={me} />
+          ))}
+        </div>
+      ) : null}
+      {clips.length ? (
+        <div className="clip-grid">
+          {clips.map((post) => (
+            <ClipTile key={post.id} post={post} href={`/clips?at=${post.id}`} by />
+          ))}
+        </div>
+      ) : null}
+      {talk.length ? (
+        <div className="feed">
+          {talk.map((post) => (
+            <PostCard key={post.id} post={post} me={me} />
+          ))}
+        </div>
+      ) : null}
+    </div>
   );
 }

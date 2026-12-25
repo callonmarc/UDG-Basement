@@ -24,6 +24,8 @@ export function rateLimit(key: string, limit: number, windowMs: number): boolean
 export async function rateLimitStore(key: string, limit: number, windowMs: number): Promise<boolean> {
   const resetAt = new Date(Date.now() + windowMs).toISOString();
   try {
+    // These hold internet addresses, so they don't stay around once they're done.
+    if (Math.random() < 0.02) await sql(`delete from rate_limits where reset_at < now()`);
     const rows = await sql<{ hits: number }>(
       `insert into rate_limits (key, hits, reset_at)
        values ($1, 1, $2)

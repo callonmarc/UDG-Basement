@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { ArrowRight, Drum, Handshake, MapPin, MessageCircle, Settings, ShieldCheck } from "lucide-react";
+import { ArrowRight, Drum, Ellipsis, Handshake, MapPin, MessageCircle, Settings, ShieldCheck } from "lucide-react";
 import { coverStyle } from "./Cover";
+import { ReportButton } from "./Report";
 import { ShareButton } from "./ShareButton";
 import { SocialLogo, socialColor } from "./SocialLogo";
 import { Avatar } from "./ui";
@@ -20,6 +21,7 @@ export function ProfileHeader({
   following,
   posts,
   isAdmin = false,
+  reports = 0,
 }: {
   user: Profile;
   me: Profile | null;
@@ -27,6 +29,8 @@ export function ProfileHeader({
   /** Already worded, since only so many posts get loaded. */
   posts: string;
   isAdmin?: boolean;
+  /** Waiting on the admin. */
+  reports?: number;
 }) {
   const router = useRouter();
   const mine = me?.id === user.id;
@@ -67,11 +71,17 @@ export function ProfileHeader({
         </span>
         <div className="you-corner">
           {mine && isAdmin ? (
-            <Link href="/admin" className="you-round" aria-label="admin">
+            <Link href="/admin" className="you-round" aria-label={reports ? `admin, ${reports} reports` : "admin"}>
               <ShieldCheck size={18} />
+              {reports ? <b className="you-count">{reports}</b> : null}
             </Link>
           ) : null}
           <ShareButton path={`/profile/${user.username}`} title={`${user.displayName} on UDG`} className="you-round" />
+          {me && !mine ? (
+            <ReportButton kind="person" id={user.id} className="you-round">
+              <Ellipsis size={18} aria-hidden />
+            </ReportButton>
+          ) : null}
           {mine ? (
             <Link href="/setup" className="btn btn-ghost">
               <Settings size={16} /> settings

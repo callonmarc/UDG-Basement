@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import Link from "next/link";
+import type { AdminReport } from "@/lib/types";
 import { Ago } from "./ui";
 
 type Account = { id: string; username: string; isAdmin: boolean; disabled: boolean; createdAt: string };
@@ -10,11 +12,13 @@ type Listing = { id: string; title: string; kind: string; username: string; crea
 type Track = { id: string; title: string; username: string; createdAt: string };
 
 export function AdminDesk({
+  reports,
   accounts,
   posts,
   listings,
   feedback,
 }: {
+  reports: AdminReport[];
   accounts: Account[];
   posts: Post[];
   listings: Listing[];
@@ -41,6 +45,13 @@ export function AdminDesk({
   return (
     <div className="space-y-6">
       {error && <p className="text-sm" style={{ color: "var(--red)" }}>{error}</p>}
+      <section className="space-y-2">
+        <h2 className="text-sm font-semibold">reports</h2>
+        {reports.length === 0 ? <p className="muted text-sm">nothing waiting on you.</p> : null}
+        {reports.map((item) => (
+          <Reported key={item.id} item={item} run={run} />
+        ))}
+      </section>
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">accounts</h2>
         {accounts.map((account) => (
@@ -104,5 +115,88 @@ export function AdminDesk({
         ))}
       </section>
     </div>
+  );
+}
+
+const WHAT: Record<AdminReport["kind"], string> = {
+  post: "post",
+  comment: "comment",
+  listing: "listing",
+  beat_note: "note on a beat",
+  feedback: "feedback song",
+  track_note: "note on a song",
+  message: "message",
+  person: "person",
+  show: "show",
+  contact: "wrote to you",
+};
+
+function Reported({ item, run }: { item: AdminReport; run: (action: string, id: string) => Promise<void> }) {
+  const [sure, setSure] = useState("");
+  const [busy, setBusy] = useState(false);
+  const letter = item.kind === "contact";
+  const inside = item.link.startsWith("/");
+
+  // The first tap asks, the second one does it.
+  async function act(action: string) {
+    if (action !== "reportClose" && sure !== action) return setSure(action);
+    setBusy(true);
+    await run(action, item.id);
+    setBusy(false);
+    setSure("");
+  }
+
+  return (
+    <article className="card">
+      <p className="muted text-xs">
+        {WHAT[item.kind]}
+        {item.owner ? (
+          <>
+            {" by "}
+            <Link href={`/profile/${item.owner}`} className="hit">
+              @{item.owner}
+            </Link>
+            {item.ownerDisabled ? " (disabled)" : ""}
+          </>
+        ) : null}
+        {" · "}
+        <Ago at={item.createdAt} />
+      </p>
+      {item.snapshot ? <p className="mt-2 text-sm leading-6 break-words">{item.snapshot}</p> : null}
+      {item.said.map((said, index) => (
+        <p key={index} className="mt-2 text-sm break-words whitespace-pre-line">
+          <b style={{ color: "var(--red)" }}>{said.reason}</b>
+          {said.by ? <span className="muted"> from @{said.by}</span> : null}
+          {said.note ? <span className="block">{said.note}</span> : null}
+        </p>
+      ))}
+      {item.link && !inside ? <p className="mt-2 text-sm break-all">about: {item.link}</p> : null}
+      {item.contact ? <p className="mt-2 text-sm break-all">reach them at: {item.contact}</p> : null}
+      <div className="mt-3 flex flex-wrap gap-2">
+        {inside ? (
+          <Link href={item.link} className="btn btn-ghost">
+            look at it
+          </Link>
+        ) : null}
+        {item.mediaUrl ? (
+          <a href={item.mediaUrl} target="_blank" rel="noopener noreferrer" className="btn btn-ghost">
+            open the file
+          </a>
+        ) : null}
+        {letter || item.kind === "person" ? null : (
+          <button type="button" disabled={busy} className="btn btn-red" onClick={() => void act("reportTakeDown")}>
+            {sure === "reportTakeDown" ? "sure? take it down" : "take it down"}
+          </button>
+        )}
+        {item.canDisable && !item.ownerDisabled ? (
+          <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => void act("reportDisable")}>
+            {sure === "reportDisable" ? "sure? disable them" : "disable account"}
+          </button>
+        ) : null}
+        <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => void act("reportClose")}>
+          {letter ? "done" : "it's fine"}
+        </button>
+      </div>
+    </article>
   );
 }

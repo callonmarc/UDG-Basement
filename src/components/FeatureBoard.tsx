@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { ListingCard } from "./Marketplace";
 import { FEATURE_SLOTS, type Listing, type Profile } from "@/lib/types";
 
@@ -10,7 +10,8 @@ const SIDES = [
   ["offer", "offering"],
 ] as const;
 
-export function FeatureBoard({ items, me }: { items: Listing[]; me: Profile | null }) {
+export function FeatureBoard({ items: all, me, at }: { items: Listing[]; me: Profile | null; /** The one a link was for. It goes first. */ at?: string }) {
+  const items = useMemo(() => [...all.filter((item) => item.id === at), ...all.filter((item) => item.id !== at)], [all, at]);
   const [side, setSide] = useState<(typeof SIDES)[number][0]>("all");
   const [slot, setSlot] = useState("");
   const slots = FEATURE_SLOTS.filter((name) => items.some((item) => item.genre === name));
@@ -37,7 +38,7 @@ export function FeatureBoard({ items, me }: { items: Listing[]; me: Profile | nu
       </div>
       <div className="track-rows">
         {shown.map((item) => (
-          <ListingCard key={item.id} item={item} me={me} />
+          <ListingCard key={item.id} item={item} me={me} lead={item.id === at} />
         ))}
       </div>
       {shown.length === 0 ? <p className="muted mt-4 text-sm">nothing like that right now.</p> : null}

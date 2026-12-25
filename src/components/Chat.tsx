@@ -3,14 +3,16 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { ArrowLeft, ArrowUp, Bell, BellOff, Copy, Ellipsis, Mic, Plus, Reply, Trash2, UserRound, UserX, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, Bell, BellOff, Copy, Ellipsis, Flag, Mic, Plus, Reply, Trash2, UserRound, UserX, X } from "lucide-react";
 import { uploadMedia } from "@/lib/client-upload";
 import { clock, messageWords } from "@/lib/format";
 import { AUDIO_ACCEPT, AUDIO_TYPES, guessType, IMAGE_ACCEPT, LIMITS, VIDEO_ACCEPT, VIDEO_TYPES, type UploadKind } from "@/lib/media";
 import { CHAT_EMOJIS, type ChatPerson, type ChatView, type DirectMessage, type MessageKind } from "@/lib/types";
 import { finishVoice, hushAll, shrinkPicture, startVoice, VOICE_MOST, type VoiceTake } from "@/lib/voice";
 import { ChatBubble } from "./ChatBubble";
+import { LowSheet } from "./LowSheet";
 import { MarkSeen } from "./MarkSeen";
+import { ReportSheet } from "./Report";
 import { Avatar } from "./ui";
 
 type Going = DirectMessage & { state: "sending" | "failed" | "sent"; problem?: string };
@@ -40,6 +42,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
   const [menu, setMenu] = useState("");
   const [options, setOptions] = useState(false);
   const [picture, setPicture] = useState("");
+  const [reporting, setReporting] = useState<{ kind: "message" | "person"; id: string } | null>(null);
   const [error, setError] = useState("");
   const [blocked, setBlocked] = useState(startBlocked);
   const [muted, setMuted] = useState(startMuted);
@@ -552,7 +555,18 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
             <button type="button" className="sheet-line red" onClick={() => unsend(chosen)}>
               <Trash2 size={19} /> unsend
             </button>
-          ) : null}
+          ) : (
+            <button
+              type="button"
+              className="sheet-line red"
+              onClick={() => {
+                setMenu("");
+                setReporting({ kind: "message", id: chosen.id });
+              }}
+            >
+              <Flag size={19} /> report
+            </button>
+          )}
           <p className="muted text-xs">{fullTime(chosen.createdAt)}</p>
         </LowSheet>
       ) : null}
@@ -567,8 +581,19 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
           <button type="button" className="sheet-line red" onClick={() => void block()}>
             <UserX size={19} /> {blocked ? "unblock" : "block"}
           </button>
+          <button
+            type="button"
+            className="sheet-line red"
+            onClick={() => {
+              setOptions(false);
+              setReporting({ kind: "person", id: person.id });
+            }}
+          >
+            <Flag size={19} /> report
+          </button>
         </LowSheet>
       ) : null}
+      {reporting ? <ReportSheet kind={reporting.kind} id={reporting.id} onClose={() => setReporting(null)} /> : null}
       {picture
         ? createPortal(
             <button type="button" className="chat-picture" onClick={() => setPicture("")} aria-label="Close photo">
@@ -578,22 +603,6 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
           )
         : null}
     </div>
-  );
-}
-
-function LowSheet({ label, onClose, children }: { label: string; onClose: () => void; children: React.ReactNode }) {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
-  return createPortal(
-    <div className="sheet-shade" onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="low-sheet" role="dialog" aria-label={label}>
-        {children}
-      </div>
-    </div>,
-    document.body,
   );
 }
 

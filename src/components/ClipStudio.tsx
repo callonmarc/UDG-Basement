@@ -34,6 +34,7 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock, timeAgo } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
+import { uploadCover } from "@/lib/cover";
 import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
 import { deleteDraft, draftArt, draftProblem, draftShots, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
@@ -1668,7 +1669,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
       return;
     }
     try {
-      const clipUrl = await uploadMedia(file, "video");
+      const [clipUrl, coverUrl] = await Promise.all([uploadMedia(file, "video"), uploadCover(file, Math.min(1, clipLength / 3))]);
       const res = await fetch("/api/posts", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -1676,6 +1677,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
           body: caption.trim() || "clip",
           kind: "triller",
           clipUrl,
+          coverUrl,
           startSecond: 0,
           clipSeconds: Math.max(1, Math.ceil(clipLength)),
           song: songName,

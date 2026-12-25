@@ -286,21 +286,21 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       from follows f join profiles pr on pr.id = f.follower_id
       where f.following_id = $1
       union all
-      select l.post_id || l.user_id || '-like', 'like', 'liked your post', '/', l.created_at,
+      select l.post_id || l.user_id || '-like', 'like', 'liked your ' || case when p.kind = 'triller' then 'clip' else 'post' end, case when p.kind = 'triller' then '/clips?at=' || p.id else '/' end, l.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from post_likes l
       join posts p on p.id = l.post_id
       join profiles pr on pr.id = l.user_id
       where p.user_id = $1 and l.user_id <> $1
       union all
-      select c.id, 'comment', 'commented on your post', '/', c.created_at,
+      select c.id, 'comment', 'commented on your ' || case when p.kind = 'triller' then 'clip' else 'post' end, case when p.kind = 'triller' then '/clips?at=' || p.id else '/' end, c.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from post_comments c
       join posts p on p.id = c.post_id
       join profiles pr on pr.id = c.user_id
       where p.user_id = $1 and c.user_id <> $1
       union all
-      select c.id, 'comment', 'left a note on your beat at ' || c.at_second || 's', '/beats', c.created_at,
+      select c.id, 'comment', 'left a note on your beat at ' || c.at_second || 's', '/beats?at=' || l.id, c.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from listing_comments c
       join listings l on l.id = c.listing_id
@@ -320,6 +320,13 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       join feedback_tracks t on t.id = r.track_id
       join profiles pr on pr.id = r.reviewer_id
       where t.user_id = $1
+      union all
+      select c.id, 'comment', 'left a note on ' || t.title || ' at ' || c.at_second || 's', '/feedback?tab=yours', c.created_at,
+        pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
+      from track_comments c
+      join feedback_tracks t on t.id = c.track_id
+      join profiles pr on pr.id = c.user_id
+      where t.user_id = $1 and c.user_id <> $1
       union all
       select c.id, 'collab', case when c.kind = 'beat' then 'asked for a beat' else 'wants to collab' end, '/profile/' || pr.username, c.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url

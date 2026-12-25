@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { requireProfile } from "../../../../../lib/api";
 import { bad, json, readBody, str } from "../../../../../lib/http";
+import { tellComment } from "../../../../../lib/news";
 import { addComment } from "../../../../../lib/queries";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -10,6 +12,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!text) return bad("Write a comment.");
   try {
     await addComment(id, ctx.profile.id, text);
+    after(() => tellComment(id, ctx.profile, text));
     return json({ ok: true });
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Could not comment." }, 400);
