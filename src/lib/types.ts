@@ -288,6 +288,8 @@ export type Viewer = {
   name: string;
   needsSetup: boolean;
   isAdmin: boolean;
+  /** Whether they can be emailed a way back in. */
+  hasEmail: boolean;
   profile: Profile | null;
 };
 

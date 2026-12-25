@@ -3,6 +3,7 @@ import { actorFromRequest } from "../../../lib/auth";
 import { csrfOk } from "../../../lib/csrf";
 import { json, readBody, str } from "../../../lib/http";
 import { deleteFiles } from "../../../lib/leave";
+import { adminResetLink } from "../../../lib/recover";
 import { listReports, settleReport } from "../../../lib/reports";
 import {
   deleteFeedbackTrack,
@@ -43,6 +44,7 @@ export async function POST(request: Request) {
   const id = str(body.id, 80);
   if (!id) return json({ error: "Missing id." }, 400);
   try {
+    if (action === "resetLink") return json({ link: await adminResetLink(id, actor.accountId!) });
     let files: string[] = [];
     if (action === "deletePost") files = await deletePost(id, "", true);
     else if (action === "deleteListing") files = await deleteListing(id, "", true);

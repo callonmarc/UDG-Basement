@@ -1,9 +1,13 @@
 import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
 import { DeleteAccount } from "@/components/DeleteAccount";
+import { EmailBox } from "@/components/EmailBox";
 import { NotifySwitch } from "@/components/NotifySwitch";
 import { SetupForm } from "@/components/SetupForm";
 import { SignOut } from "@/components/SignOut";
+import { actorFromCookies } from "@/lib/auth";
+import { canEmail } from "@/lib/email";
+import { accountEmail } from "@/lib/recover";
 import { countReports } from "@/lib/reports";
 import { pageViewer } from "@/lib/session";
 
@@ -27,6 +31,8 @@ export default async function SetupPage() {
       </>
     );
   }
+  const accountId = (await actorFromCookies())?.accountId;
+  const mail = accountId ? await accountEmail(accountId) : null;
   const reports = viewer.isAdmin ? await countReports() : 0;
   return (
     <>
@@ -35,6 +41,7 @@ export default async function SetupPage() {
         subtitle={viewer.profile?.onboarded ? "name, role, how you get paid." : "artist, producer, or fan first."}
       />
       <SetupForm profile={viewer.profile} heading={viewer.profile?.onboarded ? "your page" : "set it up"} />
+      {mail && viewer.profile?.onboarded && (canEmail() || mail.email) ? <EmailBox email={mail.email} waiting={mail.waiting} username={viewer.name} /> : null}
       {viewer.profile?.onboarded ? <NotifySwitch /> : null}
       {viewer.isAdmin ? (
         <Link href="/admin" className="btn btn-ghost mb-3 mr-2">

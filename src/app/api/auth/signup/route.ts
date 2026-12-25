@@ -1,7 +1,9 @@
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { accountSub, SESSION_COOKIE, SESSION_DAYS, sessionCookieOptions } from "../../../../lib/auth";
 import { csrfOk } from "../../../../lib/csrf";
 import { json, readBody, str } from "../../../../lib/http";
+import { askEmail, readEmail } from "../../../../lib/recover";
 import { hashPassword } from "../../../../lib/password";
 import {
   createAccount,
@@ -25,6 +27,8 @@ export async function POST(request: Request) {
   if (username.length < 3) return json({ error: "Username needs at least 3 letters or numbers." }, 400);
   if (password.length < 8) return json({ error: "Password needs at least 8 characters." }, 400);
   if (password.length > 200) return json({ error: "Password is too long." }, 400);
+  const email = readEmail(body.email);
+  if (!email && str(body.email, 254)) return json({ error: "That doesn't look like an email." }, 400);
   if (await usernameTaken(username, "production")) {
     return json({ error: "That username is taken." }, 409);
   }
@@ -42,6 +46,7 @@ export async function POST(request: Request) {
     payoutHandle: "",
     onboarded: false,
   });
+  if (email) after(() => askEmail(account.id, account.username, email));
   const sessionId = await createSession(account.id, SESSION_DAYS);
   (await cookies()).set(SESSION_COOKIE, sessionId, sessionCookieOptions());
   return json({ ok: true, username });

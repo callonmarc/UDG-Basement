@@ -6,7 +6,7 @@ import Link from "next/link";
 import type { AdminReport } from "@/lib/types";
 import { Ago } from "./ui";
 
-type Account = { id: string; username: string; isAdmin: boolean; disabled: boolean; createdAt: string };
+type Account = { id: string; username: string; isAdmin: boolean; disabled: boolean; hasEmail: boolean; createdAt: string };
 type Post = { id: string; body: string; kind: string; username: string; createdAt: string };
 type Listing = { id: string; title: string; kind: string; username: string; createdAt: string };
 type Track = { id: string; title: string; username: string; createdAt: string };
@@ -55,13 +55,15 @@ export function AdminDesk({
       <section className="space-y-2">
         <h2 className="text-sm font-semibold">accounts</h2>
         {accounts.map((account) => (
-          <article key={account.id} className="card flex items-center gap-3">
+          <article key={account.id} className="card flex flex-wrap items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold">@{account.username}</p>
               <p className="muted text-xs">
-                {account.isAdmin ? "admin" : account.disabled ? "disabled" : "active"} · <Ago at={account.createdAt} />
+                {account.isAdmin ? "admin" : account.disabled ? "disabled" : "active"}
+                {account.hasEmail ? " · has an email" : ""} · <Ago at={account.createdAt} />
               </p>
             </div>
+            {account.isAdmin || account.disabled ? null : <ResetLink id={account.id} username={account.username} />}
             {!account.isAdmin && (
               <button
                 type="button"
@@ -115,6 +117,58 @@ export function AdminDesk({
         ))}
       </section>
     </div>
+  );
+}
+
+/** For somebody who's locked out. Whoever has the link gets the account, so it asks first. */
+function ResetLink({ id, username }: { id: string; username: string }) {
+  const [state, setState] = useState<"" | "sure" | "busy" | "copied">("");
+  const [link, setLink] = useState("");
+  const [error, setError] = useState("");
+
+  async function make() {
+    if (state !== "sure") return setState("sure");
+    setState("busy");
+    setError("");
+    try {
+      const res = await fetch("/api/admin", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ action: "resetLink", id }),
+      });
+      const payload = await res.json();
+      if (res.ok) setLink(payload.link);
+      else setError(payload.error ?? "Could not make it.");
+    } catch {
+      setError("No connection. Try again.");
+    }
+    setState("");
+  }
+
+  async function copy() {
+    await navigator.clipboard.writeText(link).then(() => setState("copied"), () => setError("Hold the link to copy it."));
+  }
+
+  return (
+    <>
+      {link ? (
+        <button type="button" className="btn btn-yellow" onClick={() => void copy()}>
+          {state === "copied" ? "copied" : "copy link"}
+        </button>
+      ) : (
+        <button type="button" disabled={state === "busy"} className="btn btn-ghost" onClick={() => void make()}>
+          {state === "sure" ? "sure it's them?" : "reset link"}
+        </button>
+      )}
+      {link ? (
+        <p className="order-last w-full text-xs leading-5 break-all" data-plain>
+          <span className="muted">works once, for 24 hours. only send it to the real @{username}.</span>
+          <br />
+          {link}
+        </p>
+      ) : null}
+      {error ? <p className="order-last w-full text-xs" style={{ color: "var(--red)" }}>{error}</p> : null}
+    </>
   );
 }
 

@@ -10,7 +10,7 @@ export default async function ContactPage({ searchParams }: { searchParams: Prom
   return (
     <>
       <TopBar title="talk to us" subtitle="you don't need an account for this." />
-      <ContactForm start={about === "song" ? CONTACT_TOPICS[0] : CONTACT_TOPICS[1]} />
+      <ContactForm start={about === "song" ? CONTACT_TOPICS[0] : about === "account" ? CONTACT_TOPICS[2] : CONTACT_TOPICS[1]} />
     </>
   );
 }

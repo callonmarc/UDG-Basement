@@ -6,7 +6,7 @@ import type { Profile, Viewer } from "./types";
 export const pageViewer = cache(async (): Promise<Viewer> => {
   const actor = await actorFromCookies();
   if (!actor) {
-    return { signedIn: false, simulated: false, name: "", needsSetup: false, isAdmin: false, profile: null };
+    return { signedIn: false, simulated: false, name: "", needsSetup: false, isAdmin: false, hasEmail: false, profile: null };
   }
   const profile = await profileForActor(actor);
   return toViewer(actor, profile);
@@ -19,6 +19,7 @@ export function toViewer(actor: Actor, profile: Profile | null): Viewer {
     name: actor.name,
     needsSetup: !profile || !profile.onboarded,
     isAdmin: actor.isAdmin,
+    hasEmail: actor.hasEmail,
     profile,
   };
 }
