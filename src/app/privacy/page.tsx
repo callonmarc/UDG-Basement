@@ -7,13 +7,14 @@ export const metadata: Metadata = { title: "Privacy · UDG Basement" };
 export default function PrivacyPage() {
   return (
     <>
-      <TopBar title="privacy" subtitle="what UDG knows about you. last changed december 24, 2026." />
+      <TopBar title="privacy" subtitle="what UDG knows about you. last changed december 25, 2026." />
       <div className="paper">
         <p>Short version: we keep what the app needs to work. No ads, no trackers, and we don&apos;t sell your information.</p>
 
         <h2>what we keep</h2>
         <ul>
           <li>your username, and your password scrambled so nobody can read it, us included</li>
+          <li>your email, only if you add one. it&apos;s for getting back into your account, nobody else on UDG sees it, and we don&apos;t send ads to it</li>
           <li>what you put on your page: name, picture, bio, city, genres, socials, and how you get paid</li>
           <li>what you post and send: clips, beats, songs, comments, likes, saves, follows, requests, messages, photos and voice notes</li>
           <li>how much of a song you heard in feedback, so the artist can see where people leave</li>
@@ -31,6 +32,7 @@ export default function PrivacyPage() {
         <ul>
           <li>Vercel runs the app and stores uploads, and a hosted database keeps the rest</li>
           <li>Apple, Google, Mozilla or Microsoft deliver notifications, depending on your phone or browser</li>
+          <li>Resend delivers the emails about your account</li>
           <li>OpenStreetMap gets the name of a city, not who asked, to work out how far away shows are</li>
           <li>YouTube gets a visit from you if you play a YouTube video in the app</li>
         </ul>

@@ -36,6 +36,16 @@ After that, people use your site, not GitHub and not Grok Build.
 
 Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel project → Storage → Create Database → Blob (pick **Public**, and add the read-write token if you see that checkbox). Connecting a store does **not** email you. Open **Deployments**, open the latest Production deploy, **⋯ → Redeploy**. Locally, files save under `.uploads/`.
 
+## Email
+
+Password reset emails go out through [Resend](https://resend.com). Until this is set up everything else works, and the admin page can still make a reset link by hand.
+
+1. In Resend, add your domain and put the records it gives you in your DNS. Wait until it says **Verified**.
+2. Make an API key with **Sending access** only.
+3. In Vercel → Settings → Environment Variables, set `RESEND_API_KEY` to that key, for **Production** only, and mark it sensitive.
+4. Emails come from `UDG <noreply@udgbasement.com>`. If you verified a different domain or a subdomain, set `EMAIL_FROM` to an address on it.
+5. Redeploy.
+
 ## Admin
 
 There is no separate admin password. Use your normal account. Admin belongs to one account ID, so changing usernames can't move it to anyone else.

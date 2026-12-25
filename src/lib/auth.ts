@@ -14,6 +14,7 @@ export type Actor = {
   simulated: boolean;
   accountId: string | null;
   isAdmin: boolean;
+  hasEmail: boolean;
 };
 
 export function accountSub(accountId: string) {
@@ -57,6 +58,7 @@ export async function actorFromSession(sessionId: string | undefined): Promise<A
     simulated: false,
     accountId: session.accountId,
     isAdmin: session.isAdmin,
+    hasEmail: session.hasEmail,
   };
 }
 
@@ -72,6 +74,7 @@ export async function actorFromRequest(request: Request): Promise<Actor | null> 
     simulated: identity.simulated,
     accountId: null,
     isAdmin: false,
+    hasEmail: false,
   };
 }
 
@@ -88,6 +91,7 @@ export async function actorFromCookies(): Promise<Actor | null> {
     simulated: identity.simulated,
     accountId: null,
     isAdmin: false,
+    hasEmail: false,
   };
 }
 

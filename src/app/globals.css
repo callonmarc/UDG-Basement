@@ -297,7 +297,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .page-discover { --page: #ff6b4a; }
 .page-you, .page-profile { --page: #ffd60a; }
 .page-inbox { --page: #ff375f; }
-.page-join, .page-login, .page-setup, .page-admin { --page: #ffd60a; }
+.page-join, .page-login, .page-forgot, .page-reset, .page-email, .page-setup, .page-admin { --page: #ffd60a; }
 .page-title {
   margin: 0;
   font-size: 1.75rem;

@@ -3,6 +3,7 @@ import { Video } from "lucide-react";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { ClipTile } from "@/components/ClipTile";
 import { ComposeSpot } from "@/components/ComposeSpot";
+import { EmailNudge } from "@/components/EmailBox";
 import { Feed } from "@/components/Feed";
 import { BeatLine, FeatureLine } from "@/components/Marketplace";
 import { PreviewBackfill } from "@/components/PreviewBackfill";
@@ -11,6 +12,7 @@ import { Rail } from "@/components/Rail";
 import { ShowStrip } from "@/components/ShowStrip";
 import { PostComposer } from "@/components/Social";
 import { getCypher } from "@/lib/cypher";
+import { canEmail } from "@/lib/email";
 import { isClip, timeLeft } from "@/lib/format";
 import { listListings, countUnheard, listMissingPreviews, listPosts } from "@/lib/queries";
 import { listShows } from "@/lib/scene";
@@ -56,6 +58,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
       <TopBar title="home" subtitle={subtitle} />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
+      {me && !viewer.simulated && !viewer.hasEmail && !viewer.needsSetup && canEmail() ? <EmailNudge /> : null}
       <Rail title="fresh clips" href="/clips" more="watch all">
         <Link href={viewer.profile ? "/studio" : "/join"} className="clip-tile clip-new">
           <i aria-hidden>

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ErrorNote } from "./ui";
 
-export function AuthForm({ mode }: { mode: "join" | "login" }) {
+export function AuthForm({ mode, canEmail = false }: { mode: "join" | "login"; canEmail?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,7 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
       body: JSON.stringify({
         displayName: form.get("displayName"),
         username: form.get("username"),
+        email: form.get("email") ?? "",
         password,
       }),
     });
@@ -86,6 +87,12 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
           />
         </label>
       )}
+      {mode === "join" && canEmail ? (
+        <label className="muted mt-3 block text-xs">
+          email (optional, but it&apos;s the only way to reset your password)
+          <input name="email" type="email" maxLength={254} autoComplete="email" className="mt-1" />
+        </label>
+      ) : null}
       <ErrorNote>{error}</ErrorNote>
       <button disabled={busy} className={`btn btn-wide mt-5 ${mode === "join" ? "btn-yellow" : "btn-blue"}`}>
         {busy ? "…" : mode === "join" ? "join" : "log in"}
@@ -101,6 +108,13 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
             privacy
           </Link>
           .
+        </p>
+      ) : null}
+      {mode === "login" ? (
+        <p className="mt-4 text-sm">
+          <Link href="/forgot" className="hit">
+            forgot your password?
+          </Link>
         </p>
       ) : null}
       <p className="muted mt-4 text-sm">

@@ -1144,9 +1144,9 @@ export async function createSession(accountId: string, days = 30): Promise<strin
 
 export async function findSession(
   id: string,
-): Promise<{ accountId: string; username: string; isAdmin: boolean } | null> {
-  const rows = await sql<{ account_id: string; username: string; disabled_at: Date | string | null }>(
-    `select s.account_id, a.username, a.disabled_at
+): Promise<{ accountId: string; username: string; isAdmin: boolean; hasEmail: boolean } | null> {
+  const rows = await sql<{ account_id: string; username: string; disabled_at: Date | string | null; has_email: boolean }>(
+    `select s.account_id, a.username, a.disabled_at, a.email is not null as has_email
      from sessions s
      join accounts a on a.id = s.account_id
      where s.id = $1 and s.expires_at > now()`,
@@ -1154,7 +1154,7 @@ export async function findSession(
   );
   const row = rows[0];
   if (!row || row.disabled_at) return null;
-  return { accountId: row.account_id, username: row.username, isAdmin: isAdminAccount(row.account_id) };
+  return { accountId: row.account_id, username: row.username, isAdmin: isAdminAccount(row.account_id), hasEmail: row.has_email };
 }
 
 export async function accountPassword(accountId: string): Promise<string | null> {
@@ -1175,6 +1175,7 @@ export type AdminAccount = {
   username: string;
   isAdmin: boolean;
   disabled: boolean;
+  hasEmail: boolean;
   createdAt: string;
 };
 
@@ -1184,8 +1185,9 @@ export async function listAdminAccounts(): Promise<AdminAccount[]> {
     username: string;
     disabled_at: Date | string | null;
     created_at: Date | string;
+    has_email: boolean;
   }>(
-    `select id, username, disabled_at, created_at
+    `select id, username, disabled_at, created_at, email is not null as has_email
      from accounts
      order by created_at desc
      limit 80`,
@@ -1195,6 +1197,7 @@ export async function listAdminAccounts(): Promise<AdminAccount[]> {
     username: row.username,
     isAdmin: isAdminAccount(row.id),
     disabled: Boolean(row.disabled_at),
+    hasEmail: row.has_email,
     createdAt: iso(row.created_at),
   }));
 }
