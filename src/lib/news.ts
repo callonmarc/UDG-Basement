@@ -6,7 +6,7 @@ import { NEWS_KINDS, type NewsKind, type Profile } from "./types";
 const HOUR = 60 * 60 * 1000;
 
 /** How many of each somebody can get in an hour, so a busy night doesn't blow up their phone. */
-const MOST: Record<NewsKind, number> = { likes: 6, comments: 20, follows: 6, feedback: 15, hops: 15, cypher: 3 };
+const MOST: Record<NewsKind, number> = { likes: 6, comments: 20, follows: 6, feedback: 15, hops: 15, downloads: 10, cypher: 3 };
 
 type News = {
   to: string;
@@ -98,6 +98,17 @@ export async function tellListingNote(listingId: string, from: Profile, text: st
     title: `${from.displayName} on ${rows[0].title}`,
     body: text,
     url: `/${rows[0].kind === "beat" ? "beats" : "features"}?at=${listingId}`,
+  });
+}
+
+export async function tellDownload(beat: { id: string; userId: string; title: string }, from: Profile): Promise<void> {
+  await tell({
+    to: beat.userId,
+    from,
+    kind: "downloads",
+    title: `${from.displayName} downloaded ${beat.title}`,
+    body: "Tap to see who they are.",
+    url: `/profile/${from.username}`,
   });
 }
 

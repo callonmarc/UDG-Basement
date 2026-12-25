@@ -6,7 +6,7 @@ Underground networking for artists, producers, writers, DJs, and engineers.
 
 - **Home** — talk posts and triller clips.
 - **Features** — sell a verse or post a free open. Buyers see how you get paid.
-- **Beats** — paid leases or free packs, same payout setup. Paid beats play a short preview; the full file unlocks when the seller marks the request paid.
+- **Beats** — paid leases or free packs, same payout setup. Free beats download right away. Paid beats play a short preview; the full file unlocks when the seller marks the request paid.
 - **Feedback** — post one song. Then listen to the 20 seconds someone else picked and leave a comment or emoji before you can post another.
 - **Shows** — locked until the room has traction. You can ping your city.
 - **Accounts** — join with a username and password. Set how you get paid (Cash App, PayPal, Venmo, Zelle, or DMs). The app does not process cards.

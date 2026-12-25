@@ -112,6 +112,8 @@ export type Listing = {
   locked: boolean;
   /** Clips people made on this beat. */
   clipCount: number;
+  /** People who downloaded it while it was free. */
+  downloads: number;
   /** Saved for later by whoever is looking. */
   saved: boolean;
   comments: TimedComment[];
@@ -306,6 +308,7 @@ export const NEWS_KINDS = [
   { id: "follows", label: "new followers" },
   { id: "feedback", label: "feedback on your song" },
   { id: "hops", label: "somebody hops on your beat" },
+  { id: "downloads", label: "somebody downloads your beat" },
   { id: "cypher", label: "a new cypher beat" },
 ] as const;
 export type NewsKind = (typeof NEWS_KINDS)[number]["id"];
