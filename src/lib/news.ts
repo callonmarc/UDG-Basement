@@ -6,7 +6,7 @@ import { NEWS_KINDS, type NewsKind, type Profile } from "./types";
 const HOUR = 60 * 60 * 1000;
 
 /** How many of each somebody can get in an hour, so a busy night doesn't blow up their phone. */
-const MOST: Record<NewsKind, number> = { likes: 6, comments: 20, follows: 6, feedback: 15, hops: 15, downloads: 10, cypher: 3 };
+const MOST: Record<NewsKind, number> = { likes: 6, comments: 20, follows: 6, feedback: 15, hops: 15, downloads: 10 };
 
 type News = {
   to: string;
@@ -131,37 +131,4 @@ export async function tellFollow(username: string, stage: string, from: Profile)
     url: `/profile/${from.username}`,
     once: `follow:${rows[0].id}:${from.id}`,
   });
-}
-
-/** Everyone who wants to know there's a new beat to record on. */
-export async function tellCypher(stage: string, listingId: string): Promise<void> {
-  try {
-    const beat = (
-      await sql<{ user_id: string; title: string; display_name: string }>(
-        `select l.user_id, l.title, p.display_name from listings l join profiles p on p.id = l.user_id where l.id = $1`,
-        [listingId],
-      )
-    )[0];
-    if (!beat) return;
-    const people = await sql<{ id: string }>(
-      `select p.id from profiles p
-       where p.stage = $1 and not ('cypher' = any(string_to_array(p.quiet, ',')))
-         and exists (select 1 from push_subscriptions s where s.user_id = p.id)
-       limit 2000`,
-      [stage],
-    );
-    for (let i = 0; i < people.length; i += 20) {
-      await Promise.all(
-        people.slice(i, i + 20).map(({ id }) =>
-          notify(id, {
-            title: id === beat.user_id ? "Your beat is this week's cypher" : "New cypher beat",
-            body: id === beat.user_id ? `Everybody's recording on ${beat.title}.` : `${beat.title} by ${beat.display_name}. Get on it.`,
-            url: "/cypher",
-          }),
-        ),
-      );
-    }
-  } catch (error) {
-    console.error("cypher news failed", error instanceof Error ? error.message : error);
-  }
 }

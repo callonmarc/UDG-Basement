@@ -2,7 +2,6 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { ImageResponse } from "next/og";
 import sharp from "sharp";
-import { getCypher } from "@/lib/cypher";
 import { accentOf, initials, money, youtubeId } from "@/lib/format";
 import { LOCAL_UPLOAD_DIR, safeUploadName } from "@/lib/local-files";
 import { mediaUrl } from "@/lib/media";
@@ -199,22 +198,6 @@ async function personCard(username: string, mark: string) {
   );
 }
 
-async function cypherCard(mark: string) {
-  const cypher = await getCypher(STAGE, null);
-  if (!cypher) return null;
-  const title = short(cypher.beat.title, 44);
-  return (
-    <Card mark={mark}>
-      <div style={{ ...line, marginBottom: 16, color: "#ffd60a" }}>the cypher. one beat, everybody on it.</div>
-      <Words size={fit(title, [[16, 116], [44, 80]])}>{title}</Words>
-      <div style={{ ...line, marginTop: 20 }}>{short(`by ${cypher.beat.author.displayName}`, 40)}</div>
-      <div style={{ display: "flex", marginTop: 32 }}>
-        <Wave seed={cypher.beat.id} width={1080} height={120} />
-      </div>
-    </Card>
-  );
-}
-
 function producersCard(mark: string) {
   return (
     <Card mark={mark}>
@@ -247,7 +230,7 @@ export async function GET(request: Request) {
   const mark = await logo;
   let image: ArrayBuffer;
   try {
-    const card = id("clip") ? await clipCard(id("clip"), mark) : id("beat") ? await beatCard(id("beat"), mark) : id("person") ? await personCard(id("person"), mark) : ask.has("cypher") ? await cypherCard(mark) : ask.has("producers") ? producersCard(mark) : null;
+    const card = id("clip") ? await clipCard(id("clip"), mark) : id("beat") ? await beatCard(id("beat"), mark) : id("person") ? await personCard(id("person"), mark) : ask.has("producers") ? producersCard(mark) : null;
     image = await draw(card ?? plainCard(mark));
   } catch (error) {
     console.error("preview picture failed", error instanceof Error ? error.message : error);

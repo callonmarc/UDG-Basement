@@ -11,9 +11,8 @@ import { LineList } from "@/components/LineList";
 import { Rail } from "@/components/Rail";
 import { ShowStrip } from "@/components/ShowStrip";
 import { PostComposer } from "@/components/Social";
-import { getCypher } from "@/lib/cypher";
 import { canEmail } from "@/lib/email";
-import { isClip, timeLeft } from "@/lib/format";
+import { isClip } from "@/lib/format";
 import { listListings, countUnheard, listMissingPreviews, listPosts } from "@/lib/queries";
 import { listShows } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
@@ -24,14 +23,13 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   const role = viewer.profile?.role;
   const me = viewer.profile?.id ?? null;
   const following = Boolean(me) && (await searchParams).feed === "following";
-  const [posts, clips, beats, requests, allShows, missing, cypher, songs] = await Promise.all([
+  const [posts, clips, beats, requests, allShows, missing, songs] = await Promise.all([
     listPosts(stage, me, undefined, undefined, following),
     listPosts(stage, me, undefined, "triller"),
     listListings(stage, "beat", me),
     role === "Producer" ? listListings(stage, "feature", me) : [],
     listShows(stage, viewer.profile, role === "Fan" && viewer.profile?.location ? 50 : null),
     viewer.profile ? listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [],
-    getCypher(stage, me),
     countUnheard(stage, me),
   ]);
   const shows = allShows.slice(0, 6);
@@ -70,24 +68,14 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
           <ClipTile key={post.id} post={post} href={`/clips?at=${post.id}`} by />
         ))}
       </Rail>
-      {cypher || songs ? (
+      {songs ? (
         <div className="home-now">
-          {cypher ? (
-            <Link href="/cypher">
-              <b>the cypher</b>
-              <span>
-                {cypher.beat.title} · {cypher.entries.length ? `${cypher.entries.length} on it` : "nobody's on it yet"} · {timeLeft(cypher.endsAt)}
-              </span>
-            </Link>
-          ) : null}
-          {songs ? (
-            <Link href="/feedback">
-              <b>feedback</b>
-              <span>
-                {songs} {songs === 1 ? "song needs" : "songs need"} ears. hear one, drop one
-              </span>
-            </Link>
-          ) : null}
+          <Link href="/feedback">
+            <b>feedback</b>
+            <span>
+              {songs} {songs === 1 ? "song needs" : "songs need"} ears. hear one, drop one
+            </span>
+          </Link>
         </div>
       ) : null}
       <ComposeSpot>{viewer.profile && <PostComposer me={viewer.profile} />}</ComposeSpot>
