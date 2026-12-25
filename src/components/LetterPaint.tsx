@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import { calm } from "@/lib/motion";
 
 const PAINTS = 8;
 const SKIP = "script, style, textarea, select, option, svg, [data-plain]";
@@ -11,12 +12,21 @@ function seedOf(text: string) {
   return seed >>> 0;
 }
 
-/** Which letters get a color. The same words always come out the same. */
-function pick(text: string) {
+const JUMPS = 5;
+const JUMP_MS = 65;
+let settled = 0;
+
+/** True while the letters of a page title are still jumping around. */
+export function settling() {
+  return performance.now() < settled;
+}
+
+/** Which letters get a color. The same words always come out the same, unless `salt` says otherwise. */
+function pick(text: string, salt = 0) {
   const letters = [...text.matchAll(/\p{L}/gu)].map((match) => ({ at: match.index, size: match[0].length }));
   if (letters.length < 2) return [];
   const every = letters.length > 120 ? 12 : 7;
-  let seed = seedOf(text);
+  let seed = seedOf(text) ^ salt;
   const next = (below: number) => {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return Math.floor((seed / 4294967296) * below);
@@ -30,6 +40,10 @@ function pick(text: string) {
     spots.push({ ...letters[from + next(room)], paint });
   }
   return spots;
+}
+
+function newSalt() {
+  return Math.floor(Math.random() * 4294967296);
 }
 
 function channels(color: string) {
@@ -87,6 +101,37 @@ export function LetterPaint() {
     let raf = 0;
     let late = 0;
 
+    // Titles get new letters on every visit, after a quick shuffle.
+    const titles = new Map<Text, { salt: number; jumps: number }>();
+    let shuffle = 0;
+    const jump = () => {
+      shuffle = 0;
+      for (const [node, title] of titles) {
+        if (!node.isConnected) titles.delete(node);
+        else if (title.jumps > 0) {
+          title.jumps -= 1;
+          title.salt = newSalt();
+          wipe(node);
+          dirty.add(node);
+          shuffle ||= window.setTimeout(jump, JUMP_MS);
+        }
+      }
+      if (dirty.size) sweep();
+    };
+    const saltOf = (node: Text, parent: Element) => {
+      if (!parent.closest("main h1")) return 0;
+      let title = titles.get(node);
+      if (!title) {
+        title = { salt: newSalt(), jumps: calm() ? 0 : JUMPS };
+        titles.set(node, title);
+        if (title.jumps) {
+          settled = performance.now() + (JUMPS + 1) * JUMP_MS;
+          shuffle ||= window.setTimeout(jump, JUMP_MS);
+        }
+      }
+      return title.salt;
+    };
+
     const wipe = (node: Text) => {
       done.get(node)?.ranges.forEach(({ range, paint }) => paints[paint].delete(range));
       done.delete(node);
@@ -102,7 +147,7 @@ export function LetterPaint() {
         if (done.has(node)) wipe(node);
         return;
       }
-      const spots = parent && text.trim() && !parent.closest(SKIP) ? pick(text) : [];
+      const spots = parent && text.trim() && !parent.closest(SKIP) ? pick(text, saltOf(node, parent)) : [];
       const wanted = spots.length > 0 && parent !== null && paintable(parent, seen);
       const old = done.get(node);
       // Moving a node, which happens while a page streams in, empties the ranges inside it.
@@ -187,6 +232,7 @@ export function LetterPaint() {
       sight.disconnect();
       window.cancelAnimationFrame(raf);
       window.clearTimeout(late);
+      window.clearTimeout(shuffle);
       paints.forEach((_, i) => CSS.highlights.delete(`letter-${i}`));
     };
   }, []);

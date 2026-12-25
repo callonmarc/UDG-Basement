@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
+import { rip } from "@/lib/paper";
 import { accentOf, initials, timeAgo } from "@/lib/format";
 import type { Profile } from "@/lib/types";
 
@@ -104,12 +105,15 @@ export function OwnerDelete({ href, compact = false }: { href: string; compact?:
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
 
-  async function go() {
+  async function go(event: React.MouseEvent<HTMLButtonElement>) {
     if (busy) return;
     setBusy(true);
-    const res = await fetch(href, { method: "DELETE" });
+    const slide = event.currentTarget.closest<HTMLElement>(".clip-slide");
+    const putBack = rip(slide ?? event.currentTarget.closest("article"), !slide);
+    const ok = await fetch(href, { method: "DELETE" }).then((res) => res.ok, () => false);
     setBusy(false);
-    if (!res.ok) {
+    if (!ok) {
+      putBack();
       setAsk(false);
       return;
     }

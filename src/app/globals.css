@@ -428,7 +428,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   transition: background .28s ease, box-shadow .28s ease;
 }
 
-.post-menu { position: fixed; z-index: 42; right: 1rem; bottom: calc(var(--nav-top) + .8rem); }
+.post-menu { position: fixed; z-index: 42; right: 1rem; bottom: calc(var(--nav-top) + .8rem); transition: bottom .22s ease; }
 body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 .post-fab {
   display: grid;
@@ -1783,7 +1783,9 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 }
 
 .track-wave { margin-top: .75rem; }
-.track-bars { position: relative; cursor: pointer; }
+.track-bars { position: relative; cursor: pointer; touch-action: pan-y; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.track-wave .progress { transform-origin: 50% 100%; transition: transform .22s cubic-bezier(.3, 1.4, .5, 1); }
+.track-wave .progress.sagging { transform: scaleY(.5); transition: transform .5s cubic-bezier(.3, 0, .3, 1); }
 .track-wave .progress { height: 2.1rem; background: #333; mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }
 .track-bars > p { margin-top: .3rem; font-size: .7rem; font-variant-numeric: tabular-nums; }
 .track-mark { position: absolute; top: -.2rem; width: .45rem; height: .45rem; margin-left: -.22rem; border-radius: 50%; background: var(--cyan); box-shadow: 0 0 0 2px #0b0b0b; pointer-events: none; }
@@ -1922,7 +1924,9 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 .mini-name b, .mini-name span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mini-name b { font-size: .88rem; }
 .mini-name span { color: var(--muted); font-size: .74rem; }
-.mini-player > i { position: absolute; inset: auto 0 0; height: 2px; background: var(--yellow); transform: scaleX(0); transform-origin: left; }
+.mini-wave { flex-shrink: 0; width: 3.6rem; height: 1.5rem; margin-inline: .3rem; background: #4a4a4a; mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; }
+.mini-wave i { display: block; width: 0; height: 100%; background: var(--yellow); }
+.wave-flight { position: fixed; z-index: 43; background: var(--yellow); mask-size: 100% 100%; -webkit-mask-size: 100% 100%; mask-repeat: no-repeat; -webkit-mask-repeat: no-repeat; pointer-events: none; transform-origin: 0 0; will-change: transform; }
 @media (min-width: 768px) {
   .mini-player { bottom: 1.2rem; }
   .post-menu { right: 2rem; bottom: 2rem; }
@@ -2127,6 +2131,23 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 ::highlight(letter-5) { color: #ffd60a; }
 ::highlight(letter-6) { color: #ff6b4a; }
 ::highlight(letter-7) { color: #0a84ff; }
+/* The same letters on a kick, and on the way back down. BeatPulse swaps them. */
+::highlight(warm-0) { color: color-mix(in srgb, #ff4d8d 78%, #fff); text-shadow: 0 0 .25em #ff4d8d; }
+::highlight(hot-0) { color: color-mix(in srgb, #ff4d8d 45%, #fff); text-shadow: 0 0 .5em #ff4d8d; }
+::highlight(warm-1) { color: color-mix(in srgb, #bf5af2 78%, #fff); text-shadow: 0 0 .25em #bf5af2; }
+::highlight(hot-1) { color: color-mix(in srgb, #bf5af2 45%, #fff); text-shadow: 0 0 .5em #bf5af2; }
+::highlight(warm-2) { color: color-mix(in srgb, #64d2ff 78%, #fff); text-shadow: 0 0 .25em #64d2ff; }
+::highlight(hot-2) { color: color-mix(in srgb, #64d2ff 45%, #fff); text-shadow: 0 0 .5em #64d2ff; }
+::highlight(warm-3) { color: color-mix(in srgb, #ff9f0a 78%, #fff); text-shadow: 0 0 .25em #ff9f0a; }
+::highlight(hot-3) { color: color-mix(in srgb, #ff9f0a 45%, #fff); text-shadow: 0 0 .5em #ff9f0a; }
+::highlight(warm-4) { color: color-mix(in srgb, #32d74b 78%, #fff); text-shadow: 0 0 .25em #32d74b; }
+::highlight(hot-4) { color: color-mix(in srgb, #32d74b 45%, #fff); text-shadow: 0 0 .5em #32d74b; }
+::highlight(warm-5) { color: color-mix(in srgb, #ffd60a 78%, #fff); text-shadow: 0 0 .25em #ffd60a; }
+::highlight(hot-5) { color: color-mix(in srgb, #ffd60a 45%, #fff); text-shadow: 0 0 .5em #ffd60a; }
+::highlight(warm-6) { color: color-mix(in srgb, #ff6b4a 78%, #fff); text-shadow: 0 0 .25em #ff6b4a; }
+::highlight(hot-6) { color: color-mix(in srgb, #ff6b4a 45%, #fff); text-shadow: 0 0 .5em #ff6b4a; }
+::highlight(warm-7) { color: color-mix(in srgb, #0a84ff 78%, #fff); text-shadow: 0 0 .25em #0a84ff; }
+::highlight(hot-7) { color: color-mix(in srgb, #0a84ff 45%, #fff); text-shadow: 0 0 .5em #0a84ff; }
 
 /* Saving, reporting, and the fine print. */
 .post-acts .keep { display: flex; align-items: center; gap: .4rem; min-height: 2.4rem; padding: 0 .6rem; color: var(--muted); }
@@ -2154,3 +2175,33 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 .contact-form .contact-check { grid-template-columns: auto 1fr; gap: .7rem; align-items: start; line-height: 1.45; }
 .contact-check input { width: 1.2rem; height: 1.2rem; min-height: 0; margin-top: .1rem; accent-color: var(--yellow); }
 .contact-form .btn { justify-self: start; }
+
+/* Numbers that turn over, stamps, and torn paper. */
+.roll { display: inline-block; clip-path: inset(0 -1px); white-space: pre; font-variant-numeric: tabular-nums; }
+.roll > span { position: relative; display: inline-block; }
+.roll > .turn::before { content: attr(data-was); position: absolute; left: 0; bottom: 100%; }
+.roll.up > .turn::before { bottom: auto; top: 100%; }
+.roll > .turn { animation: turn-down .3s cubic-bezier(.3, 1.25, .5, 1); }
+.roll.up > .turn { animation-name: turn-up; }
+@keyframes turn-down { from { transform: translateY(100%); } }
+@keyframes turn-up { from { transform: translateY(-100%); } }
+.stamp-word {
+  position: fixed;
+  z-index: 90;
+  top: 42%;
+  left: 50%;
+  padding: .1em .35em .16em;
+  border: .09em solid var(--yellow);
+  border-radius: .12em;
+  color: var(--yellow);
+  font-size: clamp(3rem, 17vw, 5rem);
+  font-weight: 800;
+  letter-spacing: -.05em;
+  line-height: 1;
+  pointer-events: none;
+  /* Patchy ink. */
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='160'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.09 .13' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -9 6.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3C/svg%3E");
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='300' height='160'%3E%3Cfilter id='a'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.09 .13' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -9 6.1'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23a)'/%3E%3C/svg%3E");
+}
+.rip { position: fixed; z-index: 60; pointer-events: none; }
+.rip > div { position: absolute; inset: 0; will-change: transform; }

@@ -67,6 +67,7 @@ export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profil
           href: "/beats",
           from: item.fileUrl ? item.previewStart : 0,
           length: item.clipSeconds,
+          seed: item.id,
         };
       }),
     );

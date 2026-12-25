@@ -1,10 +1,12 @@
 "use client";
 
+import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { FileDrop } from "./FileDrop";
 import { ErrorNote, NameLink, When } from "./ui";
+import { stampWord } from "@/lib/paper";
 import type { Profile, Show } from "@/lib/types";
 
 export function ShowComposer({ me }: { me: Profile }) {
@@ -36,6 +38,7 @@ export function ShowComposer({ me }: { me: Profile }) {
     setVenue("");
     setStartsAt("");
     setFlyerUrl("");
+    stampWord("posted");
     router.refresh();
   }
 
@@ -100,7 +103,9 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
           </button>
         ) : null}
         <p className="text-sm">
-          <b>{count}</b> <span className="muted">going</span>
+          <b>
+            <Roll value={count} />
+          </b> <span className="muted">going</span>
         </p>
         {me && me.id !== show.userId ? <ReportButton kind="show" id={show.id} className="row-link ml-auto" /> : null}
       </div>

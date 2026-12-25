@@ -6,11 +6,13 @@ import { useRef, useState } from "react";
 import { Camera, Ellipsis, Heart, ImagePlus, MessageCircle } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
+import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { SaveForLater } from "./SaveForLater";
 import { ShareButton } from "./ShareButton";
 import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { uploadCover } from "@/lib/cover";
+import { stampWord } from "@/lib/paper";
 import { isClip } from "@/lib/format";
 import { touch, withTouch } from "@/lib/touched";
 import type { Post, Profile } from "@/lib/types";
@@ -56,6 +58,7 @@ export function PostComposer({ me }: { me: Profile }) {
     if (textRef.current) {
       textRef.current.style.height = "auto";
     }
+    stampWord("posted");
     router.refresh();
   }
 
@@ -217,14 +220,14 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
           )}
           <div className="post-acts">
             <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`} aria-pressed={liked}>
-              <Heart size={19} fill={liked ? "currentColor" : "none"} aria-hidden /> {likes || ""}
+              <Heart size={19} fill={liked ? "currentColor" : "none"} aria-hidden /> <Roll value={likes} zero="" />
             </button>
             <button
               onClick={() => setOpen((v) => !v)}
               className={`comment-btn ${open ? "on" : ""}`}
               aria-expanded={open}
             >
-              <MessageCircle size={19} aria-hidden /> reply {post.commentCount || ""}
+              <MessageCircle size={19} aria-hidden /> reply <Roll value={post.commentCount} zero="" />
             </button>
             {me && !mine ? <SaveForLater kind="post" id={post.id} saved={post.saved} size={18} /> : null}
             {isClip(post) ? <ShareButton path={`/clips?at=${post.id}`} title={post.body} className="share-btn" /> : null}
