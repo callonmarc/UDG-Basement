@@ -286,11 +286,6 @@ function ClipSlide({
           {post.song ? (
             <p className="clip-song">
               <Music2 size={12} /> {post.beatId ? <Link href={`/clips?beat=${post.beatId}`}>{post.song}</Link> : post.song}
-              {post.beatId ? (
-                <Link href={me ? `/studio?beat=${post.beatId}` : "/join"} className="clip-hop">
-                  hop on
-                </Link>
-              ) : null}
             </p>
           ) : null}
         </div>

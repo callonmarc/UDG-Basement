@@ -33,7 +33,7 @@ export function PostMenu({ viewer }: { viewer: Viewer }) {
   }, [open]);
 
   // These pages have their own thing to type in or press at the bottom.
-  if (/^\/(messages|login|join|forgot|reset|email|setup|admin)(\/|$)/.test(pathname)) return null;
+  if (/^\/(messages|login|join|producers|forgot|reset|email|setup|admin)(\/|$)/.test(pathname)) return null;
   if (!userId || viewer.needsSetup) {
     return (
       <Link href={viewer.signedIn ? "/setup" : "/join"} className="post-fab post-menu" aria-label="Make a post">

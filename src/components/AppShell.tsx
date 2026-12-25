@@ -13,7 +13,7 @@ import { PostMenu } from "./PostMenu";
 import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
 
-const MONEY = ["/beats", "/features"];
+const MONEY = ["/beats", "/features", "/stats"];
 
 function tabsFor(profileHref: string) {
   return [
@@ -27,7 +27,7 @@ function tabsFor(profileHref: string) {
 
 function isActive(href: string, pathname: string, profileHref: string) {
   if (href === profileHref) return pathname === href || pathname === "/setup";
-  if (href === "/beats") return MONEY.includes(pathname);
+  if (href === "/beats") return (MONEY.includes(pathname) || pathname.startsWith("/stats/"));
   return pathname === href;
 }
 

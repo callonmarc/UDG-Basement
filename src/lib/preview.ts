@@ -58,3 +58,20 @@ export async function uploadPreview(song: Blob, start: number, seconds: number):
   }
   return uploadMedia(new File([wav(cut)], "preview.wav", { type: "audio/wav" }), "audio");
 }
+
+/** Where the loudest part starts, so nobody's preview is a quiet intro. Read at low quality to go easy on phones. */
+export async function loudSpot(song: Blob, seconds: number): Promise<number> {
+  const audio = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(await song.arrayBuffer());
+  const data = audio.getChannelData(0);
+  const most = Math.floor(audio.duration - seconds);
+  if (most <= 0) return 0;
+  const power = Array.from({ length: Math.floor(audio.duration) }, (_, second) => {
+    let sum = 0;
+    for (let i = second * audio.sampleRate; i < (second + 1) * audio.sampleRate; i += 2) sum += data[i] * data[i];
+    return sum;
+  });
+  const windows = Array.from({ length: most + 1 }, (_, at) => power.slice(at, at + seconds).reduce((sum, value) => sum + value, 0));
+  const top = Math.max(...windows);
+  // The first time it gets that loud, not the last.
+  return Math.max(0, windows.findIndex((value) => value >= top * 0.94));
+}

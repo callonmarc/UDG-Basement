@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
 import { AdminDesk } from "@/components/AdminDesk";
+import { ShareButton } from "@/components/ShareButton";
 import { listReports } from "@/lib/reports";
 import {
   listAdminAccounts,
@@ -33,6 +34,10 @@ export default async function AdminPage() {
   return (
     <>
       <TopBar title="admin" subtitle="reports first, then everything else." />
+      <p className="mb-5 text-sm">
+        the link for producers: <b>/producers</b>
+        <ShareButton path="/producers" title="put your beats on UDG" label="share it" className="row-link ml-3 gap-2" />
+      </p>
       <AdminDesk
         reports={await listReports()}
         accounts={await listAdminAccounts()}

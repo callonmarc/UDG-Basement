@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pause, Play, SkipForward, X } from "lucide-react";
 import { follow, tapePause, tapePlay } from "@/lib/deck";
+import { countHeard } from "@/lib/heard";
 import { calm } from "@/lib/motion";
 import { closePlayer, hasNext, nextTrack, setPlayerHost, useNowPlaying } from "@/lib/player";
 import { waveMask } from "./Cover";
@@ -91,6 +92,7 @@ export function MiniPlayer() {
     if (!audio || !track) return;
     const sync = () => setPlaying(!audio.paused);
     const paint = () => {
+      if (!audio.paused && track.href === "/beats") countHeard(track.id);
       const heard = Math.min(1, Math.max(0, (audio.currentTime - track.from) / track.length));
       if (bar.current) bar.current.style.width = `${heard * 100}%`;
       if (adopted && !audio.paused && audio.currentTime >= track.from + track.length) nextTrack();
