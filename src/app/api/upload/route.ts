@@ -28,7 +28,7 @@ export async function POST(request: Request) {
   if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
   const actor = await actorFromRequest(request);
   if (!actor) return json({ error: "Sign in first." }, 401);
-  if (!(await rateLimitStore(`upload:${actor.sub || clientKey(request)}`, 30, 60 * 60 * 1000))) {
+  if (!(await rateLimitStore(`upload:${actor.sub || clientKey(request)}`, 100, 60 * 60 * 1000))) {
     return json({ error: "Too many uploads. Try later." }, 429);
   }
   if (blobConfigured()) {

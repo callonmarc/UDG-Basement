@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useCallback, useState } from "react";
+import { countHeard } from "@/lib/heard";
 import type { Cypher, Listing, Profile } from "@/lib/types";
 import { ClipTile } from "./ClipTile";
 import { ClipWindowPlayer } from "./ClipPicker";
@@ -11,12 +12,13 @@ import { ErrorNote, NameLink } from "./ui";
 export function CypherRoom({ cypher, me, left, beats }: { cypher: Cypher; me: Profile | null; left: string; beats: Listing[] | null }) {
   const { beat, entries, champ } = cypher;
   const mine = me && entries.some((post) => post.userId === me.id);
+  const count = useCallback(() => countHeard(beat.id), [beat.id]);
   const src = beat.fileUrl || beat.previewUrl || "";
   return (
     <>
       <section className="cypher-beat">
         <p className="muted">this week&apos;s beat · {left}</p>
-        <ClipWindowPlayer src={src} start={beat.previewStart} length={beat.clipSeconds} offset={beat.fileUrl ? 0 : beat.previewStart} seed={beat.id} show="always">
+        <ClipWindowPlayer src={src} start={beat.previewStart} length={beat.clipSeconds} offset={beat.fileUrl ? 0 : beat.previewStart} seed={beat.id} show="always" onClock={count}>
           <h2>{beat.title}</h2>
           <p className="row-facts">
             <NameLink profile={beat.author} />

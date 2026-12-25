@@ -17,10 +17,10 @@ export default function PrivacyPage() {
           <li>your email, only if you add one. it&apos;s for getting back into your account, nobody else on UDG sees it, and we don&apos;t send ads to it</li>
           <li>what you put on your page: name, picture, bio, city, genres, socials, and how you get paid</li>
           <li>what you post and send: clips, beats, songs, comments, likes, saves, follows, requests, messages, photos and voice notes</li>
-          <li>which free beats you download, so the producer knows who has them</li>
+          <li>which free beats you download, so the producer knows who has them. how many times a beat gets played too, but only the number, not who</li>
           <li>how much of a song you heard in feedback, so the artist can see where people leave</li>
           <li>reports and anything you send us from the contact page</li>
-          <li>your internet address for a short time when you log in, sign up or write to us, to stop people from guessing passwords and spamming</li>
+          <li>your internet address for a short time when you log in, sign up, write to us or play a beat, to stop people from guessing passwords, spamming and faking plays</li>
           <li>an address your phone gives us for notifications, only if you turn them on</li>
         </ul>
 

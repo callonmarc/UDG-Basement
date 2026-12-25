@@ -215,6 +215,16 @@ async function cypherCard(mark: string) {
   );
 }
 
+function producersCard(mark: string) {
+  return (
+    <Card mark={mark}>
+      <div style={{ ...line, marginBottom: 16, color: "#32d74b" }}>producers</div>
+      <Words size={96}>put your beats on here</Words>
+      <div style={{ ...line, marginTop: 24 }}>sell them or give them away. you get paid direct, no cut.</div>
+    </Card>
+  );
+}
+
 function plainCard(mark: string) {
   return (
     <div style={{ display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 44, width: 1200, height: 630, background: "#000", fontFamily: "Inter" }}>
@@ -237,7 +247,7 @@ export async function GET(request: Request) {
   const mark = await logo;
   let image: ArrayBuffer;
   try {
-    const card = id("clip") ? await clipCard(id("clip"), mark) : id("beat") ? await beatCard(id("beat"), mark) : id("person") ? await personCard(id("person"), mark) : ask.has("cypher") ? await cypherCard(mark) : null;
+    const card = id("clip") ? await clipCard(id("clip"), mark) : id("beat") ? await beatCard(id("beat"), mark) : id("person") ? await personCard(id("person"), mark) : ask.has("cypher") ? await cypherCard(mark) : ask.has("producers") ? producersCard(mark) : null;
     image = await draw(card ?? plainCard(mark));
   } catch (error) {
     console.error("preview picture failed", error instanceof Error ? error.message : error);

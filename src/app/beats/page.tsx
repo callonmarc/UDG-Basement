@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Empty, JoinBanner, SetupBanner } from "@/components/AppShell";
 import { ComposeSpot } from "@/components/ComposeSpot";
 import { ListingComposer } from "@/components/Marketplace";
@@ -30,7 +31,14 @@ export default async function BeatsPage({ searchParams }: Ask) {
       <WorkTabs />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      <ComposeSpot>{viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}</ComposeSpot>
+      <ComposeSpot>
+        {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}
+        {items.some((item) => item.userId === viewer.profile?.id) ? (
+          <Link href="/stats" className="row-link mb-2">
+            your stats
+          </Link>
+        ) : null}
+      </ComposeSpot>
       {items.length === 0 ? <Empty title="no beats yet" hint="upload one." /> : <BeatBoard key={at ?? ""} items={items} me={viewer.profile} at={at} />}
     </>
   );

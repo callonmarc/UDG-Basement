@@ -107,8 +107,8 @@ export async function tellDownload(beat: { id: string; userId: string; title: st
     from,
     kind: "downloads",
     title: `${from.displayName} downloaded ${beat.title}`,
-    body: "Tap to see who they are.",
-    url: `/profile/${from.username}`,
+    body: "Tap to see everybody who has it.",
+    url: `/stats/${beat.id}`,
   });
 }
 

@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { X } from "lucide-react";
+import { BeatPack } from "./BeatPack";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { moodColor } from "./Cover";
 import { FileDrop } from "./FileDrop";
 import { Launcher } from "./Launcher";
 import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { stem } from "@/lib/beat-name";
 import { money, payoutLabel } from "@/lib/format";
 import { stampWord } from "@/lib/paper";
 import { uploadPreview } from "@/lib/preview";
@@ -18,10 +20,6 @@ import { SaveForLater } from "./SaveForLater";
 import { SendTo } from "./SendTo";
 import { ShareButton } from "./ShareButton";
 import { TimedNotes } from "./TimedNotes";
-
-function stem(fileName: string) {
-  return fileName.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
-}
 
 function PriceField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const free = value === "" || value === "0";
@@ -62,6 +60,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   const beatFile = useRef<File | null>(null);
   const isBeat = kind === "beat";
   const [open, setOpen] = useState(false);
+  const [pack, setPack] = useState(false);
   const clipSrc = local.src || fileUrl;
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -117,7 +116,24 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
   }
 
   if (!open) {
-    return <Launcher title={isBeat ? "post a beat" : "post a feature"} onOpen={() => setOpen(true)} />;
+    return <Launcher title={isBeat ? "post a beat" : "post a feature"} onOpen={() => {
+      setPack(isBeat && new URLSearchParams(window.location.search).get("new") === "pack");
+      setOpen(true);
+    }} />;
+  }
+
+  if (pack) {
+    return (
+      <div className="post-form">
+        <div className="post-form-top">
+          <b>post a bunch</b>
+          <button type="button" disabled={busy} onClick={() => setOpen(false)} aria-label="Close">
+            <X size={18} />
+          </button>
+        </div>
+        <BeatPack me={me} onBusy={setBusy} />
+      </div>
+    );
   }
 
   return (
@@ -130,6 +146,9 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
       </div>
       {isBeat ? (
         <>
+          <button type="button" className="row-link mb-2 underline" onClick={() => setPack(true)}>
+            got more than one? drop them all in at once
+          </button>
           <input
             name="title"
             required
@@ -342,6 +361,11 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
                   </Link>
                 )
               ) : null}
+              {!me && !grab ? (
+                <Link href="/join" className={`btn ${free ? "btn-green" : "btn-red"}`}>
+                  {beat ? "book" : "hit them up"}
+                </Link>
+              ) : null}
               {!mine && me ? (
                 item.inquired ? (
                   <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
@@ -352,11 +376,6 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
                     {beat ? "book" : "hit them up"}
                   </button>
                 )
-              ) : null}
-              {beat && listenUrl ? (
-                <Link href={me ? `/studio?beat=${item.id}` : "/join"} className="btn btn-yellow">
-                  hop on
-                </Link>
               ) : null}
               {grab && me && !item.inquired ? (
                 <button type="button" onClick={() => setAsking(true)} className="row-link">
@@ -371,6 +390,11 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
                 <ShareButton path={link} title={`${item.title} on UDG`} label="share" className="row-link" />
               )}
               {me && !mine ? <SaveForLater kind="listing" id={item.id} saved={item.saved} className="row-link" /> : null}
+              {mine && beat ? (
+                <Link href={`/stats/${item.id}`} className="row-link">
+                  stats
+                </Link>
+              ) : null}
               {item.clipCount ? (
                 <Link href={`/clips?beat=${item.id}`} className="row-link">
                   {item.clipCount} {item.clipCount === 1 ? "clip" : "clips"} on it
@@ -380,7 +404,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
             </div>
           )}
           {grab || item.downloads ? (
-            <p className="muted text-xs">
+            <p className="muted mt-2 text-xs">
               {item.downloads ? `${item.downloads} ${item.downloads === 1 ? "download" : "downloads"}. ` : ""}
               {grab ? "ask the producer before you put a song out on it." : ""}
             </p>

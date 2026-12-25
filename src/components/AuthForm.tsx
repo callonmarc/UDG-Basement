@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { ErrorNote } from "./ui";
 
-export function AuthForm({ mode, canEmail = false }: { mode: "join" | "login"; canEmail?: boolean }) {
+export function AuthForm({ mode, canEmail = false, producer = false }: { mode: "join" | "login"; canEmail?: boolean; /** Came from the producer link, so their beats are next. */ producer?: boolean }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -30,6 +30,7 @@ export function AuthForm({ mode, canEmail = false }: { mode: "join" | "login"; c
         username: form.get("username"),
         email: form.get("email") ?? "",
         password,
+        as: producer ? "producer" : "",
       }),
     });
     const data = await res.json();
@@ -38,7 +39,7 @@ export function AuthForm({ mode, canEmail = false }: { mode: "join" | "login"; c
       setError(data.error ?? "Could not continue.");
       return;
     }
-    router.push(mode === "join" ? "/setup" : "/");
+    router.push(producer ? "/beats?new=pack" : mode === "join" ? "/setup" : "/");
     router.refresh();
   }
 
@@ -121,14 +122,14 @@ export function AuthForm({ mode, canEmail = false }: { mode: "join" | "login"; c
         {mode === "join" ? (
           <>
             already have one?{" "}
-            <Link href="/login" className="hit">
+            <Link href={producer ? "/login?to=beats" : "/login"} className="hit">
               log in
             </Link>
           </>
         ) : (
           <>
             new here?{" "}
-            <Link href="/join" className="hit">
+            <Link href={producer ? "/producers" : "/join"} className="hit">
               join
             </Link>
           </>
