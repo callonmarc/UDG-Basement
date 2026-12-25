@@ -292,7 +292,6 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .page-features { --page: #bf5af2; }
 .page-feedback { --page: #64d2ff; }
 .page-beats, .page-stats, .page-producers { --page: #32d74b; }
-.page-cypher { --page: #ff9f0a; }
 .page-shows { --page: #0a84ff; }
 .page-discover { --page: #ff6b4a; }
 .page-you, .page-profile { --page: #ffd60a; }
@@ -1708,12 +1707,11 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 
 .room-rule { margin-bottom: .6rem; color: var(--muted); font-size: .88rem; }
 .room-empty { padding: 1.5rem 0; color: var(--muted); }
-.hear h2, .cypher-beat h2 { font-size: 1.9rem; font-weight: 750; letter-spacing: -.04em; line-height: 1.1; overflow-wrap: anywhere; }
-.hear .row-facts, .cypher-beat .row-facts { margin-top: .25rem; font-size: .88rem; }
-.hear .track-play, .cypher-beat .track-play { width: 3.4rem; height: 3.4rem; margin-left: -.5rem; }
-.hear .track-play svg, .cypher-beat .track-play svg { width: 2.4rem; height: 2.4rem; }
+.hear h2 { font-size: 1.9rem; font-weight: 750; letter-spacing: -.04em; line-height: 1.1; overflow-wrap: anywhere; }
+.hear .row-facts { margin-top: .25rem; font-size: .88rem; }
+.hear .track-play { width: 3.4rem; height: 3.4rem; margin-left: -.5rem; }
+.hear .track-play svg { width: 2.4rem; height: 2.4rem; }
 .hear .track-wave .progress { height: 5.2rem; }
-.cypher-beat .track-wave .progress { height: 3.4rem; }
 .hear-ask { margin-top: .9rem; font-size: 1.05rem; line-height: 1.4; }
 .hear-hint { margin-top: 1.1rem; color: var(--muted); font-size: .88rem; }
 .hear-hint a { color: #fff; text-decoration: underline; }
@@ -1753,13 +1751,6 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
 .dropoff-at small.flip { right: .4rem; left: auto; }
 .dropoff-ends { display: flex; justify-content: space-between; margin-top: .25rem; color: var(--muted); font-size: .72rem; font-variant-numeric: tabular-nums; }
 
-.cypher-beat { margin-bottom: 1.6rem; }
-.cypher-beat > .muted { margin-bottom: .4rem; font-size: .85rem; }
-.cypher-beat .btn-wide { margin-top: 1rem; }
-.cypher-champ { margin-top: .8rem; color: var(--muted); font-size: .86rem; }
-.cypher-board { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 1.1rem .8rem; }
-.cypher-board li > b { display: block; margin-bottom: .2rem; font-size: 1.7rem; font-weight: 750; letter-spacing: -.05em; line-height: 1; }
-.cypher-board li:first-child > b { color: var(--yellow); }
 .clip-on-beat { margin-top: .3rem; font-size: .82rem; text-align: center; }
 .clip-on-beat a { font-weight: 700; }
 

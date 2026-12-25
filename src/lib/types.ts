@@ -266,15 +266,6 @@ export type Show = {
   miles: number | null;
 };
 
-/** The beat everyone records on this week, and who did. */
-export type Cypher = {
-  beat: Listing;
-  entries: Post[];
-  endsAt: string;
-  /** Who took it last week. */
-  champ: { profile: Profile; beat: string } | null;
-};
-
 export type ActivityItem = {
   id: string;
   kind: "follow" | "like" | "comment" | "collab" | "beat" | "rsvp" | "request" | "hop";
@@ -309,7 +300,6 @@ export const NEWS_KINDS = [
   { id: "feedback", label: "feedback on your song" },
   { id: "hops", label: "somebody hops on your beat" },
   { id: "downloads", label: "somebody downloads your beat" },
-  { id: "cypher", label: "a new cypher beat" },
 ] as const;
 export type NewsKind = (typeof NEWS_KINDS)[number]["id"];
 
