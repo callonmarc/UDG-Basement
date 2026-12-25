@@ -531,6 +531,7 @@ type ListingRow = ProfileRow & {
   request_id: string | null;
   request_status: InquiryStatus | null;
   clip_count?: string | number | null;
+  downloads?: string | number | null;
   saved?: boolean | null;
 };
 
@@ -569,6 +570,7 @@ function mapListing(row: ListingRow, viewerId: string | null): Listing {
     requestStatus: row.request_status,
     locked,
     clipCount: Number(row.clip_count) || 0,
+    downloads: Number(row.downloads) || 0,
     saved: Boolean(row.saved),
     comments: [],
   };
@@ -589,6 +591,7 @@ export async function listListings(
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       rq.id as request_id, rq.status as request_status,
       (select count(*) from posts cp where cp.listing_id = l.id) as clip_count,
+      (select count(*) from beat_downloads bd where bd.listing_id = l.id) as downloads,
       exists(select 1 from saved_listings sl where sl.listing_id = l.id and sl.user_id = $3) as saved
      from listings l
      join profiles pr on pr.id = l.user_id
@@ -612,6 +615,7 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       rq.id as request_id, rq.status as request_status,
       (select count(*) from posts cp where cp.listing_id = l.id) as clip_count,
+      (select count(*) from beat_downloads bd where bd.listing_id = l.id) as downloads,
       exists(select 1 from saved_listings sl where sl.listing_id = l.id and sl.user_id = $2) as saved
      from listings l
      join profiles pr on pr.id = l.user_id
@@ -702,6 +706,12 @@ export async function addListingPreview(id: string, userId: string, previewUrl: 
     [id, previewUrl, userId, admin],
   );
   if (!rows[0]) throw new Error("That beat doesn't need a preview.");
+}
+
+/** True the first time this person gets this beat. */
+export async function countDownload(listingId: string, userId: string): Promise<boolean> {
+  const rows = await sql(`insert into beat_downloads (listing_id, user_id) values ($1, $2) on conflict do nothing returning 1`, [listingId, userId]);
+  return rows.length > 0;
 }
 
 /** Who to tell about something that happened on a request. */

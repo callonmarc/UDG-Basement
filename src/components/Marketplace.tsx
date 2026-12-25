@@ -204,6 +204,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <PriceField value={price} onChange={setPrice} />
         {isBeat && Number(price) > 0 ? <span className="muted text-xs">the full beat stays locked until you mark it paid</span> : null}
+        {isBeat && fileUrl && !Number(price) ? <span className="muted text-xs">free means anybody with an account can download the whole beat</span> : null}
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
@@ -259,6 +260,8 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
 
   const notes = item.comments ?? [];
   const beat = item.kind === "beat";
+  // Free beats don't wait on anybody.
+  const grab = beat && free && !mine && Boolean(item.fileUrl);
   const link = `/${beat ? "beats" : "features"}?at=${item.id}`;
   const words = (
     <>
@@ -328,14 +331,25 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
             </form>
           ) : (
             <div className="row-acts">
+              {grab ? (
+                me ? (
+                  <a href={`/api/listings/${item.id}/file`} download className="btn btn-green">
+                    download
+                  </a>
+                ) : (
+                  <Link href="/join" className="btn btn-green">
+                    download
+                  </Link>
+                )
+              ) : null}
               {!mine && me ? (
                 item.inquired ? (
                   <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
                     {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
                   </Link>
-                ) : (
+                ) : grab ? null : (
                   <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
-                    {!beat ? "hit them up" : free ? "want it" : "book"}
+                    {beat ? "book" : "hit them up"}
                   </button>
                 )
               ) : null}
@@ -343,6 +357,11 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
                 <Link href={me ? `/studio?beat=${item.id}` : "/join"} className="btn btn-yellow">
                   hop on
                 </Link>
+              ) : null}
+              {grab && me && !item.inquired ? (
+                <button type="button" onClick={() => setAsking(true)} className="row-link">
+                  hit them up
+                </button>
               ) : null}
               {me ? (
                 <SendTo item={{ listingId: item.id }} link={link} title={`${item.title} on UDG`} meId={me.id} className="row-link">
@@ -360,6 +379,12 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
               {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : me ? <ReportButton kind="listing" id={item.id} className="row-link" /> : null}
             </div>
           )}
+          {grab || item.downloads ? (
+            <p className="muted text-xs">
+              {item.downloads ? `${item.downloads} ${item.downloads === 1 ? "download" : "downloads"}. ` : ""}
+              {grab ? "ask the producer before you put a song out on it." : ""}
+            </p>
+          ) : null}
           {!mine && me && item.inquired ? (
             <p className="track-pay">
               {payoutLabel(item.author.payoutMethod)}

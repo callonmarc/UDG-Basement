@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { requireProfile } from "../../../../../lib/api";
 import { bad } from "../../../../../lib/http";
-import { getListing } from "../../../../../lib/queries";
+import { tellDownload } from "../../../../../lib/news";
+import { countDownload, getListing } from "../../../../../lib/queries";
 
 /** The full beat. getListing leaves fileUrl out unless this person is allowed to have it. */
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -10,6 +12,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const listing = await getListing(id, ctx.profile.id);
   if (!listing) return bad("That's gone.", 404);
   if (!listing.fileUrl) return bad("The seller hasn't unlocked this yet.", 403);
+  if (listing.kind === "beat" && listing.priceCents === null && listing.userId !== ctx.profile.id) {
+    after(async () => {
+      if (await countDownload(id, ctx.profile.id)) await tellDownload(listing, ctx.profile);
+    });
+  }
   let location = listing.fileUrl;
   if (!location.startsWith("/")) {
     const url = new URL(location);
