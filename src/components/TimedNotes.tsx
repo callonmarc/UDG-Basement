@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { clock } from "@/lib/format";
 import type { Profile, TimedComment } from "@/lib/types";
+import { ReportButton } from "./Report";
 import { NameLink } from "./ui";
 import { ErrorNote } from "./ui";
 
@@ -11,12 +12,14 @@ export function TimedNotes({
   comments,
   me,
   atSecond,
+  kind,
   endpoint,
   onSeek,
 }: {
   comments: TimedComment[];
   me: Profile | null;
   atSecond: number;
+  kind: "beat_note" | "track_note";
   endpoint: string;
   onSeek: (seconds: number) => void;
 }) {
@@ -54,6 +57,7 @@ export function TimedNotes({
               {clock(comment.atSecond)}
             </button>
             <NameLink profile={comment.author} /> {comment.body}
+            {me && comment.userId !== me.id ? <ReportButton kind={kind} id={comment.id} className="say-report" /> : null}
           </p>
         ))}
       </div>

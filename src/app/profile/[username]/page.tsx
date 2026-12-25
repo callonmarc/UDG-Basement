@@ -1,10 +1,25 @@
+import type { Metadata } from "next";
+import { CoverBackfill } from "@/components/CoverBackfill";
 import { ProfileHeader } from "@/components/Profile";
 import { ProfileTabs } from "@/components/ProfileTabs";
-import { isClip } from "@/lib/format";
+import { isClip, isVideoFile } from "@/lib/format";
 import { POST_LIMIT, findProfileByUsername, isFollowing, listListings, listPosts } from "@/lib/queries";
+import { countReports } from "@/lib/reports";
 import { attachListingComments } from "@/lib/scene";
 import { pageViewer } from "@/lib/session";
+import { preview, short } from "@/lib/share";
 import { notFound } from "next/navigation";
+
+export async function generateMetadata({ params }: { params: Promise<{ username: string }> }): Promise<Metadata> {
+  const user = await findProfileByUsername((await params).username, "production");
+  if (!user) return {};
+  return preview({
+    title: `${user.displayName} (@${user.username}) on UDG`,
+    description: short(user.bio || `${user.role}${user.location ? ` from ${user.location}` : ""}. clips, beats and features on UDG Basement.`, 160),
+    path: `/profile/${user.username}`,
+    card: `?person=${encodeURIComponent(user.username)}`,
+  });
+}
 
 export default async function ProfilePage({ params }: { params: Promise<{ username: string }> }) {
   const { username } = await params;
@@ -14,12 +29,18 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
   const found = await findProfileByUsername(username, stage);
   if (!found) notFound();
   const user = me === found.id ? found : { ...found, payoutHandle: "", payoutMethod: "dm" as const };
-  const [following, posts, features, beats] = await Promise.all([
+  const mine = me === user.id;
+  const [following, posts, features, beats, saved, reports] = await Promise.all([
     me ? isFollowing(me, user.id) : false,
     listPosts(stage, me, user.username),
     listListings(stage, "feature", me).then((items) => items.filter((item) => item.userId === user.id)),
     listListings(stage, "beat", me).then((items) => attachListingComments(items.filter((item) => item.userId === user.id), me)),
+    mine ? savedBy(stage, user.id) : null,
+    mine && viewer.isAdmin ? countReports() : 0,
   ]);
+  const bare = mine
+    ? posts.filter((post) => isClip(post) && !post.coverUrl && post.clipUrl && isVideoFile(post.clipUrl)).slice(0, 6)
+    : [];
   return (
     <>
       <ProfileHeader
@@ -27,9 +48,20 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
         me={viewer.profile}
         following={following}
         isAdmin={viewer.isAdmin}
+        reports={reports}
         posts={posts.length >= POST_LIMIT ? `${POST_LIMIT}+` : String(posts.length)}
       />
-      <ProfileTabs key={user.id} user={user} me={viewer.profile} posts={posts} clips={posts.filter(isClip)} beats={beats} features={features} />
+      <ProfileTabs key={user.id} user={user} me={viewer.profile} posts={posts} clips={posts.filter(isClip)} beats={beats} features={features} saved={saved} />
+      <CoverBackfill clips={bare.map((post) => ({ id: post.id, url: post.clipUrl ?? "", at: post.startSecond + 0.5 }))} />
     </>
   );
+}
+
+async function savedBy(stage: string, id: string) {
+  const [posts, beats, features] = await Promise.all([
+    listPosts(stage, id, undefined, undefined, false, undefined, { savedBy: id }),
+    listListings(stage, "beat", id, true).then((items) => attachListingComments(items, id)),
+    listListings(stage, "feature", id, true),
+  ]);
+  return { posts, listings: [...beats, ...features] };
 }

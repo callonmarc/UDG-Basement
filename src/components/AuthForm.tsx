@@ -90,6 +90,19 @@ export function AuthForm({ mode }: { mode: "join" | "login" }) {
       <button disabled={busy} className={`btn btn-wide mt-5 ${mode === "join" ? "btn-yellow" : "btn-blue"}`}>
         {busy ? "…" : mode === "join" ? "join" : "log in"}
       </button>
+      {mode === "join" ? (
+        <p className="muted mt-3 text-xs">
+          joining means you&apos;re good with the{" "}
+          <Link href="/terms" className="hit underline">
+            terms
+          </Link>{" "}
+          and{" "}
+          <Link href="/privacy" className="hit underline">
+            privacy
+          </Link>
+          .
+        </p>
+      ) : null}
       <p className="muted mt-4 text-sm">
         {mode === "join" ? (
           <>

@@ -13,3 +13,14 @@ export function withTouch<T extends { id: string; liked: boolean; likeCount: num
   if (!mine || Date.now() - mine.at > 40_000) return post;
   return { ...post, liked: mine.liked, likeCount: mine.likeCount, comments: mine.comments ?? post.comments };
 }
+
+const kept = new Map<string, { on: boolean; at: number }>();
+
+export function touchSaved(id: string, on: boolean) {
+  kept.set(id, { on, at: Date.now() });
+}
+
+export function savedNow(id: string, saved: boolean): boolean {
+  const mine = kept.get(id);
+  return mine && Date.now() - mine.at < 40_000 ? mine.on : saved;
+}

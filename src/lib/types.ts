@@ -69,6 +69,10 @@ export type Post = {
   likeCount: number;
   commentCount: number;
   liked: boolean;
+  /** Saved for later by whoever is looking. */
+  saved: boolean;
+  /** A still picture of the clip. Older clips may not have one yet. */
+  coverUrl: string;
   author: Profile;
   comments: Comment[];
 };
@@ -108,6 +112,8 @@ export type Listing = {
   locked: boolean;
   /** Clips people made on this beat. */
   clipCount: number;
+  /** Saved for later by whoever is looking. */
+  saved: boolean;
   comments: TimedComment[];
 };
 
@@ -289,4 +295,39 @@ export type FeedbackCredit = {
   submissions: number;
   reviews: number;
   canSubmit: boolean;
+};
+
+/** The notifications you can turn off one by one. Messages and bookings always come through. */
+export const NEWS_KINDS = [
+  { id: "likes", label: "likes" },
+  { id: "comments", label: "comments" },
+  { id: "follows", label: "new followers" },
+  { id: "feedback", label: "feedback on your song" },
+  { id: "hops", label: "somebody hops on your beat" },
+  { id: "cypher", label: "a new cypher beat" },
+] as const;
+export type NewsKind = (typeof NEWS_KINDS)[number]["id"];
+
+export const REPORT_KINDS = ["post", "comment", "listing", "beat_note", "feedback", "track_note", "message", "person", "show"] as const;
+export type ReportKind = (typeof REPORT_KINDS)[number];
+
+export const REPORT_REASONS = ["stolen song or beat", "scam", "bullying or threats", "hate", "nudity", "spam", "something else"] as const;
+export type ReportReason = (typeof REPORT_REASONS)[number];
+
+export const CONTACT_TOPICS = ["that's my song, take it down", "something's broken", "my account or my info", "something else"] as const;
+export type ContactTopic = (typeof CONTACT_TOPICS)[number];
+
+export type AdminReport = {
+  id: string;
+  kind: ReportKind | "contact";
+  owner: string | null;
+  ownerDisabled: boolean;
+  canDisable: boolean;
+  /** What it said when it was reported. */
+  snapshot: string;
+  mediaUrl: string | null;
+  link: string;
+  contact: string;
+  createdAt: string;
+  said: { reason: string; note: string; by: string | null }[];
 };

@@ -20,7 +20,8 @@ const SORTS = [
   ["fast", "fast to slow"],
 ] as const;
 
-export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null }) {
+export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profile | null; /** The one a link was for. It goes first. */ at?: string }) {
+  const items = useMemo(() => [...all.filter((item) => item.id === at), ...all.filter((item) => item.id !== at)], [all, at]);
   const [price, setPrice] = useState<"all" | "free" | "lease">("all");
   const [mood, setMood] = useState("");
   const [keyName, setKeyName] = useState("");
@@ -110,7 +111,7 @@ export function BeatBoard({ items, me }: { items: Listing[]; me: Profile | null 
       </div>
       <div className="track-rows">
         {shown.map((item) => (
-          <ListingCard key={item.id} item={item} me={me} />
+          <ListingCard key={item.id} item={item} me={me} lead={item.id === at} />
         ))}
       </div>
       {shown.length === 0 ? <p className="muted mt-4 text-sm">no beats match those filters.</p> : null}

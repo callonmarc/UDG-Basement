@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
 import { AdminDesk } from "@/components/AdminDesk";
+import { listReports } from "@/lib/reports";
 import {
   listAdminAccounts,
   recentAdminFeedback,
@@ -31,8 +32,9 @@ export default async function AdminPage() {
   }
   return (
     <>
-      <TopBar title="admin" subtitle="disable accounts and take down posts, listings, and feedback." />
+      <TopBar title="admin" subtitle="reports first, then everything else." />
       <AdminDesk
+        reports={await listReports()}
         accounts={await listAdminAccounts()}
         posts={await recentAdminPosts()}
         listings={await recentAdminListings()}

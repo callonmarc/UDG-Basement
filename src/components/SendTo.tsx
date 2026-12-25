@@ -5,22 +5,23 @@ import { createPortal } from "react-dom";
 import { Send, X } from "lucide-react";
 import type { ChatPerson } from "@/lib/types";
 import { matches, usePeople } from "./PeopleSearch";
+import { ShareButton } from "./ShareButton";
 import { Avatar } from "./ui";
 
 /** Passes a beat or clip on to people in their messages. */
-export function SendTo({ item, meId, className, children }: { item: { listingId: string } | { postId: string }; meId: string; className?: string; children: React.ReactNode }) {
+export function SendTo({ item, link, title, meId, className, children }: { item: { listingId: string } | { postId: string }; link: string; title: string; meId: string; className?: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} aria-label="Send to someone">
         {children}
       </button>
-      {open ? createPortal(<Sheet item={item} meId={meId} onClose={() => setOpen(false)} />, document.body) : null}
+      {open ? createPortal(<Sheet item={item} link={link} title={title} meId={meId} onClose={() => setOpen(false)} />, document.body) : null}
     </>
   );
 }
 
-function Sheet({ item, meId, onClose }: { item: object; meId: string; onClose: () => void }) {
+function Sheet({ item, link, title, meId, onClose }: { item: object; link: string; title: string; meId: string; onClose: () => void }) {
   const [people, setPeople] = useState<ChatPerson[] | null>(null);
   const [query, setQuery] = useState("");
   const [sent, setSent] = useState<Record<string, "busy" | "sent">>({});
@@ -74,6 +75,7 @@ function Sheet({ item, meId, onClose }: { item: object; meId: string; onClose: (
             <X size={20} />
           </button>
         </div>
+        <ShareButton path={link} title={title} label="share it outside UDG" className="sheet-line" />
         <input type="search" className="chat-find" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="find someone" aria-label="Find someone" />
         {error ? <p className="chat-error">{error}</p> : null}
         <div className="send-to-list">

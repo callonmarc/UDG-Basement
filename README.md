@@ -62,4 +62,4 @@ update accounts set is_admin = false
 where is_admin and id <> 'YOUR_ACCOUNT_ID';
 ```
 
-From there you can disable an account, or delete a post, listing, or feedback clip. A disabled account cannot log in.
+Reports and messages from the contact page (including "that's my song, take it down") are at the top. From there you can disable an account, or delete a post, listing, or feedback clip. A disabled account cannot log in.

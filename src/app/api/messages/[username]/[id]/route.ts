@@ -1,5 +1,7 @@
+import { after } from "next/server";
 import { requireProfile } from "../../../../../lib/api";
 import { bad, json, readBody } from "../../../../../lib/http";
+import { deleteFiles } from "../../../../../lib/leave";
 import { reactToMessage, unsendMessage } from "../../../../../lib/messages";
 import { findProfileByUsername } from "../../../../../lib/queries";
 import { CHAT_EMOJIS } from "../../../../../lib/types";
@@ -28,6 +30,7 @@ export async function PUT(request: Request, { params }: Params) {
 export async function DELETE(request: Request, { params }: Params) {
   const ctx = await requireProfile(request, CHAT);
   if (ctx instanceof Response) return ctx;
-  await unsendMessage(ctx.profile.id, (await params).id);
+  const files = await unsendMessage(ctx.profile.id, (await params).id);
+  after(() => deleteFiles(files));
   return json({ ok: true });
 }

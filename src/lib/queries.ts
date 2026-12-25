@@ -308,6 +308,8 @@ type PostRow = ProfileRow & {
   like_count: string | number;
   comment_count: string | number;
   liked: boolean;
+  saved: boolean;
+  cover_url: string | null;
 };
 
 /** How many posts one page loads. */
@@ -320,14 +322,16 @@ export async function listPosts(
   kind?: "talk" | "triller",
   followingOnly = false,
   beatId?: string,
+  only: { id?: string; savedBy?: string } = {},
 ): Promise<Post[]> {
   const rows = await sql<PostRow>(
-    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.start_second, p.clip_seconds, p.song, p.listing_id, p.created_at as post_created,
+    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.start_second, p.clip_seconds, p.song, p.listing_id, p.cover_url, p.created_at as post_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       (select count(*) from post_likes l where l.post_id = p.id) as like_count,
       (select count(*) from post_comments c where c.post_id = p.id) as comment_count,
-      exists(select 1 from post_likes l where l.post_id = p.id and l.user_id = $2) as liked
+      exists(select 1 from post_likes l where l.post_id = p.id and l.user_id = $2) as liked,
+      exists(select 1 from saved_posts sp where sp.post_id = p.id and sp.user_id = $2) as saved
      from posts p
      join profiles pr on pr.id = p.user_id
      where (p.stage = $1 or p.stage = 'seed')
@@ -337,9 +341,11 @@ export async function listPosts(
          select 1 from follows f where f.follower_id = $2 and f.following_id = p.user_id
        ))
        and ($6::text is null or p.listing_id = $6)
-     order by p.created_at desc
+       and ($7::text is null or p.id = $7)
+       and ($8::text is null or exists (select 1 from saved_posts mine where mine.post_id = p.id and mine.user_id = $8))
+     order by (select mine.created_at from saved_posts mine where mine.post_id = p.id and mine.user_id = $8) desc nulls last, p.created_at desc
      limit ${POST_LIMIT}`,
-    [stage, viewerId, username ?? null, kind ?? null, followingOnly, beatId ?? null],
+    [stage, viewerId, username ?? null, kind ?? null, followingOnly, beatId ?? null, only.id ?? null, only.savedBy ?? null],
   );
   const posts = rows.map((row) => ({
     id: row.post_id,
@@ -355,6 +361,8 @@ export async function listPosts(
     likeCount: Number(row.like_count),
     commentCount: Number(row.comment_count),
     liked: Boolean(row.liked),
+    saved: Boolean(row.saved),
+    coverUrl: row.cover_url ?? "",
     author: visibleProfile(mapProfile(row), viewerId),
     comments: [] as Comment[],
   }));
@@ -386,11 +394,13 @@ export async function listPosts(
   return posts.map((post) => ({ ...post, comments: byPost.get(post.id) ?? [] }));
 }
 
-export async function deletePost(id: string, userId: string, admin = false): Promise<void> {
+/** Gives back the files it was using. */
+export async function deletePost(id: string, userId: string, admin = false): Promise<string[]> {
   const row = await sql<{ user_id: string }>(`select user_id from posts where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
   if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
-  await sql(`delete from posts where id = $1`, [id]);
+  const gone = await sql<{ clip_url: string | null; cover_url: string | null }>(`delete from posts where id = $1 returning clip_url, cover_url`, [id]);
+  return gone.flatMap((row) => [row.clip_url, row.cover_url]).filter((url): url is string => Boolean(url));
 }
 
 export async function createPost(input: {
@@ -403,6 +413,7 @@ export async function createPost(input: {
   clipSeconds?: number | null;
   song?: string;
   beatId?: string;
+  coverUrl?: string | null;
 }): Promise<{ userId: string; title: string } | null> {
   const beat = input.beatId
     ? await sql<{ user_id: string; title: string }>(
@@ -411,8 +422,8 @@ export async function createPost(input: {
       )
     : [];
   await sql(
-    `insert into posts (id, user_id, stage, body, kind, clip_url, start_second, clip_seconds, song, listing_id)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+    `insert into posts (id, user_id, stage, body, kind, clip_url, start_second, clip_seconds, song, listing_id, cover_url)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
     [
       randomUUID(),
       input.userId,
@@ -424,10 +435,29 @@ export async function createPost(input: {
       input.clipSeconds && input.clipSeconds > 0 ? Math.round(input.clipSeconds) : null,
       (input.song ?? "").trim().slice(0, 80),
       beat[0] ? input.beatId : null,
+      input.coverUrl || null,
     ],
   );
   // Whoever made the beat hears about it.
   return beat[0] && beat[0].user_id !== input.userId ? { userId: beat[0].user_id, title: beat[0].title } : null;
+}
+
+/** A clip posted without a picture gets one later, from the phone of whoever posted it. */
+export async function addCover(postId: string, userId: string, coverUrl: string): Promise<void> {
+  const rows = await sql(`update posts set cover_url = $3 where id = $1 and user_id = $2 and cover_url is null returning id`, [postId, userId, coverUrl]);
+  if (!rows[0]) throw new Error("That clip doesn't need a picture.");
+}
+
+/** Says where it should be, not "flip it", so a double tap or a slow phone can't leave it wrong. */
+export async function setSaved(kind: "post" | "listing", id: string, userId: string, on: boolean): Promise<void> {
+  const table = kind === "post" ? "saved_posts" : "saved_listings";
+  if (!on) {
+    await sql(`delete from ${table} where user_id = $1 and ${kind}_id = $2`, [userId, id]);
+    return;
+  }
+  const there = await sql(`select 1 from ${kind}s where id = $1`, [id]);
+  if (!there[0]) throw new Error("That's gone.");
+  await sql(`insert into ${table} (user_id, ${kind}_id) values ($1,$2) on conflict do nothing`, [userId, id]);
 }
 
 export async function toggleLike(postId: string, userId: string): Promise<boolean> {
@@ -501,6 +531,7 @@ type ListingRow = ProfileRow & {
   request_id: string | null;
   request_status: InquiryStatus | null;
   clip_count?: string | number | null;
+  saved?: boolean | null;
 };
 
 function mapListing(row: ListingRow, viewerId: string | null): Listing {
@@ -538,6 +569,7 @@ function mapListing(row: ListingRow, viewerId: string | null): Listing {
     requestStatus: row.request_status,
     locked,
     clipCount: Number(row.clip_count) || 0,
+    saved: Boolean(row.saved),
     comments: [],
   };
 }
@@ -546,6 +578,7 @@ export async function listListings(
   stage: string,
   kind: "feature" | "beat",
   viewerId: string | null,
+  savedOnly = false,
 ): Promise<Listing[]> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
@@ -555,13 +588,16 @@ export async function listListings(
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       rq.id as request_id, rq.status as request_status,
-      (select count(*) from posts cp where cp.listing_id = l.id) as clip_count
+      (select count(*) from posts cp where cp.listing_id = l.id) as clip_count,
+      exists(select 1 from saved_listings sl where sl.listing_id = l.id and sl.user_id = $3) as saved
      from listings l
      join profiles pr on pr.id = l.user_id
      left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $3
      where (l.stage = $1 or l.stage = 'seed') and l.kind = $2
-     order by l.created_at desc`,
-    [stage, kind, viewerId],
+       and ($4::boolean is not true or exists (select 1 from saved_listings mine where mine.listing_id = l.id and mine.user_id = $3))
+     order by case when $4 then (select mine.created_at from saved_listings mine where mine.listing_id = l.id and mine.user_id = $3) end desc nulls last,
+       l.created_at desc`,
+    [stage, kind, viewerId, savedOnly],
   );
   return rows.map((row) => mapListing(row, viewerId));
 }
@@ -575,7 +611,8 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       rq.id as request_id, rq.status as request_status,
-      (select count(*) from posts cp where cp.listing_id = l.id) as clip_count
+      (select count(*) from posts cp where cp.listing_id = l.id) as clip_count,
+      exists(select 1 from saved_listings sl where sl.listing_id = l.id and sl.user_id = $2) as saved
      from listings l
      join profiles pr on pr.id = l.user_id
      left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $2
@@ -630,11 +667,13 @@ export async function createListing(input: {
   );
 }
 
-export async function deleteListing(id: string, userId: string, admin = false): Promise<void> {
+/** Gives back the files it was using. */
+export async function deleteListing(id: string, userId: string, admin = false): Promise<string[]> {
   const row = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
   if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
-  await sql(`delete from listings where id = $1`, [id]);
+  const gone = await sql<{ file_url: string | null; preview_url: string | null }>(`delete from listings where id = $1 returning file_url, preview_url`, [id]);
+  return gone.flatMap((row) => [row.file_url, row.preview_url]).filter((url): url is string => Boolean(url));
 }
 
 export async function listMissingPreviews(userId: string, admin: boolean): Promise<MissingPreview[]> {
@@ -959,11 +998,13 @@ export async function createFeedbackTrack(input: {
   );
 }
 
-export async function deleteFeedbackTrack(id: string, userId: string, admin = false): Promise<void> {
+/** Gives back the files it was using. */
+export async function deleteFeedbackTrack(id: string, userId: string, admin = false): Promise<string[]> {
   const row = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
   if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
-  await sql(`delete from feedback_tracks where id = $1`, [id]);
+  const gone = await sql<{ audio_url: string | null; second_url: string | null }>(`delete from feedback_tracks where id = $1 returning audio_url, second_url`, [id]);
+  return gone.flatMap((row) => [row.audio_url, row.second_url]).filter((url): url is string => Boolean(url));
 }
 
 /** Starts the clock on a listen, and keeps how far into the clip it got. */
@@ -1114,6 +1155,11 @@ export async function findSession(
   const row = rows[0];
   if (!row || row.disabled_at) return null;
   return { accountId: row.account_id, username: row.username, isAdmin: isAdminAccount(row.account_id) };
+}
+
+export async function accountPassword(accountId: string): Promise<string | null> {
+  const rows = await sql<{ password_hash: string }>(`select password_hash from accounts where id = $1`, [accountId]);
+  return rows[0]?.password_hash ?? null;
 }
 
 export async function deleteSession(id: string) {

@@ -1,9 +1,18 @@
+import type { Metadata } from "next";
 import { Empty, JoinBanner, SetupBanner, TopBar } from "@/components/AppShell";
 import { CypherRoom } from "@/components/Cypher";
 import { getCypher } from "@/lib/cypher";
 import { timeLeft } from "@/lib/format";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
+import { preview } from "@/lib/share";
+
+export const metadata: Metadata = preview({
+  title: "the cypher on UDG",
+  description: "one beat a week. everybody records on it, most likes takes it.",
+  path: "/cypher",
+  card: "?cypher",
+});
 
 export default async function CypherPage() {
   const viewer = await pageViewer();

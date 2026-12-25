@@ -3,11 +3,14 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Camera, Heart, ImagePlus, MessageCircle } from "lucide-react";
+import { Camera, Ellipsis, Heart, ImagePlus, MessageCircle } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
+import { ReportButton } from "./Report";
+import { SaveForLater } from "./SaveForLater";
 import { ShareButton } from "./ShareButton";
 import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { uploadCover } from "@/lib/cover";
 import { isClip } from "@/lib/format";
 import { touch, withTouch } from "@/lib/touched";
 import type { Post, Profile } from "@/lib/types";
@@ -17,6 +20,8 @@ export function PostComposer({ me }: { me: Profile }) {
   const textRef = useRef<HTMLTextAreaElement>(null);
   const [kind, setKind] = useState<"talk" | "triller">("talk");
   const [clipUrl, setClipUrl] = useState("");
+  /** The still for link previews, made while they type. */
+  const cover = useRef<Promise<string> | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [body, setBody] = useState("");
@@ -35,6 +40,7 @@ export function PostComposer({ me }: { me: Profile }) {
         body,
         kind,
         clipUrl,
+        coverUrl: kind === "triller" ? await cover.current : "",
       }),
     });
     const payload = await res.json();
@@ -45,6 +51,7 @@ export function PostComposer({ me }: { me: Profile }) {
     }
     setKind("talk");
     setClipUrl("");
+    cover.current = null;
     setBody("");
     if (textRef.current) {
       textRef.current.style.height = "auto";
@@ -89,12 +96,23 @@ export function PostComposer({ me }: { me: Profile }) {
       </div>
       <div className={`clip-slot ${kind === "triller" ? "open" : ""}`} inert={kind !== "triller"}>
         <div className="clip-slot-inner space-y-2">
-          <FileDrop kind="video" label="drop a clip" value={clipUrl} onChange={setClipUrl} />
+          <FileDrop
+            kind="video"
+            label="drop a clip"
+            value={clipUrl}
+            onPick={(file) => {
+              cover.current = uploadCover(file);
+            }}
+            onChange={setClipUrl}
+          />
           <input
             name="clipUrl"
             placeholder="or paste youtube / video url"
             value={clipUrl}
-            onChange={(event) => setClipUrl(event.target.value)}
+            onChange={(event) => {
+              cover.current = null;
+              setClipUrl(event.target.value);
+            }}
           />
         </div>
       </div>
@@ -179,7 +197,13 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
               </p>
             </div>
             {isClip(post) && <span className="tag tag-orange ml-auto">clip</span>}
-            {mine ? <OwnerDelete href={`/api/posts/${post.id}`} /> : null}
+            {mine ? (
+              <OwnerDelete href={`/api/posts/${post.id}`} />
+            ) : me ? (
+              <ReportButton kind="post" id={post.id} className="owner-del">
+                <Ellipsis size={17} aria-hidden />
+              </ReportButton>
+            ) : null}
           </div>
           <p className="mt-3 whitespace-pre-line text-[15px] leading-6">{post.body}</p>
           {post.clipUrl && (
@@ -202,6 +226,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
             >
               <MessageCircle size={19} aria-hidden /> reply {post.commentCount || ""}
             </button>
+            {me && !mine ? <SaveForLater kind="post" id={post.id} saved={post.saved} size={18} /> : null}
             {isClip(post) ? <ShareButton path={`/clips?at=${post.id}`} title={post.body} className="share-btn" /> : null}
           </div>
           <div className={`replies ${open ? "open" : ""}`}>
@@ -213,6 +238,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
                     <div>
                       <p className="muted text-xs">
                         <NameLink profile={row.author} /> · <Ago at={row.createdAt} />
+                        {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} className="say-report" /> : null}
                       </p>
                       <p className="text-sm">{row.body}</p>
                     </div>

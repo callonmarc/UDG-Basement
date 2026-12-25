@@ -81,3 +81,9 @@ export function timeLeft(until: string) {
   const days = Math.floor(hours / 24);
   return `${days} ${days === 1 ? "day" : "days"} left`;
 }
+
+const ACCENTS = ["#ff3b30", "#0a84ff", "#ff9f0a", "#32d74b", "#ffd60a"];
+
+export function accentOf(hue: number) {
+  return ACCENTS[Math.abs(hue) % ACCENTS.length];
+}

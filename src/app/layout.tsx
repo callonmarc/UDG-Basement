@@ -2,11 +2,17 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { LetterPaint } from "@/components/LetterPaint";
+import { preview, siteUrl } from "@/lib/share";
 import { pageViewer } from "@/lib/session";
 
 export const metadata: Metadata = {
-  title: "UDG Basement",
-  description: "Talk, record clips, features, beats, and 20-second feedback.",
+  ...preview({
+    title: "UDG Basement",
+    description: "Talk, record clips, features, beats, and 20-second feedback.",
+    path: "/",
+    card: "",
+  }),
+  metadataBase: new URL(siteUrl()),
   applicationName: "UDG Basement",
   appleWebApp: {
     capable: true,

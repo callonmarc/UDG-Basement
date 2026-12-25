@@ -1,8 +1,10 @@
 import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
+import { DeleteAccount } from "@/components/DeleteAccount";
 import { NotifySwitch } from "@/components/NotifySwitch";
 import { SetupForm } from "@/components/SetupForm";
 import { SignOut } from "@/components/SignOut";
+import { countReports } from "@/lib/reports";
 import { pageViewer } from "@/lib/session";
 
 export default async function SetupPage() {
@@ -25,6 +27,7 @@ export default async function SetupPage() {
       </>
     );
   }
+  const reports = viewer.isAdmin ? await countReports() : 0;
   return (
     <>
       <TopBar
@@ -35,10 +38,16 @@ export default async function SetupPage() {
       {viewer.profile?.onboarded ? <NotifySwitch /> : null}
       {viewer.isAdmin ? (
         <Link href="/admin" className="btn btn-ghost mb-3 mr-2">
-          admin
+          admin{reports ? ` · ${reports} to look at` : ""}
         </Link>
       ) : null}
       <SignOut />
+      <p className="fine-links">
+        <Link href="/terms">terms</Link>
+        <Link href="/privacy">privacy</Link>
+        <Link href="/contact">talk to us</Link>
+        {viewer.isAdmin || viewer.simulated ? null : <DeleteAccount username={viewer.name} profileId={viewer.profile?.id ?? null} />}
+      </p>
     </>
   );
 }

@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { pushState, turnOffPush, turnOnPush, type PushState } from "@/lib/push-client";
+import { NEWS_KINDS, type NewsKind } from "@/lib/types";
 import { ErrorNote } from "./ui";
 
 const HINT: Partial<Record<PushState, string>> = {
-  off: "get a notification when someone books or messages you.",
-  on: "you'll get a notification for bookings and messages.",
+  off: "know when somebody messages you, books you, or likes what you posted.",
+  on: "messages and bookings always come through. pick the rest.",
   install: "to get notifications on iPhone: tap Share, then Add to Home Screen, and open UDG from there.",
   blocked: "notifications are blocked. turn them on for UDG in your phone or browser settings.",
 };
@@ -49,6 +50,49 @@ export function NotifySwitch({ quiet = false }: { quiet?: boolean }) {
           {busy ? "…" : state === "on" ? "turn off" : "turn on"}
         </button>
       ) : null}
+      {state === "on" && !quiet ? <Kinds /> : null}
+      <ErrorNote>{error}</ErrorNote>
+    </div>
+  );
+}
+
+/** One switch for each kind of news. */
+function Kinds() {
+  const [off, setOff] = useState<NewsKind[] | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    fetch("/api/push/quiet")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => data && setOff(data.quiet))
+      .catch(() => undefined);
+  }, []);
+
+  async function flip(kind: NewsKind) {
+    if (!off) return;
+    const quiet = !off.includes(kind);
+    const put = (on: boolean) => setOff((now) => [...(now ?? []).filter((item) => item !== kind), ...(on ? [kind] : [])]);
+    put(quiet);
+    setError("");
+    const ok = await fetch("/api/push/quiet", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ kind, quiet }),
+    }).then((res) => res.ok, () => false);
+    if (ok) return;
+    put(!quiet);
+    setError("Couldn't change that. Try again.");
+  }
+
+  if (!off) return null;
+  return (
+    <div className="mt-3">
+      {NEWS_KINDS.map((item) => (
+        <button key={item.id} type="button" role="switch" aria-checked={!off.includes(item.id)} className="flip-line" onClick={() => void flip(item.id)}>
+          {item.label}
+          <i aria-hidden />
+        </button>
+      ))}
       <ErrorNote>{error}</ErrorNote>
     </div>
   );
