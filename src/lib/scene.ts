@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { sql } from "./db";
-import { refuseBlocked } from "./queries";
+import { apart, refuseBlocked } from "./blocks";
 import { cityKey, geocodePlace, milesBetween } from "./geo";
 import type { ActivityItem, Listing, Profile, Show, TimedComment } from "./types";
 
@@ -55,9 +55,9 @@ export async function attachListingComments(items: Listing[], viewerId: string |
       pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
      from listing_comments c
      join profiles pr on pr.id = c.user_id
-     where c.listing_id = any($1::text[])
+     where c.listing_id = any($1::text[]) and ${apart("c.user_id", "$2::text")}
      order by c.at_second asc, c.created_at asc`,
-    [items.map((item) => item.id)],
+    [items.map((item) => item.id), viewerId],
   );
   const byId = new Map<string, TimedComment[]>();
   for (const row of rows) {
@@ -72,11 +72,10 @@ export async function attachListingComments(items: Listing[], viewerId: string |
     });
     byId.set(row.listing_id, list);
   }
-  void viewerId;
   return items.map((item) => ({ ...item, comments: byId.get(item.id) ?? [] }));
 }
 
-export async function attachTrackComments<T extends { id: string; comments: TimedComment[] }>(tracks: T[]): Promise<T[]> {
+export async function attachTrackComments<T extends { id: string; comments: TimedComment[] }>(tracks: T[], viewerId: string | null): Promise<T[]> {
   if (tracks.length === 0) return tracks;
   const rows = await sql<
     ProfileBits & { comment_id: string; track_id: string; user_id: string; body: string; at_second: number; created_at: Date | string }
@@ -85,9 +84,9 @@ export async function attachTrackComments<T extends { id: string; comments: Time
       pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
      from track_comments c
      join profiles pr on pr.id = c.user_id
-     where c.track_id = any($1::text[])
+     where c.track_id = any($1::text[]) and ${apart("c.user_id", "$2::text")}
      order by c.at_second asc, c.created_at asc`,
-    [tracks.map((track) => track.id)],
+    [tracks.map((track) => track.id), viewerId],
   );
   const byId = new Map<string, TimedComment[]>();
   for (const row of rows) {
@@ -106,8 +105,9 @@ export async function attachTrackComments<T extends { id: string; comments: Time
 }
 
 export async function addListingComment(listingId: string, userId: string, body: string, atSecond: number): Promise<void> {
-  const listing = await sql<{ id: string }>(`select id from listings where id = $1`, [listingId]);
+  const listing = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [listingId]);
   if (!listing[0]) throw new Error("That beat is gone.");
+  await refuseBlocked(listing[0].user_id, userId, "That beat is gone.");
   const text = body.trim().slice(0, 280);
   if (!text) throw new Error("Write the note.");
   await sql(
@@ -117,8 +117,9 @@ export async function addListingComment(listingId: string, userId: string, body:
 }
 
 export async function addTrackComment(trackId: string, userId: string, body: string, atSecond: number): Promise<void> {
-  const track = await sql<{ id: string }>(`select id from feedback_tracks where id = $1`, [trackId]);
+  const track = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [trackId]);
   if (!track[0]) throw new Error("That track is gone.");
+  await refuseBlocked(track[0].user_id, userId, "That track is gone.");
   const text = body.trim().slice(0, 280);
   if (!text) throw new Error("Write the note.");
   await sql(
@@ -204,7 +205,7 @@ export async function listShows(
       exists(select 1 from show_rsvps r where r.show_id = s.id and r.user_id = $2) as going
      from shows s
      join profiles pr on pr.id = s.user_id
-     where s.stage = $1 or s.stage = 'seed'
+     where (s.stage = $1 or s.stage = 'seed') and ${apart("s.user_id", "$2::text")}
      order by s.starts_at asc
      limit 80`,
     [stage, viewer?.id ?? null],
@@ -261,7 +262,7 @@ export async function listShows(
 }
 
 export async function toggleShowRsvp(showId: string, userId: string): Promise<boolean> {
-  const show = await sql<{ id: string }>(`select id from shows where id = $1`, [showId]);
+  const show = await sql<{ user_id: string }>(`select user_id from shows where id = $1`, [showId]);
   if (!show[0]) throw new Error("That show is gone.");
   const existing = await sql<{ show_id: string }>(`select show_id from show_rsvps where show_id = $1 and user_id = $2`, [
     showId,
@@ -271,6 +272,7 @@ export async function toggleShowRsvp(showId: string, userId: string): Promise<bo
     await sql(`delete from show_rsvps where show_id = $1 and user_id = $2`, [showId, userId]);
     return false;
   }
+  await refuseBlocked(show[0].user_id, userId, "That show is gone.");
   await sql(`insert into show_rsvps (show_id, user_id) values ($1,$2)`, [showId, userId]);
   return true;
 }
@@ -363,6 +365,7 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       join profiles pr on pr.id = r.user_id
       where s.user_id = $1 and r.user_id <> $1
     ) activity
+    where ${apart("activity.id", "$1")}
     order by created_at desc
     limit 80`,
     [userId],

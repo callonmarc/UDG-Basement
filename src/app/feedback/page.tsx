@@ -8,7 +8,7 @@ import { pageViewer } from "@/lib/session";
 export default async function FeedbackPage({ searchParams }: { searchParams: Promise<{ tab?: string }> }) {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const tracks = await attachTrackComments(await listFeedback(stage, viewer.profile?.id ?? null));
+  const tracks = await attachTrackComments(await listFeedback(stage, viewer.profile?.id ?? null), viewer.profile?.id ?? null);
   const credit = viewer.profile ? await feedbackCredit(viewer.profile.id) : null;
   const { tab } = await searchParams;
   return (

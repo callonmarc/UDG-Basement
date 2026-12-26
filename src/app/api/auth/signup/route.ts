@@ -13,6 +13,7 @@ import {
 } from "../../../../lib/queries";
 import { clientKey, rateLimitStore } from "../../../../lib/rate-limit";
 import { slugifyUsername } from "../../../../lib/format";
+import { refuseName, refuseWords } from "../../../../lib/words";
 
 export async function POST(request: Request) {
   if (!csrfOk(request)) return json({ error: "Bad request." }, 403);
@@ -27,6 +28,8 @@ export async function POST(request: Request) {
   if (username.length < 3) return json({ error: "Username needs at least 3 letters or numbers." }, 400);
   if (password.length < 8) return json({ error: "Password needs at least 8 characters." }, 400);
   if (password.length > 200) return json({ error: "Password is too long." }, 400);
+  const refused = refuseWords(displayName) || refuseName(username);
+  if (refused) return json({ error: refused }, 400);
   const producer = body.as === "producer";
   const email = readEmail(body.email);
   if (!email && str(body.email, 254)) return json({ error: "That doesn't look like an email." }, 400);

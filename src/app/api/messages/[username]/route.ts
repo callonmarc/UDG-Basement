@@ -9,6 +9,7 @@ import { notify } from "../../../../lib/push";
 import { findProfileByUsername } from "../../../../lib/queries";
 import { rateLimitStore } from "../../../../lib/rate-limit";
 import type { MessageKind } from "../../../../lib/types";
+import { refuseWords } from "../../../../lib/words";
 
 type Params = { params: Promise<{ username: string }> };
 
@@ -64,6 +65,8 @@ function readMessage(input: Record<string, unknown>): NewMessage | string {
   if (FILES.includes(kind) && !url) return "That file didn't make it. Try again.";
   const body = kind === "text" ? str(input.body, 2000) : kind === "audio" ? str(input.body, 120) : "";
   if (kind === "text" && !body) return "Write something first.";
+  const refused = refuseWords(body);
+  if (refused) return refused;
   const peaks = str(input.peaks, 60);
   return {
     id,

@@ -308,7 +308,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
 
   async function block() {
     setOptions(false);
-    if (!blocked && !window.confirm(`Block ${name}? You won't be able to message each other.`)) return;
+    if (!blocked && !window.confirm(`Block ${name}? You won't see each other's stuff or be able to message.`)) return;
     const problem = await ask("/block", "POST", { on: !blocked });
     if (problem) setError(problem);
     else setBlocked(!blocked);

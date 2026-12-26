@@ -3,22 +3,23 @@
 import { useState } from "react";
 import { X } from "lucide-react";
 import { REPORT_REASONS, type ReportKind, type ReportReason } from "@/lib/types";
+import { BlockButton, type Who } from "./Block";
 import { LowSheet } from "./LowSheet";
 import { ErrorNote } from "./ui";
 
-export function ReportButton({ kind, id, className, children = "report" }: { kind: ReportKind; id: string; className?: string; children?: React.ReactNode }) {
+export function ReportButton({ kind, id, who, className, children = "report" }: { kind: ReportKind; id: string; who?: Who; className?: string; children?: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} aria-label="Report">
         {children}
       </button>
-      {open ? <ReportSheet kind={kind} id={id} onClose={() => setOpen(false)} /> : null}
+      {open ? <ReportSheet kind={kind} id={id} who={who} onClose={() => setOpen(false)} /> : null}
     </>
   );
 }
 
-export function ReportSheet({ kind, id, onClose }: { kind: ReportKind; id: string; onClose: () => void }) {
+export function ReportSheet({ kind, id, who, onClose }: { kind: ReportKind; id: string; who?: Who; onClose: () => void }) {
   const [reason, setReason] = useState<ReportReason | "">("");
   const [note, setNote] = useState("");
   const [state, setState] = useState<"" | "busy" | "sent">("");
@@ -51,9 +52,18 @@ export function ReportSheet({ kind, id, onClose }: { kind: ReportKind; id: strin
         </button>
       </div>
       {state === "sent" ? (
-        <p className="muted text-sm" role="status">
-          we&apos;ll look at it. they won&apos;t know it was you.
-        </p>
+        <>
+          <p className="muted text-sm" role="status">
+            we&apos;ll look at it. they won&apos;t know it was you.
+          </p>
+          {who ? (
+            <div className="mt-4">
+              <BlockButton who={who} on className="btn btn-red" onDone={onClose}>
+                block {who.displayName} too
+              </BlockButton>
+            </div>
+          ) : null}
+        </>
       ) : reason ? (
         <form onSubmit={send}>
           <textarea rows={3} maxLength={500} value={note} onChange={(event) => setNote(event.target.value)} placeholder="anything we should know? (optional)" aria-label="More about it" />

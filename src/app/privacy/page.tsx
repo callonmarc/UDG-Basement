@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Privacy · UDG Basement" };
 export default function PrivacyPage() {
   return (
     <>
-      <TopBar title="privacy" subtitle="what UDG knows about you. last changed december 25, 2026." />
+      <TopBar title="privacy" subtitle="what UDG knows about you. last changed december 26, 2026." />
       <div className="paper">
         <p>Short version: we keep what the app needs to work. No ads, no trackers, and we don&apos;t sell your information.</p>
 
@@ -26,7 +26,7 @@ export default function PrivacyPage() {
 
         <h2>who sees it</h2>
         <p>Your page, posts, beats, comments and follower counts are public, even to people without an account, and they show up when somebody shares a link. How you get paid only shows to people who ask for one of your beats or features.</p>
-        <p>Messages are for you and the person you&apos;re talking to. They aren&apos;t locked with end-to-end encryption, so whoever runs UDG could read them, and will look at one if it gets reported.</p>
+        <p>Messages are for you and the person you&apos;re talking to. They aren&apos;t locked with end-to-end encryption, so whoever runs UDG could read them, and will look at one if it gets reported. The app checks them for slurs and threats before they send. That&apos;s done by the app, not a person.</p>
         <p>When you save something, only you see that.</p>
 
         <h2>companies that help run it</h2>

@@ -373,7 +373,7 @@ function Hear({ item, me, onSkip }: { item: FeedbackTrack; me: Profile | null; o
         <button type="button" className="track-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
           {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "leave a note"}
         </button>
-        {me && me.id !== item.userId ? <ReportButton kind="feedback" id={item.id} className="row-link" /> : null}
+        {me && me.id !== item.userId ? <ReportButton kind="feedback" id={item.id} who={item.author} className="row-link" /> : null}
         {onSkip ? (
           <button type="button" className="hear-skip" onClick={onSkip}>
             skip
@@ -458,7 +458,7 @@ function Result({ item, me }: { item: FeedbackTrack; me: Profile | null }) {
         <button type="button" className="track-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
           {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : mine ? "who answered" : "leave a note"}
         </button>
-        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : me ? <ReportButton kind="feedback" id={item.id} className="row-link" /> : null}
+        {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : me ? <ReportButton kind="feedback" id={item.id} who={item.author} className="row-link" /> : null}
       </div>
       {open ? (
         <>

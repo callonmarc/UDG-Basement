@@ -156,6 +156,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
   const post = withTouch(fresh);
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [error, setError] = useState("");
   const [liked, setLiked] = useState(post.liked);
   const [likes, setLikes] = useState(post.likeCount);
   const mine = me?.id === post.userId;
@@ -176,6 +177,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
     if (!me) return;
     const form = event.currentTarget;
     const body = new FormData(form).get("body");
+    setError("");
     const res = await fetch(`/api/posts/${post.id}/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -184,7 +186,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
     if (res.ok) {
       form.reset();
       router.refresh();
-    }
+    } else setError((await res.json().catch(() => null))?.error ?? "Could not send. Try again.");
   }
 
   return (
@@ -203,7 +205,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
             {mine ? (
               <OwnerDelete href={`/api/posts/${post.id}`} />
             ) : me ? (
-              <ReportButton kind="post" id={post.id} className="owner-del">
+              <ReportButton kind="post" id={post.id} who={post.author} className="owner-del">
                 <Ellipsis size={17} aria-hidden />
               </ReportButton>
             ) : null}
@@ -241,7 +243,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
                     <div>
                       <p className="muted text-xs">
                         <NameLink profile={row.author} /> · <Ago at={row.createdAt} />
-                        {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} className="say-report" /> : null}
+                        {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} who={row.author} className="say-report" /> : null}
                       </p>
                       <p className="text-sm">{row.body}</p>
                     </div>
@@ -253,6 +255,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
                     <button className="btn btn-blue">send</button>
                   </form>
                 )}
+                <ErrorNote>{error}</ErrorNote>
               </div>
             </div>
           </div>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { CoverBackfill } from "@/components/CoverBackfill";
 import { ProfileHeader } from "@/components/Profile";
 import { ProfileTabs } from "@/components/ProfileTabs";
+import { blockBetween } from "@/lib/blocks";
 import { isClip, isVideoFile } from "@/lib/format";
 import { POST_LIMIT, findProfileByUsername, isFollowing, listListings, listPosts } from "@/lib/queries";
 import { countReports } from "@/lib/reports";
@@ -30,6 +31,8 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
   if (!found) notFound();
   const user = me === found.id ? found : { ...found, payoutHandle: "", payoutMethod: "dm" as const };
   const mine = me === user.id;
+  const block = me && !mine ? await blockBetween(me, user.id) : null;
+  if (block === "them") notFound();
   const [following, posts, features, beats, saved, reports] = await Promise.all([
     me ? isFollowing(me, user.id) : false,
     listPosts(stage, me, user.username),
@@ -49,9 +52,10 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
         following={following}
         isAdmin={viewer.isAdmin}
         reports={reports}
+        blocked={block === "me"}
         posts={posts.length >= POST_LIMIT ? `${POST_LIMIT}+` : String(posts.length)}
       />
-      <ProfileTabs key={user.id} user={user} me={viewer.profile} posts={posts} clips={posts.filter(isClip)} beats={beats} features={features} saved={saved} />
+      {block ? null : <ProfileTabs key={user.id} user={user} me={viewer.profile} posts={posts} clips={posts.filter(isClip)} beats={beats} features={features} saved={saved} />}
       <CoverBackfill clips={bare.map((post) => ({ id: post.id, url: post.clipUrl ?? "", at: post.startSecond + 0.5 }))} />
     </>
   );
