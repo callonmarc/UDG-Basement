@@ -1,3 +1,5 @@
+import { usedIt } from "./install";
+
 /** Counts a beat as played after three seconds of it. */
 const ENOUGH = 3000;
 const sent = new Set<string>();
@@ -14,5 +16,6 @@ export function countHeard(id: string) {
   if (gap < 1500) now.heard += gap;
   if (now.heard < ENOUGH) return;
   sent.add(id);
+  usedIt();
   void fetch(`/api/listings/${id}/play`, { method: "POST", keepalive: true }).catch(() => undefined);
 }

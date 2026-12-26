@@ -54,6 +54,7 @@ export default async function SetupPage() {
       ) : null}
       <SignOut />
       <p className="fine-links">
+        <Link href="/app">put it on your phone</Link>
         <Link href="/terms">terms</Link>
         <Link href="/privacy">privacy</Link>
         <Link href="/contact">talk to us</Link>

@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { pushState, turnOffPush, turnOnPush, type PushState } from "@/lib/push-client";
 import { NEWS_KINDS, type NewsKind } from "@/lib/types";
@@ -8,7 +9,7 @@ import { ErrorNote } from "./ui";
 const HINT: Partial<Record<PushState, string>> = {
   off: "know when somebody messages you, books you, or likes what you posted.",
   on: "messages and bookings always come through. pick the rest.",
-  install: "to get notifications on iPhone: tap Share, then Add to Home Screen, and open UDG from there.",
+  install: "iPhones only do notifications once UDG is on your home screen.",
   blocked: "notifications are blocked. turn them on for UDG in your phone or browser settings.",
 };
 
@@ -45,6 +46,11 @@ export function NotifySwitch({ quiet = false }: { quiet?: boolean }) {
     <div className="card mb-4">
       <p className="text-sm font-semibold">notifications</p>
       <p className="muted mt-1 text-sm">{hint}</p>
+      {state === "install" ? (
+        <Link href="/app" className="btn btn-yellow mt-3">
+          show me how
+        </Link>
+      ) : null}
       {state === "on" || state === "off" ? (
         <button type="button" disabled={busy} className={`btn mt-3 ${state === "on" ? "btn-ghost" : "btn-yellow"}`} onClick={flip}>
           {busy ? "…" : state === "on" ? "turn off" : "turn on"}
