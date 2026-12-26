@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { apart, blockBetween, refuseBlocked } from "./blocks";
 import { sql } from "./db";
 import { slugifyUsername } from "./format";
 import type {
@@ -126,15 +127,15 @@ export async function findProfileByUsername(username: string, stage: string): Pr
   return rows[0] ? mapProfile(rows[0]) : null;
 }
 
-export async function listProfiles(stage: string): Promise<Profile[]> {
+export async function listProfiles(stage: string, viewerId: string | null = null): Promise<Profile[]> {
   const rows = await sql<ProfileRow>(
     `select p.*,
       (select count(*) from follows f where f.following_id = p.id) as followers,
       (select count(*) from follows f where f.follower_id = p.id) as following
      from profiles p
-     where p.stage = $1 or p.stage = 'seed'
+     where (p.stage = $1 or p.stage = 'seed') and ${apart("p.id", "$2::text")}
      order by p.created_at desc`,
-    [stage],
+    [stage, viewerId],
   );
   return rows.map((row) => visibleProfile(mapProfile(row), null));
 }
@@ -329,12 +330,13 @@ export async function listPosts(
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       (select count(*) from post_likes l where l.post_id = p.id) as like_count,
-      (select count(*) from post_comments c where c.post_id = p.id) as comment_count,
+      (select count(*) from post_comments c where c.post_id = p.id and ${apart("c.user_id", "$2::text")}) as comment_count,
       exists(select 1 from post_likes l where l.post_id = p.id and l.user_id = $2) as liked,
       exists(select 1 from saved_posts sp where sp.post_id = p.id and sp.user_id = $2) as saved
      from posts p
      join profiles pr on pr.id = p.user_id
      where (p.stage = $1 or p.stage = 'seed')
+       and ${apart("p.user_id", "$2::text")}
        and ($3::text is null or lower(pr.username) = lower($3))
        and ($4::text is null or p.kind = $4)
        and ($5::boolean is not true or exists (
@@ -375,9 +377,9 @@ export async function listPosts(
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
      from post_comments c
      join profiles pr on pr.id = c.user_id
-     where c.post_id = any($1::text[])
+     where c.post_id = any($1::text[]) and ${apart("c.user_id", "$2::text")}
      order by c.created_at asc`,
-    [posts.map((post) => post.id)],
+    [posts.map((post) => post.id), viewerId],
   );
   const byPost = new Map<string, Comment[]>();
   for (const row of comments) {
@@ -417,8 +419,8 @@ export async function createPost(input: {
 }): Promise<{ userId: string; title: string } | null> {
   const beat = input.beatId
     ? await sql<{ user_id: string; title: string }>(
-        `select user_id, title from listings where id = $1 and kind = 'beat' and (stage = $2 or stage = 'seed')`,
-        [input.beatId, input.stage],
+        `select user_id, title from listings where id = $1 and kind = 'beat' and (stage = $2 or stage = 'seed') and ${apart("listings.user_id", "$3")}`,
+        [input.beatId, input.stage, input.userId],
       )
     : [];
   await sql(
@@ -455,13 +457,14 @@ export async function setSaved(kind: "post" | "listing", id: string, userId: str
     await sql(`delete from ${table} where user_id = $1 and ${kind}_id = $2`, [userId, id]);
     return;
   }
-  const there = await sql(`select 1 from ${kind}s where id = $1`, [id]);
+  const there = await sql<{ user_id: string }>(`select user_id from ${kind}s where id = $1`, [id]);
   if (!there[0]) throw new Error("That's gone.");
+  await refuseBlocked(there[0].user_id, userId, "That's gone.");
   await sql(`insert into ${table} (user_id, ${kind}_id) values ($1,$2) on conflict do nothing`, [userId, id]);
 }
 
 export async function toggleLike(postId: string, userId: string): Promise<boolean> {
-  const post = await sql<{ id: string }>(`select id from posts where id = $1`, [postId]);
+  const post = await sql<{ user_id: string }>(`select user_id from posts where id = $1`, [postId]);
   if (!post[0]) throw new Error("That's gone.");
   const existing = await sql<{ post_id: string }>(
     `select post_id from post_likes where post_id = $1 and user_id = $2`,
@@ -471,13 +474,15 @@ export async function toggleLike(postId: string, userId: string): Promise<boolea
     await sql(`delete from post_likes where post_id = $1 and user_id = $2`, [postId, userId]);
     return false;
   }
+  await refuseBlocked(post[0].user_id, userId, "That's gone.");
   await sql(`insert into post_likes (post_id, user_id) values ($1,$2)`, [postId, userId]);
   return true;
 }
 
 export async function addComment(postId: string, userId: string, body: string): Promise<void> {
-  const post = await sql<{ id: string }>(`select id from posts where id = $1`, [postId]);
+  const post = await sql<{ user_id: string }>(`select user_id from posts where id = $1`, [postId]);
   if (!post[0]) throw new Error("That's gone.");
+  await refuseBlocked(post[0].user_id, userId, "That's gone.");
   await sql(`insert into post_comments (id, post_id, user_id, body) values ($1,$2,$3,$4)`, [
     randomUUID(),
     postId,
@@ -497,6 +502,7 @@ export async function toggleFollow(followerId: string, username: string, stage: 
     await sql(`delete from follows where follower_id = $1 and following_id = $2`, [followerId, target.id]);
     return false;
   }
+  await refuseBlocked(followerId, target.id, "Can't follow that profile.");
   await sql(`insert into follows (follower_id, following_id) values ($1,$2)`, [followerId, target.id]);
   return true;
 }
@@ -597,6 +603,7 @@ export async function listListings(
      join profiles pr on pr.id = l.user_id
      left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $3
      where (l.stage = $1 or l.stage = 'seed') and l.kind = $2
+       and ${apart("l.user_id", "$3::text")}
        and ($4::boolean is not true or exists (select 1 from saved_listings mine where mine.listing_id = l.id and mine.user_id = $3))
      order by case when $4 then (select mine.created_at from saved_listings mine where mine.listing_id = l.id and mine.user_id = $3) end desc nulls last,
        l.created_at desc`,
@@ -620,7 +627,8 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
      from listings l
      join profiles pr on pr.id = l.user_id
      left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $2
-     where l.id = $1`,
+     where l.id = $1
+       and (${apart("l.user_id", "$2::text")} or rq.status in ('paid', 'delivered'))`,
     [id, viewerId],
   );
   return rows[0] ? mapListing(rows[0], viewerId) : null;
@@ -731,15 +739,6 @@ export async function createInquiry(listingId: string, buyerId: string, note: st
   return made[0] ? { userId: listing[0].user_id, listingTitle: listing[0].title } : null;
 }
 
-/** Stops notes and messages when either person has blocked the other. */
-export async function refuseBlocked(one: string, two: string) {
-  const rows = await sql(
-    `select 1 from blocks where (blocker_id = $1 and blocked_id = $2) or (blocker_id = $2 and blocked_id = $1)`,
-    [one, two],
-  );
-  if (rows.length > 0) throw new Error("You can't message this person.");
-}
-
 /** Only the two people in a request can touch it. */
 async function inquiryParties(id: string, userId: string) {
   const rows = await sql<{ buyer_id: string; seller_id: string; title: string }>(
@@ -759,7 +758,10 @@ export async function setInquiryStatus(id: string, userId: string, status: Inqui
     `update inquiries set status = $2, status_at = now() where id = $1 and status <> $2 returning id`,
     [id, status],
   );
-  return changed[0] ? { userId: buyer_id, listingTitle: title } : null;
+  if (!changed[0]) return null;
+  // The deal still moves along. Nobody gets pinged by somebody they blocked.
+  const quiet = await blockBetween(buyer_id, userId);
+  return quiet ? null : { userId: buyer_id, listingTitle: title };
 }
 
 export async function addInquiryMessage(id: string, userId: string, body: string): Promise<InquiryNews> {
@@ -774,7 +776,10 @@ export async function addInquiryMessage(id: string, userId: string, body: string
   return { userId: userId === seller_id ? buyer_id : seller_id, listingTitle: title };
 }
 
-/** Requests on both sides: ones people sent you, and ones you sent. */
+/**
+ * Requests on both sides: ones people sent you, and ones you sent.
+ * One with somebody you blocked goes away, unless it was paid for.
+ */
 export async function listInquiries(userId: string): Promise<Inquiry[]> {
   const rows = await sql<
     ProfileRow & {
@@ -800,7 +805,8 @@ export async function listInquiries(userId: string): Promise<Inquiry[]> {
      from inquiries i
      join listings l on l.id = i.listing_id
      join profiles pr on pr.id = case when l.user_id = $1 then i.buyer_id else l.user_id end
-     where l.user_id = $1 or i.buyer_id = $1
+     where (l.user_id = $1 or i.buyer_id = $1)
+       and (i.status in ('paid', 'delivered') or not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id = pr.id))
      order by greatest(i.created_at, i.status_at,
        (select max(m.created_at) from inquiry_messages m where m.inquiry_id = i.id)) desc
      limit 100`,
@@ -856,7 +862,7 @@ export async function feedbackCredit(userId: string): Promise<FeedbackCredit> {
     [userId],
   );
   const others = await sql<{ n: string | number }>(
-    `select count(*) as n from feedback_tracks where user_id <> $1`,
+    `select count(*) as n from feedback_tracks t where t.user_id <> $1 and ${apart("t.user_id", "$1")}`,
     [userId],
   );
   const submissions = Number(submitted[0]?.n ?? 0);
@@ -889,6 +895,7 @@ export async function countUnheard(stage: string, viewerId: string | null): Prom
   const rows = await sql<{ n: string | number }>(
     `select count(*) as n from feedback_tracks t
      where (t.stage = $1 or t.stage = 'seed') and t.user_id is distinct from $2
+       and ${apart("t.user_id", "$2::text")}
        and not exists (select 1 from feedback_reviews r where r.track_id = t.id and r.reviewer_id = $2)`,
     [stage, viewerId],
   );
@@ -901,12 +908,12 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
       t.created_at as track_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
-      (select count(*) from feedback_reviews r where r.track_id = t.id) as response_count,
+      (select count(*) from feedback_reviews r where r.track_id = t.id and ${apart("r.reviewer_id", "$2::text")}) as response_count,
       exists(select 1 from feedback_reviews r where r.track_id = t.id and r.reviewer_id = $2) as reviewed,
       exists(select 1 from feedback_listens l where l.track_id = t.id and l.listener_id = $2) as listening
      from feedback_tracks t
      join profiles pr on pr.id = t.user_id
-     where t.stage = $1 or t.stage = 'seed'
+     where (t.stage = $1 or t.stage = 'seed') and ${apart("t.user_id", "$2::text")}
      order by t.created_at desc`,
     [stage, viewerId],
   );
@@ -945,9 +952,9 @@ export async function listFeedback(stage: string, viewerId: string | null): Prom
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at
      from feedback_reviews r
      join profiles pr on pr.id = r.reviewer_id
-     where r.track_id = any($1::text[])
+     where r.track_id = any($1::text[]) and ${apart("r.reviewer_id", "$2::text")}
      order by r.created_at asc`,
-    [tracks.map((track) => track.id)],
+    [tracks.map((track) => track.id), viewerId],
   );
   const byTrack = new Map<string, FeedbackReview[]>();
   for (const row of reviews) {
@@ -1022,6 +1029,7 @@ export async function startFeedbackListen(trackId: string, listenerId: string, h
   const track = await sql<{ user_id: string }>(`select user_id from feedback_tracks where id = $1`, [trackId]);
   if (!track[0]) throw new Error("Track is gone.");
   if (track[0].user_id === listenerId) throw new Error("That's your own clip.");
+  await refuseBlocked(track[0].user_id, listenerId, "Track is gone.");
   await sql(
     `insert into feedback_listens (track_id, listener_id) values ($1,$2)
      on conflict (track_id, listener_id) do nothing`,
@@ -1050,6 +1058,7 @@ export async function submitFeedbackReview(input: {
   ]);
   if (!track[0]) throw new Error("Track is gone.");
   if (track[0].user_id === input.reviewerId) throw new Error("That's your own clip.");
+  await refuseBlocked(track[0].user_id, input.reviewerId, "Track is gone.");
   const pick = track[0].second_url ? input.pick : null;
   if (track[0].second_url && !pick) throw new Error("Pick the version that hits.");
   if (!pick && !input.body && !input.reaction) throw new Error("Leave a comment or tap an emoji.");
@@ -1088,28 +1097,28 @@ export async function hasShowInterest(userId: string): Promise<boolean> {
   return rows.length > 0;
 }
 
-export async function searchAll(stage: string, q: string) {
+export async function searchAll(stage: string, q: string, viewerId: string | null) {
   const like = `%${q.toLowerCase()}%`;
   const people = await sql<ProfileRow>(
     `select ${PROFILE_SELECT} from profiles
-     where (stage = $1 or stage = 'seed')
+     where (stage = $1 or stage = 'seed') and ${apart("profiles.id", "$3::text")}
        and (lower(username) like $2 or lower(display_name) like $2 or lower(role) like $2
             or lower(location) like $2 or lower(array_to_string(genres, ',')) like $2)
      limit 12`,
-    [stage, like],
+    [stage, like, viewerId],
   );
   const listings = await sql<{ id: string; title: string; kind: string; genre: string }>(
     `select id, title, kind, genre from listings
-     where (stage = $1 or stage = 'seed')
+     where (stage = $1 or stage = 'seed') and ${apart("listings.user_id", "$3::text")}
        and (lower(title) like $2 or lower(description) like $2 or lower(genre) like $2)
      limit 12`,
-    [stage, like],
+    [stage, like, viewerId],
   );
   const tracks = await sql<{ id: string; title: string }>(
     `select id, title from feedback_tracks
-     where (stage = $1 or stage = 'seed') and lower(title) like $2
+     where (stage = $1 or stage = 'seed') and ${apart("feedback_tracks.user_id", "$3::text")} and lower(title) like $2
      limit 8`,
-    [stage, like],
+    [stage, like, viewerId],
   );
   return { people: people.map((row) => visibleProfile(mapProfile(row), null)), listings, tracks };
 }

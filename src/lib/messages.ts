@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { apart, blockBetween } from "./blocks";
 import { sql } from "./db";
 import { rateLimitStore } from "./rate-limit";
 import { messageWords } from "./format";
@@ -164,13 +165,13 @@ export async function readChat(userId: string, otherId: string, before = ""): Pr
         pp.display_name as post_by, pp.username as post_username
        from dm_messages m join dm_threads t on t.id = m.thread_id
        left join dm_messages r on r.id = m.reply_to
-       left join listings l on l.id = m.listing_id left join profiles lp on lp.id = l.user_id
-       left join posts p on p.id = m.post_id left join profiles pp on pp.id = p.user_id
+       left join listings l on l.id = m.listing_id and ${apart("l.user_id", "$4::text")} left join profiles lp on lp.id = l.user_id
+       left join posts p on p.id = m.post_id and ${apart("p.user_id", "$4::text")} left join profiles pp on pp.id = p.user_id
        where t.a_id = $1 and t.b_id = $2
          and ($3 = '' or (m.created_at, m.id) < (select c.created_at, c.id from dm_messages c where c.id = $3))
        order by m.created_at desc, m.id desc
        limit ${PAGE + 1}`,
-      [a, b, before],
+      [a, b, before, userId],
     ),
     sql<{ seen_id: string | null; typing: boolean | null }>(
       `select
@@ -208,13 +209,9 @@ export async function readChat(userId: string, otherId: string, before = ""): Pr
 }
 
 async function refuseChat(fromId: string, toId: string) {
-  const blocked = await sql<{ blocker_id: string }>(
-    `select blocker_id from blocks
-     where (blocker_id = $1 and blocked_id = $2) or (blocker_id = $2 and blocked_id = $1)`,
-    [fromId, toId],
-  );
-  if (blocked.some((row) => row.blocker_id === fromId)) throw new Error("Unblock them first.");
-  if (blocked.length > 0) throw new Error("You can't message this person.");
+  const blocker = await blockBetween(fromId, toId);
+  if (blocker === "me") throw new Error("Unblock them first.");
+  if (blocker) throw new Error("You can't message this person.");
 }
 
 export type NewMessage = {
@@ -373,35 +370,36 @@ export async function unreadCounts(userId: string): Promise<{ activity: number; 
   const rows = await sql<{ activity: string | number; requests: string | number; messages: string | number }>(
     `select
       (select count(*) from inquiries i join listings l on l.id = i.listing_id
-       where (l.user_id = $1 and (
+       where (i.status in ('paid', 'delivered') or not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id in (i.buyer_id, l.user_id)))
+         and ((l.user_id = $1 and (
            i.created_at > coalesce(i.seller_seen_at, '-infinity')
            or exists (select 1 from inquiry_messages m where m.inquiry_id = i.id and m.user_id <> $1
              and m.created_at > coalesce(i.seller_seen_at, '-infinity'))))
          or (i.buyer_id = $1 and (
            i.status_at > coalesce(i.buyer_seen_at, i.created_at)
            or exists (select 1 from inquiry_messages m where m.inquiry_id = i.id and m.user_id <> $1
-             and m.created_at > coalesce(i.buyer_seen_at, i.created_at))))) as requests,
+             and m.created_at > coalesce(i.buyer_seen_at, i.created_at)))))) as requests,
       (select count(*) from dm_threads t
        where (t.a_id = $1 or t.b_id = $1)
          and not exists (select 1 from blocks b where b.blocker_id = $1 and b.blocked_id in (t.a_id, t.b_id))
          and exists (select 1 from dm_messages m where m.thread_id = t.id and m.user_id <> $1
            and m.created_at > coalesce(case when t.a_id = $1 then t.a_seen_at else t.b_seen_at end, '-infinity'))) as messages,
-      (select (select count(*) from follows f where f.following_id = $1 and f.created_at > me.activity_seen_at)
+      (select (select count(*) from follows f where f.following_id = $1 and f.created_at > me.activity_seen_at and ${apart("f.follower_id", "$1")})
          + (select count(*) from post_likes l join posts p on p.id = l.post_id
-            where p.user_id = $1 and l.user_id <> $1 and l.created_at > me.activity_seen_at)
+            where p.user_id = $1 and l.user_id <> $1 and l.created_at > me.activity_seen_at and ${apart("l.user_id", "$1")})
          + (select count(*) from post_comments c join posts p on p.id = c.post_id
-            where p.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
+            where p.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at and ${apart("c.user_id", "$1")})
          + (select count(*) from listing_comments c join listings l on l.id = c.listing_id
-            where l.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
+            where l.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at and ${apart("c.user_id", "$1")})
          + (select count(*) from posts p join listings l on l.id = p.listing_id
-            where l.user_id = $1 and p.user_id <> $1 and p.created_at > me.activity_seen_at)
+            where l.user_id = $1 and p.user_id <> $1 and p.created_at > me.activity_seen_at and ${apart("p.user_id", "$1")})
          + (select count(*) from feedback_reviews r join feedback_tracks t on t.id = r.track_id
-            where t.user_id = $1 and r.created_at > me.activity_seen_at)
+            where t.user_id = $1 and r.created_at > me.activity_seen_at and ${apart("r.reviewer_id", "$1")})
          + (select count(*) from track_comments c join feedback_tracks t on t.id = c.track_id
-            where t.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at)
-         + (select count(*) from collab_requests c where c.to_id = $1 and c.created_at > me.activity_seen_at)
+            where t.user_id = $1 and c.user_id <> $1 and c.created_at > me.activity_seen_at and ${apart("c.user_id", "$1")})
+         + (select count(*) from collab_requests c where c.to_id = $1 and c.created_at > me.activity_seen_at and ${apart("c.from_id", "$1")})
          + (select count(*) from show_rsvps r join shows s on s.id = r.show_id
-            where s.user_id = $1 and r.user_id <> $1 and r.created_at > me.activity_seen_at)
+            where s.user_id = $1 and r.user_id <> $1 and r.created_at > me.activity_seen_at and ${apart("r.user_id", "$1")})
        from profiles me where me.id = $1) as activity`,
     [userId],
   );
@@ -410,18 +408,4 @@ export async function unreadCounts(userId: string): Promise<{ activity: number; 
     requests: Number(rows[0]?.requests ?? 0),
     messages: Number(rows[0]?.messages ?? 0),
   };
-}
-
-export async function isBlocked(blockerId: string, blockedId: string): Promise<boolean> {
-  const rows = await sql(`select 1 from blocks where blocker_id = $1 and blocked_id = $2`, [blockerId, blockedId]);
-  return rows.length > 0;
-}
-
-export async function setBlocked(blockerId: string, blockedId: string, on: boolean): Promise<void> {
-  if (blockerId === blockedId) throw new Error("That's you.");
-  if (on) {
-    await sql(`insert into blocks (blocker_id, blocked_id) values ($1,$2) on conflict do nothing`, [blockerId, blockedId]);
-  } else {
-    await sql(`delete from blocks where blocker_id = $1 and blocked_id = $2`, [blockerId, blockedId]);
-  }
 }

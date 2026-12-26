@@ -57,7 +57,7 @@ export function TimedNotes({
               {clock(comment.atSecond)}
             </button>
             <NameLink profile={comment.author} /> {comment.body}
-            {me && comment.userId !== me.id ? <ReportButton kind={kind} id={comment.id} className="say-report" /> : null}
+            {me && comment.userId !== me.id ? <ReportButton kind={kind} id={comment.id} who={comment.author} className="say-report" /> : null}
           </p>
         ))}
       </div>

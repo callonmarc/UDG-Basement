@@ -6,6 +6,7 @@ import { geocodePlace } from "../../../lib/geo";
 import { upsertProfile } from "../../../lib/queries";
 import { toViewer } from "../../../lib/session";
 import { PAYOUT_METHODS, ROLES, type CreatorRole, type PayoutMethod } from "../../../lib/types";
+import { refuseName, refuseWords } from "../../../lib/words";
 
 export async function GET(request: Request) {
   const actor = await actorFromRequest(request);
@@ -34,6 +35,9 @@ export async function POST(request: Request) {
         .map((g) => g.trim())
         .filter(Boolean)
         .slice(0, 8);
+  const bio = str(body.bio, 280);
+  const refused = refuseWords(displayName, bio, str(body.location, 80), str(body.payoutHandle, 80), ...genres) || refuseName(username);
+  if (refused) return json({ error: refused }, 400);
   try {
     const existing = await profileForActor(actor);
     const location = str(body.location, 80);
@@ -47,7 +51,7 @@ export async function POST(request: Request) {
       username,
       displayName,
       role,
-      bio: str(body.bio, 280),
+      bio,
       location,
       lat: point ? point.lat : location ? existing?.lat ?? null : null,
       lng: point ? point.lng : location ? existing?.lng ?? null : null,

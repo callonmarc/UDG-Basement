@@ -14,6 +14,11 @@ export function withTouch<T extends { id: string; liked: boolean; likeCount: num
   return { ...post, liked: mine.liked, likeCount: mine.likeCount, comments: mine.comments ?? post.comments };
 }
 
+/** Blocking somebody changes what every post shows. */
+export function forgetTouched() {
+  touched.clear();
+}
+
 const kept = new Map<string, { on: boolean; at: number }>();
 
 export function touchSaved(id: string, on: boolean) {

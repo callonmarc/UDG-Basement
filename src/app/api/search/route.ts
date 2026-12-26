@@ -1,4 +1,4 @@
-import { actorFromRequest } from "../../../lib/auth";
+import { actorFromRequest, profileForActor } from "../../../lib/auth";
 import { json } from "../../../lib/http";
 import { searchAll } from "../../../lib/queries";
 import { clientKey, rateLimit } from "../../../lib/rate-limit";
@@ -11,7 +11,7 @@ export async function GET(request: Request) {
   const stage = actor?.stage ?? "production";
   const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
   if (q.length < 2) return json({ people: [], listings: [], tracks: [] });
-  const result = await searchAll(stage, q.slice(0, 60));
+  const result = await searchAll(stage, q.slice(0, 60), actor ? ((await profileForActor(actor))?.id ?? null) : null);
   return json({
     people: result.people.map((person) => ({
       ...person,

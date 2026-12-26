@@ -4,6 +4,7 @@ import { bad, int, json, readBody, str } from "../../../lib/http";
 import { mediaUrl } from "../../../lib/media";
 import { tell } from "../../../lib/news";
 import { createPost } from "../../../lib/queries";
+import { refuseWords } from "../../../lib/words";
 
 export async function POST(request: Request) {
   const ctx = await requireProfile(request);
@@ -13,6 +14,9 @@ export async function POST(request: Request) {
   const kind = body.kind === "triller" ? "triller" : "talk";
   const clipUrl = kind === "triller" ? mediaUrl(body.clipUrl, "video") : null;
   if (!text) return bad("Say something first.");
+  const song = str(body.song, 80);
+  const refused = refuseWords(text, song);
+  if (refused) return bad(refused);
   if (kind === "triller" && !clipUrl) return bad("Upload a clip or drop a video URL.");
   const clipSeconds = int(body.clipSeconds, 0);
   const news = await createPost({
@@ -23,7 +27,7 @@ export async function POST(request: Request) {
     clipUrl,
     startSecond: Math.max(0, int(body.startSecond, 0)),
     clipSeconds: kind === "triller" && clipSeconds > 0 ? clipSeconds : null,
-    song: str(body.song, 80),
+    song,
     coverUrl: kind === "triller" ? mediaUrl(body.coverUrl) : null,
     beatId: kind === "triller" ? str(body.beatId, 60) : "",
   });

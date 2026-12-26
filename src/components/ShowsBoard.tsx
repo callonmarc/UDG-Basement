@@ -107,7 +107,7 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
             <Roll value={count} />
           </b> <span className="muted">going</span>
         </p>
-        {me && me.id !== show.userId ? <ReportButton kind="show" id={show.id} className="row-link ml-auto" /> : null}
+        {me && me.id !== show.userId ? <ReportButton kind="show" id={show.id} who={show.author} className="row-link ml-auto" /> : null}
       </div>
     </article>
   );

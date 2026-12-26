@@ -1,6 +1,6 @@
 import { requireProfile } from "../../../../../lib/api";
 import { bad, json, readBody } from "../../../../../lib/http";
-import { setBlocked } from "../../../../../lib/messages";
+import { setBlocked } from "../../../../../lib/blocks";
 import { findProfileByUsername } from "../../../../../lib/queries";
 
 export async function POST(request: Request, { params }: { params: Promise<{ username: string }> }) {

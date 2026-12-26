@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Download, Flag, Heart, MessageCircle, Music2, Send } from "lucide-react";
-import { Avatar, NameLink, OwnerDelete } from "./ui";
+import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { SaveForLater } from "./SaveForLater";
@@ -128,7 +128,14 @@ function ClipSlide({
   const [saving, setSaving] = useState(false);
   const [stuck, setStuck] = useState(false);
   const [file, setFile] = useState<Blob | null>(null);
+  const [error, setError] = useState("");
   const [comments, setComments] = useState<Comment[]>(post.comments);
+  const [given, setGiven] = useState(fresh.comments);
+  if (given !== fresh.comments) {
+    // Loaded again, like after blocking somebody who commented.
+    setGiven(fresh.comments);
+    setComments(fresh.comments);
+  }
   const start = post.startSecond;
   const length = post.clipSeconds;
   const mine = me?.id === post.userId;
@@ -226,6 +233,7 @@ function ClipSlide({
     const form = event.currentTarget;
     const body = String(new FormData(form).get("body") ?? "").trim();
     if (!body) return;
+    setError("");
     const res = await fetch(`/api/posts/${post.id}/comments`, {
       method: "POST",
       headers: { "content-type": "application/json" },
@@ -245,7 +253,7 @@ function ClipSlide({
       ];
       setComments(list);
       touch(post.id, { liked, likeCount: likes, comments: list });
-    }
+    } else setError((await res.json().catch(() => null))?.error ?? "Could not send. Try again.");
   }
 
   return (
@@ -315,7 +323,7 @@ function ClipSlide({
           )}
           {me && !mine ? <SaveForLater kind="post" id={post.id} saved={post.saved} size={26} /> : null}
           {me && !mine ? (
-            <ReportButton kind="post" id={post.id} className="rail-quiet">
+            <ReportButton kind="post" id={post.id} who={post.author} className="rail-quiet">
               <Flag size={19} aria-hidden />
             </ReportButton>
           ) : null}
@@ -344,7 +352,7 @@ function ClipSlide({
           {comments.map((row) => (
             <p key={row.id} className="text-sm">
               <NameLink profile={row.author} /> {row.body}
-              {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} className="say-report" /> : null}
+              {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} who={row.author} className="say-report" /> : null}
             </p>
           ))}
           {me && (
@@ -353,6 +361,7 @@ function ClipSlide({
               <button className="btn btn-yellow">send</button>
             </form>
           )}
+          <ErrorNote>{error}</ErrorNote>
         </div>
       )}
     </section>

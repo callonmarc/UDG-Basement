@@ -3,6 +3,7 @@ import { bad, int, json, readBody, str } from "../../../lib/http";
 import { mediaUrl } from "../../../lib/media";
 import { createListing } from "../../../lib/queries";
 import { FEATURE_SLOTS, type FeatureSlot } from "../../../lib/types";
+import { refuseWords } from "../../../lib/words";
 
 function slotOf(value: unknown): FeatureSlot {
   return FEATURE_SLOTS.includes(value as FeatureSlot) ? (value as FeatureSlot) : "verse";
@@ -32,6 +33,10 @@ export async function POST(request: Request) {
     const who = side === "need" ? "Need" : "Offering";
     title = title || (slot === "adlibs" ? `${who} adlibs` : `${who} a ${slot}`);
   }
+  const description = str(body.description, 800);
+  const mood = str(body.mood, 24);
+  const refused = refuseWords(title, description, mood);
+  if (refused) return bad(refused);
   const dollars = int(body.price, 0);
   const bpm = int(body.bpm, 0);
   await createListing({
@@ -40,13 +45,13 @@ export async function POST(request: Request) {
     kind,
     title,
     project,
-    description: str(body.description, 800),
+    description,
     genre,
     priceCents: dollars > 0 ? Math.max(100, dollars * 100) : null,
     bpm: bpm >= 40 && bpm <= 240 ? bpm : null,
     musicalKey: str(body.musicalKey, 8) || null,
     licenseType: dollars > 0 ? "lease" : "free",
-    mood: str(body.mood, 24),
+    mood,
     previewUrl,
     fileUrl,
     previewStart,

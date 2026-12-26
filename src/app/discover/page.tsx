@@ -7,7 +7,7 @@ import { pageViewer } from "@/lib/session";
 export default async function DiscoverPage() {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const people = await listProfiles(stage);
+  const people = await listProfiles(stage, viewer.profile?.id ?? null);
   return (
     <>
       <TopBar title="search" subtitle="people who actually signed up." />

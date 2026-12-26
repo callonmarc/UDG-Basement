@@ -7,7 +7,7 @@ export const metadata: Metadata = { title: "Terms · UDG Basement" };
 export default function TermsPage() {
   return (
     <>
-      <TopBar title="terms" subtitle="the rules for using UDG. last changed december 24, 2026." />
+      <TopBar title="terms" subtitle="the rules for using UDG. last changed december 26, 2026." />
       <div className="paper">
         <p>By making an account or using UDG Basement you agree to this. If you don&apos;t, don&apos;t use it.</p>
 
@@ -39,7 +39,8 @@ export default function TermsPage() {
           <li>spam, fake likes, or try to break into accounts or the app</li>
           <li>anything that&apos;s against the law</li>
         </ul>
-        <p>We can take things down or shut off an account that does any of this. If you see it, hit report on it.</p>
+        <p>We can take things down or shut off an account that does any of this. If you see it, hit report on it. You can also block anybody from the dots on their page.</p>
+        <p>The app checks what you write for slurs and threats and won&apos;t send it if it finds one. That goes for messages too.</p>
 
         <h2>that&apos;s my song</h2>
         <p>

@@ -400,7 +400,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
                   {item.clipCount} {item.clipCount === 1 ? "clip" : "clips"} on it
                 </Link>
               ) : null}
-              {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : me ? <ReportButton kind="listing" id={item.id} className="row-link" /> : null}
+              {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : me ? <ReportButton kind="listing" id={item.id} who={item.author} className="row-link" /> : null}
             </div>
           )}
           {grab || item.downloads ? (

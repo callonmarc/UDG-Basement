@@ -152,7 +152,7 @@ export function ChatBubble({
               </span>
             </Link>
           ) : null}
-          {(message.kind === "beat" || message.kind === "clip") && !shared ? <i>this {message.kind} was deleted</i> : null}
+          {(message.kind === "beat" || message.kind === "clip") && !shared ? <i>this {message.kind} isn&apos;t up anymore</i> : null}
         </div>
         {message.reactions.length ? (
           <button type="button" className="chat-reacts" onClick={onMenu} aria-label="Reactions">

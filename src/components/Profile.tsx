@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { ArrowRight, Drum, Ellipsis, Handshake, MapPin, MessageCircle, Settings, ShieldCheck } from "lucide-react";
+import { ArrowRight, Drum, Handshake, MapPin, MessageCircle, Settings, ShieldCheck } from "lucide-react";
 import { coverStyle } from "./Cover";
 import { Roll } from "./Roll";
-import { ReportButton } from "./Report";
+import { BlockButton, PersonMenu } from "./Block";
 import { ShareButton } from "./ShareButton";
 import { SocialLogo, socialColor } from "./SocialLogo";
 import { Avatar } from "./ui";
@@ -24,6 +24,7 @@ export function ProfileHeader({
   posts,
   isAdmin = false,
   reports = 0,
+  blocked = false,
 }: {
   user: Profile;
   me: Profile | null;
@@ -33,6 +34,8 @@ export function ProfileHeader({
   isAdmin?: boolean;
   /** Waiting on the admin. */
   reports?: number;
+  /** You blocked them. */
+  blocked?: boolean;
 }) {
   const router = useRouter();
   const mine = me?.id === user.id;
@@ -99,15 +102,17 @@ export function ProfileHeader({
             </Link>
           ) : null}
           <ShareButton path={`/profile/${user.username}`} title={`${user.displayName} on UDG`} className="you-round" />
-          {me && !mine ? (
-            <ReportButton kind="person" id={user.id} className="you-round">
-              <Ellipsis size={18} aria-hidden />
-            </ReportButton>
+          {me && !mine && !blocked ? (
+            <PersonMenu id={user.id} who={user} />
           ) : null}
           {mine ? (
             <Link href="/setup" className="btn btn-ghost">
               <Settings size={16} /> settings
             </Link>
+          ) : me && blocked ? (
+            <BlockButton who={user} on={false} className="btn btn-ghost">
+              unblock
+            </BlockButton>
           ) : me ? (
             <button ref={followButton} onClick={follow} className={`btn ${following ? "btn-ghost" : "btn-yellow"}`}>
               {following ? "following" : "follow"}
@@ -170,7 +175,8 @@ export function ProfileHeader({
         </div>
       ) : null}
 
-      {!mine && me ? (
+      {blocked ? <p className="muted mt-4 text-sm">you blocked {user.displayName}. you don&apos;t see each other&apos;s stuff.</p> : null}
+      {!mine && me && !blocked ? (
         <>
           <div className="you-actions">
             <Link href={`/messages/${user.username}`}>
