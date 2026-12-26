@@ -9,13 +9,13 @@ import type { AdminReport, ContactTopic, ReportKind, ReportReason } from "./type
 type Target = { owner_id: string; text: string; media: string | null; link: string };
 
 const postLink = `case when p.kind = 'triller' then '/clips?at=' || p.id else '/profile/' || w.username end`;
-const listingLink = `case when l.kind = 'beat' then '/beats?at=' else '/features?at=' end || l.id`;
+const listingLink = `case l.kind when 'beat' then '/beats?at=' when 'song' then '/songs/' else '/features?at=' end || l.id`;
 
 /** What each thing said and whose it is. A message can only be found by the two people in that chat. */
 const FIND: Record<ReportKind, string> = {
   post: `select p.user_id as owner_id, p.body as text, p.clip_url as media, ${postLink} as link from posts p join profiles w on w.id = p.user_id where p.id = $1`,
   comment: `select c.user_id as owner_id, c.body as text, null as media, ${postLink} as link from post_comments c join posts p on p.id = c.post_id join profiles w on w.id = p.user_id where c.id = $1`,
-  listing: `select l.user_id as owner_id, l.title || case when l.description <> '' then ': ' || l.description else '' end as text, null as media, ${listingLink} as link from listings l where l.id = $1`,
+  listing: `select l.user_id as owner_id, l.title || case when l.description <> '' then ': ' || l.description else '' end as text, case when l.kind = 'song' then l.file_url end as media, ${listingLink} as link from listings l where l.id = $1`,
   beat_note: `select c.user_id as owner_id, c.body as text, null as media, ${listingLink} as link from listing_comments c join listings l on l.id = c.listing_id where c.id = $1`,
   feedback: `select t.user_id as owner_id, t.title as text, t.audio_url as media, '/feedback' as link from feedback_tracks t where t.id = $1`,
   track_note: `select c.user_id as owner_id, c.body as text, null as media, '/feedback' as link from track_comments c where c.id = $1`,

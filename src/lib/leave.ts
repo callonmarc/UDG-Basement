@@ -13,6 +13,7 @@ const FILES = [
   ["posts", "cover_url", "user_id"],
   ["listings", "file_url", "user_id"],
   ["listings", "preview_url", "user_id"],
+  ["listings", "cover_url", "user_id"],
   ["feedback_tracks", "audio_url", "user_id"],
   ["feedback_tracks", "second_url", "user_id"],
   ["shows", "flyer_url", "user_id"],

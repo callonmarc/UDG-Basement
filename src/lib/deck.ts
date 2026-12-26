@@ -70,7 +70,11 @@ async function record(part: Part): Promise<Reel | null> {
   }
 }
 
+/** A whole song held in memory is too much for a phone. It just plays without the tricks. */
+const LONGEST = 60;
+
 function load(part: Part): Promise<Reel | null> {
+  if (part.length > LONGEST) return Promise.resolve(null);
   const have = covers(reels.get(part.src), part);
   if (have) return Promise.resolve(have);
   const key = `${part.src} ${part.from} ${part.length}`;

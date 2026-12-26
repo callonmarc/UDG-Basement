@@ -1,4 +1,5 @@
 import { sql } from "./db";
+import { listingPath } from "./format";
 import { notify } from "./push";
 import { rateLimitStore } from "./rate-limit";
 import { NEWS_KINDS, type NewsKind, type Profile } from "./types";
@@ -97,7 +98,7 @@ export async function tellListingNote(listingId: string, from: Profile, text: st
     kind: "comments",
     title: `${from.displayName} on ${rows[0].title}`,
     body: text,
-    url: `/${rows[0].kind === "beat" ? "beats" : "features"}?at=${listingId}`,
+    url: listingPath(rows[0].kind, listingId),
   });
 }
 

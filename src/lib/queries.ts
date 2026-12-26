@@ -11,6 +11,7 @@ import type {
   Inquiry,
   InquiryMessage,
   InquiryStatus,
+  ListingKind,
   Listing,
   MissingPreview,
   PayoutMethod,
@@ -305,6 +306,7 @@ type PostRow = ProfileRow & {
   clip_seconds?: number | null;
   song?: string | null;
   listing_id?: string | null;
+  listing_kind?: ListingKind | null;
   post_created: Date | string;
   like_count: string | number;
   comment_count: string | number;
@@ -326,7 +328,7 @@ export async function listPosts(
   only: { id?: string; savedBy?: string } = {},
 ): Promise<Post[]> {
   const rows = await sql<PostRow>(
-    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.start_second, p.clip_seconds, p.song, p.listing_id, p.cover_url, p.created_at as post_created,
+    `select p.id as post_id, p.user_id, p.body, p.kind, p.clip_url, p.start_second, p.clip_seconds, p.song, p.listing_id, p.cover_url, (select b.kind from listings b where b.id = p.listing_id) as listing_kind, p.created_at as post_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
       (select count(*) from post_likes l where l.post_id = p.id) as like_count,
@@ -359,6 +361,7 @@ export async function listPosts(
     clipSeconds: row.clip_seconds == null ? null : Number(row.clip_seconds),
     song: row.song ?? "",
     beatId: row.listing_id ?? null,
+    beatKind: row.listing_kind ?? null,
     createdAt: iso(row.post_created),
     likeCount: Number(row.like_count),
     commentCount: Number(row.comment_count),
@@ -419,7 +422,7 @@ export async function createPost(input: {
 }): Promise<{ userId: string; title: string } | null> {
   const beat = input.beatId
     ? await sql<{ user_id: string; title: string }>(
-        `select user_id, title from listings where id = $1 and kind = 'beat' and (stage = $2 or stage = 'seed') and ${apart("listings.user_id", "$3")}`,
+        `select user_id, title from listings where id = $1 and (kind = 'beat' or (kind = 'song' and user_id = $3)) and (stage = $2 or stage = 'seed') and ${apart("listings.user_id", "$3")}`,
         [input.beatId, input.stage, input.userId],
       )
     : [];
@@ -518,7 +521,7 @@ export async function isFollowing(followerId: string, targetId: string): Promise
 type ListingRow = ProfileRow & {
   listing_id: string;
   user_id: string;
-  kind: "feature" | "beat";
+  kind: ListingKind;
   title: string;
   project: string;
   description: string;
@@ -536,6 +539,7 @@ type ListingRow = ProfileRow & {
   listing_created: Date | string;
   request_id: string | null;
   request_status: InquiryStatus | null;
+  cover_url?: string | null;
   clip_count?: string | number | null;
   downloads?: string | number | null;
   saved?: boolean | null;
@@ -568,6 +572,8 @@ function mapListing(row: ListingRow, viewerId: string | null): Listing {
     fileUrl: locked ? null : row.file_url,
     previewStart: Number(row.preview_start) || 0,
     clipSeconds: Number(row.clip_seconds) || 20,
+    coverUrl: row.cover_url ?? "",
+    canDownload: row.kind === "song" && row.license_type === "free",
     availability: row.availability,
     createdAt: iso(row.listing_created),
     author: inquired ? author : visibleProfile(author, viewerId),
@@ -584,14 +590,14 @@ function mapListing(row: ListingRow, viewerId: string | null): Listing {
 
 export async function listListings(
   stage: string,
-  kind: "feature" | "beat",
+  kind: ListingKind,
   viewerId: string | null,
   savedOnly = false,
 ): Promise<Listing[]> {
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
       l.price_cents, l.bpm, l.musical_key, l.license_type, l.mood, l.preview_url, l.file_url,
-      l.preview_start, l.clip_seconds, l.availability,
+      l.preview_start, l.clip_seconds, l.cover_url as cover_url, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -616,7 +622,7 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
   const rows = await sql<ListingRow>(
     `select l.id as listing_id, l.user_id, l.kind, l.title, l.project, l.description, l.genre,
       l.price_cents, l.bpm, l.musical_key, l.license_type, l.mood, l.preview_url, l.file_url,
-      l.preview_start, l.clip_seconds, l.availability,
+      l.preview_start, l.clip_seconds, l.cover_url as cover_url, l.availability,
       l.created_at as listing_created,
       pr.id, pr.identity_sub, pr.stage, pr.username, pr.display_name, pr.role, pr.bio, pr.location,
       pr.genres, pr.avatar_hue, pr.avatar_url, pr.payout_method, pr.payout_handle, pr.instagram, pr.tiktok, pr.youtube, pr.soundcloud, pr.x_url, pr.created_at,
@@ -637,7 +643,7 @@ export async function getListing(id: string, viewerId: string | null): Promise<L
 export async function createListing(input: {
   userId: string;
   stage: string;
-  kind: "feature" | "beat";
+  kind: ListingKind;
   title: string;
   project: string;
   description: string;
@@ -651,13 +657,15 @@ export async function createListing(input: {
   fileUrl: string | null;
   previewStart: number;
   clipSeconds: number;
+  coverUrl?: string | null;
   availability: string;
-}): Promise<void> {
+}): Promise<string> {
+  const id = randomUUID();
   await sql(
-    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, mood, preview_url, availability, file_url, preview_start, clip_seconds)
-     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)`,
+    `insert into listings (id, user_id, stage, kind, title, project, description, genre, price_cents, bpm, musical_key, license_type, mood, preview_url, availability, file_url, preview_start, clip_seconds, cover_url)
+     values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)`,
     [
-      randomUUID(),
+      id,
       input.userId,
       input.stage,
       input.kind,
@@ -674,9 +682,11 @@ export async function createListing(input: {
       input.availability,
       input.fileUrl,
       Math.max(0, input.previewStart),
-      input.clipSeconds === 30 ? 30 : 20,
+      input.kind === "song" ? input.clipSeconds : input.clipSeconds === 30 ? 30 : 20,
+      input.coverUrl || null,
     ],
   );
+  return id;
 }
 
 /** Gives back the files it was using. */
@@ -684,8 +694,8 @@ export async function deleteListing(id: string, userId: string, admin = false): 
   const row = await sql<{ user_id: string }>(`select user_id from listings where id = $1`, [id]);
   if (!row[0]) throw new Error("That's gone.");
   if (!admin && row[0].user_id !== userId) throw new Error("That's not yours.");
-  const gone = await sql<{ file_url: string | null; preview_url: string | null }>(`delete from listings where id = $1 returning file_url, preview_url`, [id]);
-  return gone.flatMap((row) => [row.file_url, row.preview_url]).filter((url): url is string => Boolean(url));
+  const gone = await sql<{ file_url: string | null; preview_url: string | null; cover_url: string | null }>(`delete from listings where id = $1 returning file_url, preview_url, cover_url`, [id]);
+  return gone.flatMap((row) => [row.file_url, row.preview_url, row.cover_url]).filter((url): url is string => Boolean(url));
 }
 
 export async function listMissingPreviews(userId: string, admin: boolean): Promise<MissingPreview[]> {
@@ -726,7 +736,7 @@ export async function countDownload(listingId: string, userId: string): Promise<
 export type InquiryNews = { userId: string; listingTitle: string };
 
 export async function createInquiry(listingId: string, buyerId: string, note: string): Promise<InquiryNews | null> {
-  const listing = await sql<{ user_id: string; title: string }>(`select user_id, title from listings where id = $1`, [listingId]);
+  const listing = await sql<{ user_id: string; title: string }>(`select user_id, title from listings where id = $1 and kind <> 'song'`, [listingId]);
   if (!listing[0]) throw new Error("Listing is gone.");
   if (listing[0].user_id === buyerId) throw new Error("That's your own listing.");
   await refuseBlocked(listing[0].user_id, buyerId);
@@ -786,7 +796,7 @@ export async function listInquiries(userId: string): Promise<Inquiry[]> {
       inquiry_id: string;
       listing_id: string;
       listing_title: string;
-      listing_kind: "feature" | "beat";
+      listing_kind: ListingKind;
       price_cents: number | null;
       has_file: boolean;
       buyer_id: string;

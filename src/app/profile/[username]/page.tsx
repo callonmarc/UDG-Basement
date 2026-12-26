@@ -33,8 +33,9 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
   const mine = me === user.id;
   const block = me && !mine ? await blockBetween(me, user.id) : null;
   if (block === "them") notFound();
-  const [following, posts, features, beats, saved, reports] = await Promise.all([
+  const [following, songs, posts, features, beats, saved, reports] = await Promise.all([
     me ? isFollowing(me, user.id) : false,
+    listListings(stage, "song", me).then((items) => items.filter((item) => item.userId === user.id)),
     listPosts(stage, me, user.username),
     listListings(stage, "feature", me).then((items) => items.filter((item) => item.userId === user.id)),
     listListings(stage, "beat", me).then((items) => attachListingComments(items.filter((item) => item.userId === user.id), me)),
@@ -55,17 +56,18 @@ export default async function ProfilePage({ params }: { params: Promise<{ userna
         blocked={block === "me"}
         posts={posts.length >= POST_LIMIT ? `${POST_LIMIT}+` : String(posts.length)}
       />
-      {block ? null : <ProfileTabs key={user.id} user={user} me={viewer.profile} posts={posts} clips={posts.filter(isClip)} beats={beats} features={features} saved={saved} />}
+      {block ? null : <ProfileTabs key={user.id} user={user} me={viewer.profile} songs={songs} posts={posts} clips={posts.filter(isClip)} beats={beats} features={features} saved={saved} />}
       <CoverBackfill clips={bare.map((post) => ({ id: post.id, url: post.clipUrl ?? "", at: post.startSecond + 0.5 }))} />
     </>
   );
 }
 
 async function savedBy(stage: string, id: string) {
-  const [posts, beats, features] = await Promise.all([
+  const [posts, songs, beats, features] = await Promise.all([
     listPosts(stage, id, undefined, undefined, false, undefined, { savedBy: id }),
+    listListings(stage, "song", id, true),
     listListings(stage, "beat", id, true).then((items) => attachListingComments(items, id)),
     listListings(stage, "feature", id, true),
   ]);
-  return { posts, listings: [...beats, ...features] };
+  return { posts, listings: [...songs, ...beats, ...features] };
 }

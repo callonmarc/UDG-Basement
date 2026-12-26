@@ -172,6 +172,32 @@ async function beatCard(id: string, mark: string) {
   );
 }
 
+async function songCard(id: string, mark: string) {
+  const item = await getListing(id, null);
+  if (item?.kind !== "song") return null;
+  const [art, face] = await Promise.all([picture(item.coverUrl, 400, 400), picture(item.author.avatarUrl, 160, 160)]);
+  const title = short(item.title, 60);
+  return (
+    <Card mark={mark}>
+      <div style={{ display: "flex", alignItems: "center", gap: 48 }}>
+        {art ? <img src={art} alt="" width={360} height={360} style={{ borderRadius: 24, objectFit: "cover" }} /> : null}
+        <div style={{ display: "flex", flexDirection: "column", width: art ? 670 : 1080 }}>
+          <Words size={fit(title, art ? [[12, 84], [28, 64], [60, 48]] : [[16, 116], [32, 88], [60, 66]])} room={art ? 670 : 1080}>{title}</Words>
+          <div style={{ ...line, marginTop: 26 }}>
+            <Face profile={item.author} src={face} size={64} />
+            {short(item.author.displayName, 24)}
+          </div>
+        </div>
+      </div>
+      {art ? null : (
+        <div style={{ display: "flex", marginTop: 34 }}>
+          <Wave seed={item.id} width={1080} height={130} />
+        </div>
+      )}
+    </Card>
+  );
+}
+
 async function personCard(username: string, mark: string) {
   const user = await findProfileByUsername(username, STAGE);
   if (!user) return null;
@@ -230,7 +256,7 @@ export async function GET(request: Request) {
   const mark = await logo;
   let image: ArrayBuffer;
   try {
-    const card = id("clip") ? await clipCard(id("clip"), mark) : id("beat") ? await beatCard(id("beat"), mark) : id("person") ? await personCard(id("person"), mark) : ask.has("producers") ? producersCard(mark) : null;
+    const card = id("clip") ? await clipCard(id("clip"), mark) : id("beat") ? await beatCard(id("beat"), mark) : id("song") ? await songCard(id("song"), mark) : id("person") ? await personCard(id("person"), mark) : ask.has("producers") ? producersCard(mark) : null;
     image = await draw(card ?? plainCard(mark));
   } catch (error) {
     console.error("preview picture failed", error instanceof Error ? error.message : error);

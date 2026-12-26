@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 const TABS = [
   ["/beats", "beats"],
   ["/features", "features"],
+  ["/songs", "songs"],
 ] as const;
 
 /** The page's title doubles as the way to the other side. */

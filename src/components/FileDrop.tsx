@@ -35,7 +35,7 @@ export function FileDrop({
   onPick?: (file: File) => void;
   hint?: string;
   preview?: boolean;
-  previewShape?: "avatar" | "wide";
+  previewShape?: "avatar" | "wide" | "square";
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -90,7 +90,7 @@ export function FileDrop({
       )}
       {preview && kind === "audio" && value && <audio src={value} controls preload="metadata" className="media-preview" />}
       {preview && kind === "image" && value && (
-        <img src={value} alt="" className={previewShape === "wide" ? "banner-preview" : "avatar-preview"} />
+        <img src={value} alt="" className={previewShape === "wide" ? "banner-preview" : previewShape === "square" ? "square-preview" : "avatar-preview"} />
       )}
       <ErrorNote>{error}</ErrorNote>
     </div>

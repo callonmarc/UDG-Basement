@@ -156,7 +156,7 @@ function songSpot(takes: Take[], index: number, tied: boolean) {
   return lead + clipTimeAt(takes, index);
 }
 
-export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]; /** The beat someone came here to record on. */ hopOn?: Listing }) {
+export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Listing[]; /** Your own. */ songs: Listing[]; /** The song or beat someone came here to record on. */ hopOn?: Listing }) {
   const router = useRouter();
   const liveRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -1682,7 +1682,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
           startSecond: 0,
           clipSeconds: Math.max(1, Math.ceil(clipLength)),
           song: songName,
-          beatId: songUrl && songOn ? (beats.find((item) => (item.fileUrl || item.previewUrl) === songUrl)?.id ?? "") : "",
+          beatId: songUrl && songOn ? ([...songs, ...beats].find((item) => (item.fileUrl || item.previewUrl) === songUrl)?.id ?? "") : "",
         }),
       });
       const payload = await res.json();
@@ -2028,6 +2028,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
         {toast}
         {songsOpen && (
           <SongSheet
+            songs={songs}
             beats={withSong}
             songUrl={songUrl}
             songName={songName}
@@ -2665,6 +2666,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
       )}
       {songsOpen && (live || phase === "edit") && (
         <SongSheet
+          songs={songs}
           beats={withSong}
           songUrl={songUrl}
           songName={songName}
@@ -2743,6 +2745,7 @@ export function ClipStudio({ me, beats, hopOn }: { me: Profile; beats: Listing[]
 }
 
 function SongSheet({
+  songs,
   beats,
   songUrl,
   songName,
@@ -2757,6 +2760,7 @@ function SongSheet({
   onMax,
   film,
 }: {
+  songs: Listing[];
   beats: Listing[];
   songUrl: string;
   songName: string;
@@ -2805,28 +2809,12 @@ function SongSheet({
           done
         </button>
       </div>
-      {beats.length > 0 && (
-        <div className="studio-songs">
-          {beats.slice(0, 16).map((item) => {
-            const url = item.fileUrl || item.previewUrl || "";
-            return (
-              <button
-                type="button"
-                key={item.id}
-                className={songUrl === url ? "on" : ""}
-                onClick={() => onPick(url, item.title, item.bpm)}
-              >
-                {item.title}
-              </button>
-            );
-          })}
-        </div>
-      )}
+      <SongPicks name="your songs" items={songs} songUrl={songUrl} onPick={onPick} />
       <FileDrop
         kind="audio"
-        label="your song"
-        hint="mp3 / wav / m4a"
-        value={songUrl}
+        label="use a file"
+        hint="it only goes in this clip. the song doesn't get posted"
+        value={[...songs, ...beats].some((item) => (item.fileUrl || item.previewUrl) === songUrl) ? "" : songUrl}
         preview={false}
         onChange={(url, name) => {
           if (url) onPick(url, (name || "song").replace(/\.[^.]+$/, ""));
@@ -2885,6 +2873,26 @@ function SongSheet({
           film without a song
         </button>
       ) : null}
+      <SongPicks name="beats" items={beats.slice(0, 16)} songUrl={songUrl} onPick={onPick} />
+    </div>
+  );
+}
+
+function SongPicks({ name, items, songUrl, onPick }: { name: string; items: Listing[]; songUrl: string; onPick: (url: string, name: string, bpm?: number | null) => void }) {
+  if (!items.length) return null;
+  return (
+    <div className="studio-picks">
+      <p className="muted">{name}</p>
+      <div className="studio-songs">
+        {items.map((item) => {
+          const url = item.fileUrl || item.previewUrl || "";
+          return (
+            <button type="button" key={item.id} className={songUrl === url ? "on" : ""} onClick={() => onPick(url, item.title, item.bpm)}>
+              {item.title}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }

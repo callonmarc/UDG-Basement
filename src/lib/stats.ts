@@ -1,9 +1,13 @@
 import { sql } from "./db";
+import type { ListingKind } from "./types";
 
 export type BeatStats = {
   id: string;
   title: string;
+  kind: ListingKind;
   free: boolean;
+  /** A song that only plays here. */
+  playOnly: boolean;
   plays: number;
   /** In the last seven days. */
   week: number;
@@ -28,7 +32,7 @@ export async function addPlay(listingId: string, listenerSub: string | null): Pr
   await sql(
     `insert into beat_plays (listing_id, day, plays)
      select l.id, current_date, 1 from listings l join profiles p on p.id = l.user_id
-     where l.id = $1 and l.kind = 'beat' and p.identity_sub is distinct from $2
+     where l.id = $1 and l.kind in ('beat', 'song') and p.identity_sub is distinct from $2
      on conflict (listing_id, day) do update set plays = beat_plays.plays + 1`,
     [listingId, listenerSub],
   );
@@ -36,22 +40,24 @@ export async function addPlay(listingId: string, listenerSub: string | null): Pr
 
 /** Everything one person has up, or just one of them. */
 export async function beatStats(userId: string, only: string | null = null): Promise<BeatStats[]> {
-  const rows = await sql<{ id: string; title: string; price_cents: number | null; plays: string; week: string; downloads: string; sold: string; clips: string }>(
-    `select l.id, l.title, l.price_cents,
+  const rows = await sql<{ id: string; title: string; kind: ListingKind; license_type: string | null; price_cents: number | null; plays: string; week: string; downloads: string; sold: string; clips: string }>(
+    `select l.id, l.title, l.kind, l.license_type, l.price_cents,
        (select coalesce(sum(b.plays), 0) from beat_plays b where b.listing_id = l.id) as plays,
        (select coalesce(sum(b.plays), 0) from beat_plays b where b.listing_id = l.id and b.day > current_date - 7) as week,
        (select count(*) from beat_downloads d where d.listing_id = l.id) as downloads,
        (select count(*) from inquiries i where i.listing_id = l.id and l.price_cents > 0 and i.status in ('paid', 'delivered')) as sold,
        (select count(*) from posts p where p.listing_id = l.id) as clips
      from listings l
-     where l.user_id = $1 and l.kind = 'beat' and ($2::text is null or l.id = $2)
+     where l.user_id = $1 and l.kind in ('beat', 'song') and ($2::text is null or l.id = $2)
      order by l.created_at desc`,
     [userId, only],
   );
   return rows.map((row) => ({
     id: row.id,
     title: row.title,
+    kind: row.kind,
     free: row.price_cents === null,
+    playOnly: row.kind === "song" && row.license_type !== "free",
     plays: Number(row.plays),
     week: Number(row.week),
     downloads: Number(row.downloads),

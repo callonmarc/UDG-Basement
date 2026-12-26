@@ -12,6 +12,8 @@ export default async function StatsPage() {
   const viewer = await pageViewer();
   if (!viewer.profile || viewer.needsSetup) redirect(viewer.signedIn ? "/setup" : "/login");
   const beats = await beatStats(viewer.profile.id);
+  const music = beats.some((beat) => beat.kind === "song");
+  const title = music ? "your music" : "your beats";
   const sum = (name: "plays" | "week" | "downloads" | "sold" | "clips") => beats.reduce((all, beat) => all + beat[name], 0);
   if (beats.length === 0) {
     return (
@@ -28,7 +30,7 @@ export default async function StatsPage() {
   }
   return (
     <>
-      <TopBar title="your beats" subtitle="who's playing them, and who has them." />
+      <TopBar title={title} subtitle="who's playing them, and who has them." />
       <StatLine plays={sum("plays")} week={sum("week")} downloads={sum("downloads")} sold={sum("sold")} clips={sum("clips")} />
       <div className="track-rows">
         {beats.map((beat) => (
@@ -41,7 +43,7 @@ export default async function StatsPage() {
                   </Link>
                 </h3>
                 <p className="row-facts">
-                  <span>{beat.free ? countOf(beat.downloads, "download") : `${beat.sold} sold`}</span>
+                  <span>{beat.playOnly ? "song" : beat.free ? countOf(beat.downloads, "download") : `${beat.sold} sold`}</span>
                   {beat.free || !beat.downloads ? null : <span>{countOf(beat.downloads, "download")}</span>}
                   {beat.clips ? <span>{countOf(beat.clips, "clip")}</span> : null}
                 </p>

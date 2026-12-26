@@ -6,6 +6,7 @@ import { ShareButton } from "@/components/ShareButton";
 import { StatLine } from "@/components/StatLine";
 import { Ago, Avatar } from "@/components/ui";
 import { pageViewer } from "@/lib/session";
+import { listingPath } from "@/lib/format";
 import { beatStats, whoHas } from "@/lib/stats";
 
 export const metadata: Metadata = { title: "Your beat · UDG Basement" };
@@ -18,10 +19,10 @@ export default async function BeatStatsPage({ params }: { params: Promise<{ id: 
   if (!beat) notFound();
   return (
     <>
-      <TopBar title={beat.title} subtitle={beat.free ? "free to download." : "for sale."} />
+      <TopBar title={beat.title} subtitle={beat.playOnly ? "only plays on here." : beat.free ? "free to download." : "for sale."} />
       <StatLine plays={beat.plays} week={beat.week} downloads={beat.downloads} sold={beat.sold} clips={beat.clips} />
       <div className="row-acts mb-5">
-        <Link href={`/beats?at=${beat.id}`} className="row-link">
+        <Link href={listingPath(beat.kind, beat.id)} className="row-link">
           see it
         </Link>
         {beat.clips ? (
@@ -29,10 +30,10 @@ export default async function BeatStatsPage({ params }: { params: Promise<{ id: 
             clips
           </Link>
         ) : null}
-        <ShareButton path={`/beats?at=${beat.id}`} title={`${beat.title} on UDG`} label="share" className="row-link gap-2" />
+        <ShareButton path={listingPath(beat.kind, beat.id)} title={`${beat.title} on UDG`} label="share" className="row-link gap-2" />
       </div>
-      <h2 className="mb-2 text-lg font-bold">who has it</h2>
-      {people.length === 0 ? (
+      {beat.playOnly && !people.length ? null : <h2 className="mb-2 text-lg font-bold">who has it</h2>}
+      {beat.playOnly && !people.length ? null : people.length === 0 ? (
         <p className="muted text-sm">{beat.free ? "nobody yet. everybody who downloads it shows up here." : "nobody yet. everybody you mark paid shows up here."}</p>
       ) : (
         <ul className="holders">

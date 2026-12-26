@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { apart, blockBetween } from "./blocks";
 import { sql } from "./db";
 import { rateLimitStore } from "./rate-limit";
-import { messageWords } from "./format";
-import type { ChatPerson, ChatView, Conversation, DirectMessage, MessageKind, Profile, SharedItem } from "./types";
+import { listingPath, messageWords } from "./format";
+import type { ChatPerson, ChatView, Conversation, DirectMessage, ListingKind, MessageKind, Profile, SharedItem } from "./types";
 
 type Person = Pick<Profile, "id" | "username" | "displayName" | "avatarHue" | "avatarUrl">;
 
@@ -103,7 +103,7 @@ type MessageRow = {
   reactions: { emoji: string; user_id: string }[] | null;
   listing_id: string | null;
   listing_title: string;
-  listing_kind: string;
+  listing_kind: ListingKind;
   listing_price: number | null;
   listing_preview: string | null;
   listing_file: string | null;
@@ -124,9 +124,10 @@ function sharedItem(row: MessageRow): SharedItem | null {
     // A beat that costs money only ever travels as its preview.
     const full = price ? null : row.listing_file;
     return {
+      kind: row.listing_kind,
       title: row.listing_title,
       by: row.listing_by,
-      href: `/${row.listing_kind === "beat" ? "beats" : "features"}#listing-${row.listing_id}`,
+      href: row.listing_kind === "song" ? listingPath("song", row.listing_id) : `/${row.listing_kind === "beat" ? "beats" : "features"}#listing-${row.listing_id}`,
       url: row.listing_preview ?? full,
       start: row.listing_preview ? 0 : Number(row.listing_start) || 0,
       length: Number(row.listing_length) || 20,
@@ -135,6 +136,7 @@ function sharedItem(row: MessageRow): SharedItem | null {
   }
   if (row.post_id) {
     return {
+      kind: "clip",
       title: row.post_body === "clip" ? "" : row.post_body,
       by: row.post_by,
       href: `/clips?by=${row.post_username}&at=${row.post_id}`,
@@ -232,8 +234,10 @@ export async function sendDirectMessage(from: Profile, to: Person, message: NewM
   if (from.id === to.id) throw new Error("That's you.");
   await refuseChat(from.id, to.id);
   if (message.listingId) {
-    const rows = await sql(`select 1 from listings where id = $1 and (stage = $2 or stage = 'seed')`, [message.listingId, from.stage]);
-    if (!rows[0]) throw new Error("That beat is gone.");
+    const rows = await sql<{ kind: ListingKind }>(`select kind from listings where id = $1 and (stage = $2 or stage = 'seed')`, [message.listingId, from.stage]);
+    if (!rows[0]) throw new Error("That's gone.");
+    // So the chat list and the notification don't call a song a beat.
+    if (rows[0].kind === "song") message.body = "song";
   }
   if (message.postId) {
     const rows = await sql(

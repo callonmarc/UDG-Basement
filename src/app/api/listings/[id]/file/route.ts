@@ -12,7 +12,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
   const listing = await getListing(id, ctx.profile.id);
   if (!listing) return bad("That's gone.", 404);
   if (!listing.fileUrl) return bad("The seller hasn't unlocked this yet.", 403);
-  if (listing.kind === "beat" && listing.priceCents === null && listing.userId !== ctx.profile.id) {
+  const mine = listing.userId === ctx.profile.id;
+  if (listing.kind === "song" && !listing.canDownload && !mine) return bad("This one only plays here.", 403);
+  if (listing.kind !== "feature" && listing.priceCents === null && !mine) {
     after(async () => {
       if (await countDownload(id, ctx.profile.id)) await tellDownload(listing, ctx.profile);
     });
