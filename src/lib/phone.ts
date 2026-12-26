@@ -4,6 +4,8 @@ export type Phone = {
   tablet: boolean;
   /** The app whose built-in browser this is. Those can't add anything to a home screen. */
   inside: string;
+  /** A button can open the real browser from here. Instagram and the rest of Meta's apps on iPhone ignore those links. */
+  canLeave: boolean;
   browser: "safari" | "chrome" | "samsung" | "firefox" | "other";
   /** Safari moved its buttons in 26. */
   version: number;
@@ -43,5 +45,13 @@ export function readPhone(agent: string, touch = false): Phone {
           : /Chrome\//.test(agent) && !/EdgA|OPR\//.test(agent)
             ? "chrome"
             : "other";
-  return { os, tablet, inside: app || (hidden ? "this app" : ""), browser, version: Number(agent.match(/Version\/(\d+)/)?.[1]) || 0 };
+  const inside = app || (hidden ? "this app" : "");
+  // The link that opens Safari came with iOS 17.
+  const canLeave = os === "android" || (os === "ios" && !["Instagram", "Threads", "Facebook"].includes(inside) && Number(agent.match(/OS (\d+)_/)?.[1]) >= 17);
+  return { os, tablet, inside, canLeave, browser, version: Number(agent.match(/Version\/(\d+)/)?.[1]) || 0 };
+}
+
+/** Opens the same page in the phone's real browser. Only some apps let it through. */
+export function leaveLink(os: Phone["os"], host: string, path: string): string {
+  return os === "android" ? `intent://${host}${path}#Intent;scheme=https;package=com.android.chrome;end` : `x-safari-https://${host}${path}`;
 }

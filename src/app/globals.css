@@ -361,7 +361,10 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .install-bar img { border-radius: 10px; }
 .install-bar p { display: grid; gap: .1rem; margin: 0; font-size: .92rem; line-height: 1.3; }
 .install-bar p span { font-size: .8rem; }
-.install-actions { display: flex; grid-column: 1 / -1; gap: .4rem; }
+.install-bar p span b { color: #fff; }
+.install-bar:has(.install-point) { grid-template-columns: auto 1fr auto; }
+.install-point { align-self: start; color: var(--yellow); }
+.install-actions { display: flex; flex-wrap: wrap; grid-column: 1 / -1; gap: .4rem; }
 @media (max-width: 767px) {
   .install-bar { display: grid; }
   .kbd-hint { display: none !important; }

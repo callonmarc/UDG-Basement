@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
-import { usedIt } from "@/lib/install";
 import { Download, Flag, Heart, MessageCircle, Music2, Send } from "lucide-react";
 import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { Roll } from "./Roll";
@@ -42,7 +41,6 @@ export function ClipFeed({
       (entries) => {
         const on = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
         if (on?.target.getAttribute("data-clip")) setActive(on.target.getAttribute("data-clip") ?? "");
-        if (on && on.target !== slides[0]) usedIt();
       },
       { root: rootEl, threshold: 0.65 },
     );

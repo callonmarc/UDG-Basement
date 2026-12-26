@@ -8,7 +8,6 @@ type PromptEvent = Event & {
 };
 
 const LATER_KEY = "udg-install-dismissed";
-const USED_KEY = "udg-used";
 const WAIT = 14 * 24 * 60 * 60 * 1000;
 
 let offer: PromptEvent | null = null;
@@ -46,14 +45,6 @@ function write(key: string, value: string) {
   }
 }
 
-/**
- * Call this once somebody has played or posted something. Nobody wants an app they haven't tried.
- * The question waits for the next page, so nothing jumps under their finger.
- */
-export function usedIt() {
-  if (read(USED_KEY) !== "1") write(USED_KEY, "1");
-}
-
 export function askLater() {
   write(LATER_KEY, String(Date.now()));
   tell();
@@ -65,7 +56,7 @@ export function isInstalled() {
 }
 
 function timeToAsk() {
-  return !added && !isInstalled() && read(USED_KEY) === "1" && Date.now() - (Number(read(LATER_KEY)) || 0) > WAIT;
+  return !added && !isInstalled() && Date.now() - (Number(read(LATER_KEY)) || 0) > WAIT;
 }
 
 /** True when it was added. */
