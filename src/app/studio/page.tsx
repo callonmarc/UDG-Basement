@@ -3,10 +3,13 @@ import { ClipStudio } from "@/components/ClipStudio";
 import { listListings } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
 
-export default async function StudioPage({ searchParams }: { searchParams: Promise<{ beat?: string }> }) {
+export default async function StudioPage({ searchParams }: { searchParams: Promise<{ beat?: string; song?: string }> }) {
   const viewer = await pageViewer();
   const stage = viewer.profile?.stage ?? "production";
-  const beats = viewer.profile ? await listListings(stage, "beat", viewer.profile.id) : [];
+  const me = viewer.profile?.id;
+  const [beats, songs] = me
+    ? await Promise.all([listListings(stage, "beat", me), listListings(stage, "song", me).then((items) => items.filter((item) => item.userId === me))])
+    : [[], []];
   if (!viewer.profile || viewer.needsSetup) {
     return (
       <div className="p-4">
@@ -16,7 +19,7 @@ export default async function StudioPage({ searchParams }: { searchParams: Promi
       </div>
     );
   }
-  const wanted = (await searchParams).beat;
-  const beat = beats.find((item) => item.id === wanted && (item.fileUrl || item.previewUrl));
-  return <ClipStudio key={beat?.id ?? ""} me={viewer.profile} beats={beats} hopOn={beat} />;
+  const { beat: beatId, song: songId } = await searchParams;
+  const pick = songs.find((item) => item.id === songId) ?? beats.find((item) => item.id === beatId && (item.fileUrl || item.previewUrl));
+  return <ClipStudio key={pick?.id ?? ""} me={viewer.profile} beats={beats} songs={songs} hopOn={pick} />;
 }

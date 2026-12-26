@@ -65,6 +65,8 @@ export type Post = {
   song: string;
   /** The beat it was made on, when it was one from here. */
   beatId: string | null;
+  /** What `beatId` is: somebody's beat, or the artist's own song. */
+  beatKind: ListingKind | null;
   createdAt: string;
   likeCount: number;
   commentCount: number;
@@ -85,10 +87,12 @@ export type Comment = {
   author: Profile;
 };
 
+export type ListingKind = "feature" | "beat" | "song";
+
 export type Listing = {
   id: string;
   userId: string;
-  kind: "feature" | "beat";
+  kind: ListingKind;
   title: string;
   project: string;
   description: string;
@@ -101,7 +105,12 @@ export type Listing = {
   previewUrl: string | null;
   fileUrl: string | null;
   previewStart: number;
+  /** How much of it plays. For a song that's all of it. */
   clipSeconds: number;
+  /** Only songs have one. */
+  coverUrl: string;
+  /** The artist said people can keep a copy. Beats go by their price. */
+  canDownload: boolean;
   availability: string;
   createdAt: string;
   author: Profile;
@@ -178,7 +187,7 @@ export type Inquiry = {
   id: string;
   listingId: string;
   listingTitle: string;
-  listingKind: "feature" | "beat";
+  listingKind: ListingKind;
   free: boolean;
   status: InquiryStatus;
   createdAt: string;
@@ -208,6 +217,7 @@ export type MessageKind = "text" | "image" | "video" | "audio" | "voice" | "beat
 
 /** A beat or clip somebody passed along. Only what the card in the chat needs. */
 export type SharedItem = {
+  kind: ListingKind | "clip";
   title: string;
   by: string;
   href: string;

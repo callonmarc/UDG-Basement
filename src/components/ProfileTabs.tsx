@@ -4,14 +4,16 @@ import Link from "next/link";
 import { useState } from "react";
 import { ClipTile } from "./ClipTile";
 import { ListingCard } from "./Marketplace";
+import { SongList, SongRow } from "./Songs";
 import { PostCard } from "./Social";
 import { isClip } from "@/lib/format";
 import type { Listing, Post, Profile } from "@/lib/types";
 
-const TABS = ["posts", "clips", "beats", "features"] as const;
+const TABS = ["songs", "posts", "clips", "beats", "features"] as const;
 type Tab = (typeof TABS)[number] | "saved";
 
 const START: Record<Tab, { none: string; go: string; href: string }> = {
+  songs: { none: "no songs yet", go: "drop one", href: "/songs?new" },
   posts: { none: "nothing posted yet", go: "say something", href: "/?new" },
   clips: { none: "no clips yet", go: "record one", href: "/studio" },
   beats: { none: "no beats up yet", go: "post a beat", href: "/beats?new" },
@@ -22,6 +24,7 @@ const START: Record<Tab, { none: string; go: string; href: string }> = {
 export function ProfileTabs({
   user,
   me,
+  songs,
   posts,
   clips,
   beats,
@@ -30,6 +33,7 @@ export function ProfileTabs({
 }: {
   user: Profile;
   me: Profile | null;
+  songs: Listing[];
   posts: Post[];
   clips: Post[];
   beats: Listing[];
@@ -37,10 +41,10 @@ export function ProfileTabs({
   /** Only on your own page. */
   saved: { posts: Post[]; listings: Listing[] } | null;
 }) {
-  const lists = { posts, clips, beats, features };
+  const lists = { songs, posts, clips, beats, features };
   const names: Tab[] = saved ? [...TABS, "saved"] : [...TABS];
   const count = (name: Tab) => (name === "saved" ? (saved ? saved.posts.length + saved.listings.length : 0) : lists[name].length);
-  const [tab, setTab] = useState<Tab>(() => TABS.find((name) => lists[name].length) ?? "posts");
+  const [tab, setTab] = useState<Tab>(() => TABS.find((name) => lists[name].length) ?? (user.role === "Artist" ? "songs" : "posts"));
   const mine = me?.id === user.id;
   const start = START[tab];
 
@@ -65,6 +69,8 @@ export function ProfileTabs({
         </div>
       ) : tab === "saved" ? (
         <Saved posts={saved?.posts ?? []} listings={saved?.listings ?? []} me={me} />
+      ) : tab === "songs" ? (
+        <SongList items={songs} />
       ) : tab === "clips" ? (
         <div className="clip-grid">
           {clips.map((post) => (
@@ -95,9 +101,7 @@ function Saved({ posts, listings, me }: { posts: Post[]; listings: Listing[]; me
     <div className="you-saved">
       {listings.length ? (
         <div className="track-rows">
-          {listings.map((item) => (
-            <ListingCard key={item.id} item={item} me={me} />
-          ))}
+          {listings.map((item) => (item.kind === "song" ? <SongRow key={item.id} item={item} /> : <ListingCard key={item.id} item={item} me={me} />))}
         </div>
       ) : null}
       {clips.length ? (

@@ -25,7 +25,7 @@ export function ClipFeed({
   /** "person" is one person's clips, opened from their page. */
   tab: "foryou" | "following" | "person";
   /** Set when these are all on one beat. */
-  beat?: { id: string; title: string };
+  beat?: { id: string; title: string; song: boolean };
 }) {
   const root = useRef<HTMLDivElement>(null);
   const [active, setActive] = useState(posts[0]?.id ?? "");
@@ -61,7 +61,7 @@ export function ClipFeed({
         </div>
         {beat ? (
           <p className="clip-on-beat">
-            on <Link href={`/beats#listing-${beat.id}`}>{beat.title}</Link>
+            on <Link href={beat.song ? `/songs/${beat.id}` : `/beats#listing-${beat.id}`}>{beat.title}</Link>
           </p>
         ) : null}
       </div>
@@ -293,7 +293,7 @@ function ClipSlide({
           {post.body && post.body !== "clip" ? <p>{post.body}</p> : null}
           {post.song ? (
             <p className="clip-song">
-              <Music2 size={12} /> {post.beatId ? <Link href={`/clips?beat=${post.beatId}`}>{post.song}</Link> : post.song}
+              <Music2 size={12} /> {post.beatId ? <Link href={post.beatKind === "song" ? `/songs/${post.beatId}` : `/clips?beat=${post.beatId}`}>{post.song}</Link> : post.song}
             </p>
           ) : null}
         </div>

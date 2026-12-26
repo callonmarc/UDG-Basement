@@ -92,7 +92,7 @@ export function MiniPlayer() {
     if (!audio || !track) return;
     const sync = () => setPlaying(!audio.paused);
     const paint = () => {
-      if (!audio.paused && track.href === "/beats") countHeard(track.id);
+      if (!audio.paused && (track.href === "/beats" || track.href.startsWith("/songs/"))) countHeard(track.id);
       const heard = Math.min(1, Math.max(0, (audio.currentTime - track.from) / track.length));
       if (bar.current) bar.current.style.width = `${heard * 100}%`;
       if (adopted && !audio.paused && audio.currentTime >= track.from + track.length) nextTrack();
@@ -151,7 +151,7 @@ export function MiniPlayer() {
             <i ref={bar} />
           </span>
           {adopted && hasNext() ? (
-            <button type="button" aria-label="Next beat" onClick={nextTrack}>
+            <button type="button" aria-label="Next" onClick={nextTrack}>
               <SkipForward size={19} />
             </button>
           ) : null}

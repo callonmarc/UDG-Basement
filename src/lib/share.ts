@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { money } from "./format";
+import { clock, listingPath, money } from "./format";
 import type { Listing } from "./types";
 
 /** Links in previews have to be whole, so they need to know where the app lives. */
@@ -30,12 +30,20 @@ export function preview({ title, description, path, card, video }: { title: stri
 export const short = (text: string, most: number) => (text.length > most ? `${text.slice(0, most - 1).trimEnd()}…` : text);
 
 export function listingPreview(item: Listing): Metadata {
+  if (item.kind === "song") {
+    return preview({
+      title: `${item.title} by ${item.author.displayName}`,
+      description: short([item.clipSeconds < 3600 ? clock(item.clipSeconds) : "", item.description].filter(Boolean).join(" · "), 160),
+      path: listingPath("song", item.id),
+      card: `?song=${encodeURIComponent(item.id)}`,
+    });
+  }
   const beat = item.kind === "beat";
   const facts = [beat ? "" : item.project === "offer" ? "offering" : "looking for", item.priceCents === null ? "free" : money(item.priceCents), item.bpm ? `${item.bpm} bpm` : "", item.musicalKey, item.mood];
   return preview({
     title: `${item.title} by ${item.author.displayName}`,
     description: short([facts.filter(Boolean).join(" · "), item.description].filter(Boolean).join(". "), 160),
-    path: `/${beat ? "beats" : "features"}?at=${item.id}`,
+    path: listingPath(item.kind, item.id),
     card: `?beat=${encodeURIComponent(item.id)}`,
   });
 }
