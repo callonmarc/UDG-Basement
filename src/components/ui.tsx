@@ -100,7 +100,7 @@ export function ErrorNote({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function OwnerDelete({ href, compact = false }: { href: string; compact?: boolean }) {
+export function OwnerDelete({ href, compact = false, onGone }: { href: string; compact?: boolean; /** For a page that's all about the thing that went. */ onGone?: () => void }) {
   const router = useRouter();
   const [ask, setAsk] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -117,7 +117,8 @@ export function OwnerDelete({ href, compact = false }: { href: string; compact?:
       setAsk(false);
       return;
     }
-    router.refresh();
+    if (onGone) onGone();
+    else router.refresh();
   }
 
   if (!ask) {

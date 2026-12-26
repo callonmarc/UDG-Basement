@@ -21,6 +21,9 @@ export default function TermsPage() {
         <h2>only post what&apos;s yours</h2>
         <p>Post what you made or have the okay to use. That covers samples, beats, vocals, pictures and videos of other people. If you use somebody else&apos;s beat, get their okay first.</p>
 
+        <h2>songs you drop here</h2>
+        <p>When you drop a song, anybody can play the whole thing here. They only get a download button if you turn that on, and downloading it doesn&apos;t let them put it out or sell it. If you use a song in a clip without dropping it, only the clip goes up.</p>
+
         <h2>recording on beats from here</h2>
         <p>When you put a beat up, people on UDG can record clips on the part that plays and post them here with your name on it. That doesn&apos;t let them put a song out, sell it, or use the full beat. For that they need a deal with you.</p>
         <p>The same goes for beats marked free. Free means you can download it. Ask the producer before you release anything with it.</p>

@@ -134,7 +134,7 @@ export function ChatBubble({
                   <b>{shared.title}</b>
                   <small>{shared.by}</small>
                 </span>
-                <em>{money(shared.price).toLowerCase()}</em>
+                <em>{shared.kind === "song" ? "song" : money(shared.price).toLowerCase()}</em>
               </Link>
               {shared.url ? <ChatSound src={shared.url} seed={message.id} start={shared.start} length={shared.length} /> : null}
             </>
@@ -152,7 +152,7 @@ export function ChatBubble({
               </span>
             </Link>
           ) : null}
-          {(message.kind === "beat" || message.kind === "clip") && !shared ? <i>this {message.kind} isn&apos;t up anymore</i> : null}
+          {(message.kind === "beat" || message.kind === "clip") && !shared ? <i>this {messageWords(message)} isn&apos;t up anymore</i> : null}
         </div>
         {message.reactions.length ? (
           <button type="button" className="chat-reacts" onClick={onMenu} aria-label="Reactions">

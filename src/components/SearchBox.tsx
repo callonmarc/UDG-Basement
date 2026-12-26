@@ -48,10 +48,10 @@ export function SearchBox() {
             </Link>
           ))}
           {shown.listings.map((listing) => (
-            <Link key={listing.id} href={listing.kind === "beat" ? "/beats" : "/features"} className="hit block">
+            <Link key={listing.id} href={listing.kind === "song" ? `/songs/${listing.id}` : listing.kind === "beat" ? "/beats" : "/features"} className="hit block">
               {listing.title}{" "}
               <span className="muted">
-                {listing.kind} · {listing.genre}
+                {[listing.kind, listing.genre].filter(Boolean).join(" · ")}
               </span>
             </Link>
           ))}

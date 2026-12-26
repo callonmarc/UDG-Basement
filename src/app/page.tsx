@@ -8,6 +8,7 @@ import { Feed } from "@/components/Feed";
 import { BeatLine, FeatureLine } from "@/components/Marketplace";
 import { PreviewBackfill } from "@/components/PreviewBackfill";
 import { LineList } from "@/components/LineList";
+import { SongRow } from "@/components/Songs";
 import { Rail } from "@/components/Rail";
 import { ShowStrip } from "@/components/ShowStrip";
 import { PostComposer } from "@/components/Social";
@@ -23,7 +24,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
   const role = viewer.profile?.role;
   const me = viewer.profile?.id ?? null;
   const following = Boolean(me) && (await searchParams).feed === "following";
-  const [posts, clips, beats, requests, allShows, missing, songs] = await Promise.all([
+  const [posts, clips, beats, requests, allShows, missing, unheard, songs] = await Promise.all([
     listPosts(stage, me, undefined, undefined, following),
     listPosts(stage, me, undefined, "triller"),
     listListings(stage, "beat", me),
@@ -31,6 +32,7 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
     listShows(stage, viewer.profile, role === "Fan" && viewer.profile?.location ? 50 : null),
     viewer.profile ? listMissingPreviews(viewer.profile.id, viewer.isAdmin) : [],
     countUnheard(stage, me),
+    listListings(stage, "song", me),
   ]);
   const shows = allShows.slice(0, 6);
   const fresh = clips.filter(isClip).slice(0, 12);
@@ -68,15 +70,22 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
           <ClipTile key={post.id} post={post} href={`/clips?at=${post.id}`} by />
         ))}
       </Rail>
-      {songs ? (
+      {unheard ? (
         <div className="home-now">
           <Link href="/feedback">
             <b>feedback</b>
             <span>
-              {songs} {songs === 1 ? "song needs" : "songs need"} ears. hear one, drop one
+              {unheard} {unheard === 1 ? "song needs" : "songs need"} ears. hear one, drop one
             </span>
           </Link>
         </div>
+      ) : null}
+      {songs.length ? (
+        <LineList title="new songs" href="/songs">
+          {songs.slice(0, 4).map((item) => (
+            <SongRow key={item.id} item={item} />
+          ))}
+        </LineList>
       ) : null}
       <ComposeSpot>{viewer.profile && <PostComposer me={viewer.profile} />}</ComposeSpot>
       {role === "Fan" ? showRail : null}

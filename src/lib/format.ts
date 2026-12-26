@@ -24,7 +24,14 @@ export function messageWords({ kind, body }: { kind: MessageKind; body: string }
   if (kind === "voice") return "voice note";
   if (kind === "image") return "photo";
   if (kind === "audio") return body ? `song: ${body}` : "song";
+  // Songs travel the same way beats do.
+  if (kind === "beat") return body || "beat";
   return kind;
+}
+
+/** Where a beat, feature or song can be seen. */
+export function listingPath(kind: string, id: string): string {
+  return kind === "song" ? `/songs/${id}` : `/${kind === "beat" ? "beats" : "features"}?at=${id}`;
 }
 
 export function clock(seconds: number): string {

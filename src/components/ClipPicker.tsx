@@ -240,6 +240,7 @@ export function ClipWindowPlayer({
   marks = [],
   show = "played",
   end,
+  art,
   onStop,
   children,
 }: {
@@ -251,6 +252,8 @@ export function ClipWindowPlayer({
   show?: "always" | "never" | "played";
   /** What stands at the far end of the row. */
   end?: React.ReactNode;
+  /** A picture the play button sits on. */
+  art?: React.ReactNode;
   /** The clip ran to its end, or was paused. */
   onStop?: (finished: boolean) => void;
   /** What stands next to the play button. */
@@ -476,7 +479,14 @@ export function ClipWindowPlayer({
     <>
       <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
       <div className="track-top">
-        <PlayButton playing={playing} done={done} onPlay={toggle} />
+        {art ? (
+          <span className="song-play">
+            {art}
+            <PlayButton playing={playing} done={done} onPlay={toggle} />
+          </span>
+        ) : (
+          <PlayButton playing={playing} done={done} onPlay={toggle} />
+        )}
         <div className="track-words">{children}</div>
         {end}
       </div>
@@ -486,7 +496,7 @@ export function ClipWindowPlayer({
             <span style={{ width: `${(position / clip) * 100}%` }} />
           </div>
           <p className="muted">
-            {clock(from + offset)} · {position.toFixed(0)}s / {clip.toFixed(0)}s
+            {clip > 60 ? `${clock(position)} / ${clock(clip)}` : `${clock(from + offset)} · ${position.toFixed(0)}s / ${clip.toFixed(0)}s`}
           </p>
           {spots.map((at) => (
             <i key={at} className="track-mark" style={{ left: `${Math.max(0, Math.min(1, (at - offset - from) / clip)) * 100}%` }} aria-hidden />

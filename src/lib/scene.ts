@@ -302,7 +302,7 @@ export async function listActivity(userId: string): Promise<ActivityItem[]> {
       join profiles pr on pr.id = c.user_id
       where p.user_id = $1 and c.user_id <> $1
       union all
-      select c.id, 'comment', 'left a note on your beat at ' || c.at_second || 's', '/beats?at=' || l.id, c.created_at,
+      select c.id, 'comment', 'left a note on your ' || case when l.kind = 'song' then 'song' else 'beat' end || ' at ' || c.at_second || 's', case when l.kind = 'song' then '/songs/' else '/beats?at=' end || l.id, c.created_at,
         pr.id, pr.username, pr.display_name, pr.role, pr.avatar_hue, pr.avatar_url, pr.banner_url
       from listing_comments c
       join listings l on l.id = c.listing_id

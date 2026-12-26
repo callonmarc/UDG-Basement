@@ -19,7 +19,7 @@ export async function generateMetadata({ searchParams }: { searchParams: Promise
     });
   }
   const item = beat ? await getListing(String(beat), null) : null;
-  if (item) return preview({ title: `clips on ${item.title}`, description: `everybody who hopped on ${item.author.displayName}'s beat.`, path: `/clips?beat=${item.id}`, card: `?beat=${encodeURIComponent(item.id)}` });
+  if (item) return preview({ title: `clips on ${item.title}`, description: item.kind === "song" ? `videos ${item.author.displayName} made for it.` : `everybody who hopped on ${item.author.displayName}'s beat.`, path: `/clips?beat=${item.id}`, card: `?${item.kind === "song" ? "song" : "beat"}=${encodeURIComponent(item.id)}` });
   return { title: "Clips · UDG Basement" };
 }
 
@@ -42,5 +42,5 @@ export default async function ClipsPage({
   if (at && !known) posts.unshift(...(await listPosts(stage, viewer.profile?.id ?? null, undefined, "triller", false, undefined, { id: String(at) })).filter((post) => post.clipUrl));
   const spot = at ? posts.findIndex((post) => post.id === at) : -1;
   const shown = spot < 1 ? posts : by ? [...posts.slice(spot), ...posts.slice(0, spot)] : [posts[spot], ...posts.filter((_, i) => i !== spot)];
-  return <ClipFeed key={`${by ?? ""}/${at ?? ""}/${beatId ?? ""}`} posts={shown} me={viewer.profile} beat={beat ? { id: beat.id, title: beat.title } : undefined} tab={by || beat ? "person" : following ? "following" : "foryou"} />;
+  return <ClipFeed key={`${by ?? ""}/${at ?? ""}/${beatId ?? ""}`} posts={shown} me={viewer.profile} beat={beat ? { id: beat.id, title: beat.title, song: beat.kind === "song" } : undefined} tab={by || beat ? "person" : following ? "following" : "foryou"} />;
 }
