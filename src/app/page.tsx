@@ -80,13 +80,15 @@ export default async function Home({ searchParams }: { searchParams: Promise<{ f
           </Link>
         </div>
       ) : null}
-      {songs.length ? (
-        <LineList title="new songs" href="/songs">
-          {songs.slice(0, 4).map((item) => (
-            <SongRow key={item.id} item={item} />
-          ))}
-        </LineList>
-      ) : null}
+      <LineList title="new songs" href="/songs">
+        {songs.slice(0, 4).map((item) => (
+          <SongRow key={item.id} item={item} />
+        ))}
+        <Link href={viewer.profile ? "/songs?new=1" : "/join"} className="launcher">
+          <b aria-hidden>+</b>
+          {songs.length ? "drop yours" : "drop the first one"}
+        </Link>
+      </LineList>
       <ComposeSpot>{viewer.profile && <PostComposer me={viewer.profile} />}</ComposeSpot>
       {role === "Fan" ? showRail : null}
       {wanted.length ? (

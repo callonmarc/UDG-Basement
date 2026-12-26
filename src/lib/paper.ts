@@ -1,4 +1,3 @@
-import { usedIt } from "./install";
 import { calm } from "./motion";
 
 /** Comes down like a rubber stamp and stays a little crooked, never the same way twice. */
@@ -23,7 +22,6 @@ export function unstamp(node: HTMLElement | null) {
 
 /** A big stamp over the page for a moment. It belongs to the body, so it survives going to another page. */
 export function stampWord(word: string) {
-  usedIt();
   if (calm()) return;
   const node = document.createElement("div");
   node.className = "stamp-word";

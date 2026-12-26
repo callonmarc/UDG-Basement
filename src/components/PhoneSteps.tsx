@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { useState, useSyncExternalStore } from "react";
-import { ChevronLeft, CirclePlus, Copy, EllipsisVertical, Ellipsis, Globe, Menu, Share, SquarePlus } from "lucide-react";
+import { ChevronLeft, CirclePlus, Copy, EllipsisVertical, Ellipsis, Globe, Menu, Share, SquarePlus, X } from "lucide-react";
 import { installNow, useCanInstall, useInstalled, useTouch } from "@/lib/install";
-import { readPhone, type Phone } from "@/lib/phone";
+import { leaveLink, readPhone, type Phone } from "@/lib/phone";
 
 type Icon = typeof Share;
 type Step = { say: React.ReactNode; hint?: string; pic: React.ReactNode };
@@ -157,36 +157,42 @@ function CopyLink() {
 const nowhere = () => () => {};
 
 /** Instagram, TikTok and the rest open links in a browser of their own, which can't add anything. */
-function GetOut({ phone, agent }: { phone: Phone; agent: string }) {
+function GetOut({ phone }: { phone: Phone }) {
   const host = useSyncExternalStore(nowhere, () => window.location.host, () => "udgbasement.com");
   const real = phone.os === "ios" ? "Safari" : "Chrome";
-  // Neither of these is promised to work in every app, so the steps by hand are always right under it.
-  const jump = phone.os === "android" ? `intent://${host}/app#Intent;scheme=https;package=com.android.chrome;end` : Number(agent.match(/OS (\d+)_/)?.[1]) >= 17 ? `x-safari-https://${host}/app` : "";
+  const Dots = phone.os === "ios" ? Ellipsis : EllipsisVertical;
+  const byHand: Step[] = [
+    {
+      say: phone.canLeave ? <>tap the <b>three dots</b>, usually up top</> : <>tap the <b>three dots</b> at the top right of your screen</>,
+      pic: <Bar at="top" before={phone.inside === "Instagram" ? <X size={19} /> : null} after={<Tap><Dots size={19} /></Tap>} />,
+    },
+    { say: <>tap <b>Open in external browser</b></>, hint: `it can also say open in browser, or open in ${real}.`, pic: <Rows label="Open in external browser" Icon={Globe} above={1} /> },
+    { say: <>this page opens in {real}. do the steps there</>, pic: null },
+  ];
   return (
     <>
       <p className="phone-lead">
         {phone.inside ? `you're inside ${phone.inside} right now, and it can't add things to your home screen.` : "this browser might not have it."} open this page in {real} first.
       </p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        {jump ? (
-          <a href={jump} className="btn btn-yellow">
+      {phone.canLeave ? (
+        <div className="mt-3 flex flex-wrap gap-2">
+          <a href={leaveLink(phone.os, host, "/app")} className="btn btn-yellow">
             open in {real}
           </a>
-        ) : null}
-        <CopyLink />
-      </div>
+          <CopyLink />
+        </div>
+      ) : null}
       {phone.inside ? (
         <>
-          <h2>if the button does nothing</h2>
-          <List
-            steps={[
-              { say: <>tap the <b>three dots</b>, usually up top</>, pic: <Bar at="top" after={<Tap>{phone.os === "ios" ? <Ellipsis size={19} /> : <EllipsisVertical size={19} />}</Tap>} /> },
-              { say: <>tap <b>Open in browser</b></>, hint: "it can say external browser, or Safari or Chrome.", pic: <Rows label="Open in browser" Icon={Globe} above={1} /> },
-            ]}
-          />
+          {phone.canLeave ? <h2>if the button does nothing</h2> : null}
+          <List steps={byHand} />
         </>
-      ) : (
-        <p className="muted mt-3 text-sm">or copy the link, open {real}, and paste it in.</p>
+      ) : null}
+      {phone.canLeave && phone.inside ? null : (
+        <div className="phone-end">
+          <p className="muted mb-3">{phone.inside ? "can't find it? copy" : "or copy"} the link, open {real}, and paste it in.</p>
+          {phone.canLeave ? null : <CopyLink />}
+        </div>
       )}
     </>
   );
@@ -234,7 +240,7 @@ export function PhoneSteps({ agent, member }: { agent: string; /** Signed in wit
         </p>
       ) : null}
       {stuck ? (
-        <GetOut phone={phone} agent={agent} />
+        <GetOut phone={phone} />
       ) : mine && os === "android" && ready ? (
         <div className="phone-done">
           <img src="/icon-192.png" alt="" width={88} height={88} />
