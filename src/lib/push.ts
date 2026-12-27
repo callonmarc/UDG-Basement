@@ -1,5 +1,7 @@
 import webpush from "web-push";
+import { PHONE, sendToPhones } from "./apns";
 import { sql } from "./db";
+import { unreadCounts } from "./messages";
 
 type Keys = { publicKey: string; privateKey: string };
 type Note = { title: string; body: string; url: string };
@@ -70,23 +72,37 @@ export async function notify(userId: string, note: Note): Promise<void> {
       [userId],
     );
     if (rows.length === 0) return;
-    const keys = await pushKeys();
-    const host = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || "udg-basement.vercel.app";
-    await Promise.all(
-      rows.map(async (row) => {
-        try {
-          await webpush.sendNotification(
-            { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
-            JSON.stringify({ ...note, body: note.body.slice(0, 160) }),
-            { vapidDetails: { subject: `https://${host}`, ...keys }, TTL: 24 * 60 * 60, timeout: 8000 },
-          );
-        } catch (error) {
-          const code = (error as { statusCode?: number }).statusCode;
-          if (code === 404 || code === 410) await sql(`delete from push_subscriptions where endpoint = $1`, [row.endpoint]);
-        }
-      }),
-    );
+    const short = { ...note, body: note.body.slice(0, 160) };
+    const phones = rows.map((row) => row.endpoint).filter((endpoint) => endpoint.startsWith(PHONE));
+    await Promise.all([tellPhones(userId, phones, short), tellBrowsers(rows.filter((row) => !row.endpoint.startsWith(PHONE)), short)]);
   } catch (error) {
     console.error("notify failed", error instanceof Error ? error.message : error);
   }
+}
+
+async function tellPhones(userId: string, phones: string[], note: Note): Promise<void> {
+  if (phones.length === 0) return;
+  const { activity, requests, messages } = await unreadCounts(userId);
+  const gone = await sendToPhones(phones, note, activity + requests + messages);
+  if (gone.length) await sql(`delete from push_subscriptions where endpoint = any($1)`, [gone]);
+}
+
+async function tellBrowsers(rows: { endpoint: string; p256dh: string; auth: string }[], note: Note): Promise<void> {
+  if (rows.length === 0) return;
+  const keys = await pushKeys();
+  const host = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || "udg-basement.vercel.app";
+  await Promise.all(
+    rows.map(async (row) => {
+      try {
+        await webpush.sendNotification(
+          { endpoint: row.endpoint, keys: { p256dh: row.p256dh, auth: row.auth } },
+          JSON.stringify(note),
+          { vapidDetails: { subject: `https://${host}`, ...keys }, TTL: 24 * 60 * 60, timeout: 8000 },
+        );
+      } catch (error) {
+        const code = (error as { statusCode?: number }).statusCode;
+        if (code === 404 || code === 410) await sql(`delete from push_subscriptions where endpoint = $1`, [row.endpoint]);
+      }
+    }),
+  );
 }

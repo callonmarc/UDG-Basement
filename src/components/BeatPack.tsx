@@ -13,6 +13,7 @@ import { AUDIO_ACCEPT, LIMITS } from "@/lib/media";
 import { stampWord } from "@/lib/paper";
 import { loudSpot, uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, type Profile } from "@/lib/types";
+import { useInApp } from "./InApp";
 
 const MOST = 20;
 
@@ -165,6 +166,7 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
   const uploading = beats.filter((beat) => beat.state === "waiting" || beat.state === "uploading").length;
   const ready = beats.filter((beat) => beat.state === "ready" || beat.state === "posting").length;
   const nameless = beats.some((beat) => beat.state === "ready" && !beat.title.trim());
+  const app = useInApp();
   const selling = beats.some((beat) => Number(beat.price) > 0);
   const payable = Boolean(me.payoutHandle);
 
@@ -212,7 +214,7 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
             <Link href="/stats" className="row-link">
               your stats
             </Link>
-            {payable ? null : (
+            {payable || app ? null : (
               <Link href="/setup" className="row-link">
                 set how you get paid
               </Link>
@@ -220,7 +222,7 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
           </div>
         </div>
       ) : null}
-      {beats.length > 1 ? (
+      {beats.length > 1 && !app ? (
         <label className="pack-all">
           price for all of them
           <span>
@@ -261,10 +263,10 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
                 <option key={mood}>{mood}</option>
               ))}
             </select>
-            <span className="pack-price">
+            {app ? null : <span className="pack-price">
               <i aria-hidden>$</i>
               <input inputMode="numeric" value={beat.price} placeholder="free" aria-label="Price in dollars" onChange={(event) => change(beat.key, { price: digits(event.target.value, 5) })} />
-            </span>
+            </span>}
           </div>
           <p className="pack-state">
             <button type="button" onClick={() => setOpen(open === beat.key ? "" : beat.key)} aria-expanded={open === beat.key}>

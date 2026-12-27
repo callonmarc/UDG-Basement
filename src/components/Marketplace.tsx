@@ -20,6 +20,7 @@ import { SaveForLater } from "./SaveForLater";
 import { SendTo } from "./SendTo";
 import { ShareButton } from "./ShareButton";
 import { TimedNotes } from "./TimedNotes";
+import { useInApp } from "./InApp";
 
 function PriceField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const free = value === "" || value === "0";
@@ -44,6 +45,7 @@ function PriceField({ value, onChange }: { value: string; onChange: (v: string) 
 
 export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Profile }) {
   const router = useRouter();
+  const app = useInApp();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState("");
@@ -221,14 +223,14 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
         </>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-2">
-        <PriceField value={price} onChange={setPrice} />
+        {app ? null : <PriceField value={price} onChange={setPrice} />}
         {isBeat && Number(price) > 0 ? <span className="muted text-xs">the full beat stays locked until you mark it paid</span> : null}
         {isBeat && fileUrl && !Number(price) ? <span className="muted text-xs">free means anybody with an account can download the whole beat</span> : null}
         <button disabled={busy} className="btn btn-yellow">
           {busy ? "…" : "post"}
         </button>
       </div>
-      {me.payoutHandle ? (
+      {me.payoutHandle && !app ? (
         <p className="muted mt-2 text-xs">
           {payoutLabel(me.payoutMethod)} · {me.payoutHandle}
         </p>
@@ -240,6 +242,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
 
 export function ListingCard({ item, me, lead = false }: { item: Listing; me: Profile | null; /** Somebody followed a link to this one, so it starts open. */ lead?: boolean }) {
   const router = useRouter();
+  const app = useInApp();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -409,7 +412,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
               {grab ? "ask the producer before you put a song out on it." : ""}
             </p>
           ) : null}
-          {!mine && me && item.inquired ? (
+          {!mine && me && item.inquired && !app ? (
             <p className="track-pay">
               {payoutLabel(item.author.payoutMethod)}
               {item.author.payoutHandle ? ` · ${item.author.payoutHandle}` : ""}

@@ -16,6 +16,7 @@ import { stampWord } from "@/lib/paper";
 import { isClip } from "@/lib/format";
 import { touch, withTouch } from "@/lib/touched";
 import type { Post, Profile } from "@/lib/types";
+import { buzz } from "@/lib/native";
 
 export function PostComposer({ me }: { me: Profile }) {
   const router = useRouter();
@@ -163,6 +164,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
 
   async function like() {
     if (!me) return;
+    buzz();
     const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
     if (!res.ok) return;
     const data = await res.json();

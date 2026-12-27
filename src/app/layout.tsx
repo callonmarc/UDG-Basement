@@ -2,7 +2,9 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { BeatPulse } from "@/components/BeatPulse";
+import { InAppProvider } from "@/components/InApp";
 import { LetterPaint } from "@/components/LetterPaint";
+import { inApp } from "@/lib/in-app";
 import { preview, siteUrl } from "@/lib/share";
 import { pageViewer } from "@/lib/session";
 
@@ -34,11 +36,13 @@ export const viewport: Viewport = {
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
-  const viewer = await pageViewer();
+  const [viewer, app] = await Promise.all([pageViewer(), inApp()]);
   return (
     <html lang="en">
       <body>
-        <AppShell viewer={viewer}>{children}</AppShell>
+        <InAppProvider on={app}>
+          <AppShell viewer={viewer}>{children}</AppShell>
+        </InAppProvider>
         <LetterPaint />
         <BeatPulse />
       </body>

@@ -12,6 +12,7 @@ import { MiniPlayer } from "./MiniPlayer";
 import { PostMenu } from "./PostMenu";
 import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
+import { useInApp } from "./InApp";
 
 const MONEY = ["/beats", "/features", "/songs", "/stats"];
 
@@ -229,21 +230,23 @@ export function TopBar({ title, subtitle }: { title: string; subtitle: string })
 }
 
 export function SetupBanner({ needsSetup }: { needsSetup: boolean }) {
+  const app = useInApp();
   if (!needsSetup) return null;
   return (
     <Link href="/setup" className="card mb-4 block">
       <p className="text-sm font-semibold">Finish setup</p>
-      <p className="muted mt-1 text-sm">Name + how you get paid, then you can post.</p>
+      <p className="muted mt-1 text-sm">{app ? "Pick a name, then you can post." : "Name + how you get paid, then you can post."}</p>
     </Link>
   );
 }
 
 export function JoinBanner({ signedIn }: { signedIn: boolean }) {
+  const app = useInApp();
   if (signedIn) return null;
   return (
     <div className="card mb-4">
       <p className="text-sm font-semibold">Join UDG</p>
-      <p className="muted mt-1 text-sm">Make an account to post, sell, and leave feedback.</p>
+      <p className="muted mt-1 text-sm">Make an account to post{app ? "" : ", sell,"} and leave feedback.</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <Link href="/join" className="btn btn-yellow">
           join

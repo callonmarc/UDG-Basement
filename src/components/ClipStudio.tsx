@@ -110,6 +110,7 @@ import {
   type TransitionKey,
 } from "@/lib/transitions";
 import type { Listing, Profile } from "@/lib/types";
+import { buzz } from "@/lib/native";
 
 type MaxLen = 15 | 30;
 type Phase = "pick" | "live" | "count" | "rec" | "edit";
@@ -829,6 +830,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   }
 
   function stopRec() {
+    buzz("thud");
     window.clearInterval(timer.current);
     if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
     recRef.current = null;
@@ -957,6 +959,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     if (song && !mixed.monitored) void cueSong(song, songAt, 1 / speed);
     else holdSong(songRef.current);
     recStarted.current = performance.now();
+    buzz("thud");
     setPhase("rec");
     const started = recStarted.current;
     timer.current = window.setInterval(() => {

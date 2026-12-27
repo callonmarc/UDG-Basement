@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { setQueue } from "@/lib/player";
 import { ListingCard } from "./Marketplace";
 import { BEAT_MOODS, type Listing, type Profile } from "@/lib/types";
+import { useInApp } from "./InApp";
 
 const TEMPOS = [
   ["", "any speed"],
@@ -21,6 +22,7 @@ const SORTS = [
 ] as const;
 
 export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profile | null; /** The one a link was for. It goes first. */ at?: string }) {
+  const app = useInApp();
   const items = useMemo(() => [...all.filter((item) => item.id === at), ...all.filter((item) => item.id !== at)], [all, at]);
   const [price, setPrice] = useState<"all" | "free" | "lease">("all");
   const [mood, setMood] = useState("");
@@ -76,11 +78,13 @@ export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profil
   return (
     <>
       <div className="board-line">
+        {app ? null : (
         <select value={price} onChange={(event) => setPrice(event.target.value as typeof price)} aria-label="Price" className={price === "all" ? "" : "on"}>
           <option value="all">any price</option>
           <option value="free">free</option>
           <option value="lease">for sale</option>
         </select>
+        )}
         <select value={mood} onChange={(event) => setMood(event.target.value)} aria-label="Mood" className={mood ? "on" : ""}>
           <option value="">any mood</option>
           {BEAT_MOODS.map((item) => (
@@ -103,7 +107,7 @@ export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profil
           </select>
         ) : null}
         <select value={sort} onChange={(event) => setSort(event.target.value as typeof sort)} aria-label="Sort beats" className={sort === "new" ? "" : "on"}>
-          {SORTS.map(([id, label]) => (
+          {SORTS.filter(([id]) => !app || id !== "cheap").map(([id, label]) => (
             <option key={id} value={id}>
               {label}
             </option>

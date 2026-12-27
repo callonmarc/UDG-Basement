@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { apart, blockBetween, refuseBlocked } from "./blocks";
 import { sql } from "./db";
+import { inApp } from "./in-app";
 import { slugifyUsername } from "./format";
 import type {
   Comment,
@@ -610,10 +611,12 @@ export async function listListings(
      left join inquiries rq on rq.listing_id = l.id and rq.buyer_id = $3
      where (l.stage = $1 or l.stage = 'seed') and l.kind = $2
        and ${apart("l.user_id", "$3::text")}
+       and ($5::boolean is not true or l.price_cents is null or l.user_id = $3)
        and ($4::boolean is not true or exists (select 1 from saved_listings mine where mine.listing_id = l.id and mine.user_id = $3))
      order by case when $4 then (select mine.created_at from saved_listings mine where mine.listing_id = l.id and mine.user_id = $3) end desc nulls last,
        l.created_at desc`,
-    [stage, kind, viewerId, savedOnly],
+    // Nothing is for sale in the iPhone app. Your own still show, so they don't look lost.
+    [stage, kind, viewerId, savedOnly, await inApp()],
   );
   return rows.map((row) => mapListing(row, viewerId));
 }

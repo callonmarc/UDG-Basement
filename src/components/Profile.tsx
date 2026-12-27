@@ -14,6 +14,7 @@ import { stamp, unstamp } from "@/lib/paper";
 import { payoutLabel } from "@/lib/format";
 import { SOCIALS, type SocialId } from "@/lib/media";
 import type { Profile } from "@/lib/types";
+import { useInApp } from "./InApp";
 
 const socialHref = (user: Profile, id: SocialId) => (id === "x_url" ? user.xUrl : user[id]);
 
@@ -38,6 +39,7 @@ export function ProfileHeader({
   blocked?: boolean;
 }) {
   const router = useRouter();
+  const app = useInApp();
   const mine = me?.id === user.id;
   const [sent, setSent] = useState("");
   const socials = SOCIALS.flatMap((item) => {
@@ -198,10 +200,10 @@ export function ProfileHeader({
       ) : null}
       {mine ? (
         <>
-          <p className="muted you-pay">
+          {app ? null : <p className="muted you-pay">
             you get paid by {payoutLabel(user.payoutMethod)}
             {user.payoutHandle ? ` · ${user.payoutHandle}` : ""}
-          </p>
+          </p>}
           <FinishPage user={user} />
         </>
       ) : null}

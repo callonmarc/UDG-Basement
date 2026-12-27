@@ -13,6 +13,7 @@ import { ShareButton } from "./ShareButton";
 import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
 import type { Comment, Post, Profile } from "@/lib/types";
+import { buzz } from "@/lib/native";
 
 export function ClipFeed({
   posts,
@@ -165,6 +166,7 @@ function ClipSlide({
   }
 
   async function like(fromTap = false) {
+    buzz();
     if (!me) return;
     if (fromTap && likedRef.current) {
       popHeart();
