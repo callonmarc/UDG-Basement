@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { payoutLabel } from "@/lib/format";
+import { filePath, payoutLabel } from "@/lib/format";
 import { INQUIRY_STATUSES, unlocks, type Inquiry, type InquiryStatus } from "@/lib/types";
 import { Ago, Avatar, ErrorNote, NameLink } from "./ui";
 import { useInApp } from "./InApp";
@@ -118,7 +118,7 @@ export function RequestCard({ item }: { item: Inquiry }) {
         <p className="muted mt-2 text-xs">they get the full beat when you mark it paid.</p>
       ) : null}
       {!selling && item.canDownload ? (
-        <a href={`/api/listings/${item.listingId}/file`} download className="btn btn-green mt-3">
+        <a href={filePath(item.listingId, item.listingTitle)} download className="btn btn-green mt-3">
           get the full beat
         </a>
       ) : null}

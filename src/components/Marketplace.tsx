@@ -11,7 +11,7 @@ import { FileDrop } from "./FileDrop";
 import { Launcher } from "./Launcher";
 import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { stem } from "@/lib/beat-name";
-import { money, payoutLabel } from "@/lib/format";
+import { filePath, money, payoutLabel } from "@/lib/format";
 import { stampWord } from "@/lib/paper";
 import { uploadPreview } from "@/lib/preview";
 import { BEAT_KEYS, BEAT_MOODS, FEATURE_SIDES, FEATURE_SLOTS, type FeatureSide, type FeatureSlot, type Listing, type Profile } from "@/lib/types";
@@ -355,7 +355,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
             <div className="row-acts">
               {grab ? (
                 me ? (
-                  <a href={`/api/listings/${item.id}/file`} download className="btn btn-green">
+                  <a href={filePath(item.id, item.title)} download className="btn btn-green">
                     download
                   </a>
                 ) : (

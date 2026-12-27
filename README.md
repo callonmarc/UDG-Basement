@@ -46,6 +46,21 @@ Password reset emails go out through [Resend](https://resend.com). Until this is
 4. Emails come from `UDG <noreply@udgbasement.com>`. If you verified a different domain or a subdomain, set `EMAIL_FROM` to an address on it.
 5. Redeploy.
 
+## iPhone app
+
+`ios/` is a real iPhone app around the live site, so most changes to the site show up in it without a new version. It adds notifications, vibration, the phone's own save menu, icon shortcuts, UDG links that open in the app, music with the phone locked, and a screen for no signal.
+
+- The app's browser says `UDGApp/`, which is how the site knows (`src/lib/in-app.ts`). Nothing is for sale in there, because Apple wants its own payments for that. The website still sells like normal.
+- `.github/workflows/iphone.yml` builds and tests it on a pretend iPhone whenever `ios/` changes. No Mac needed.
+- The app's ID is `com.udgbasement.app`.
+
+Once the Apple Developer account is approved:
+
+1. On developer.apple.com, add the ID `com.udgbasement.app` with **Push Notifications** and **Associated Domains** turned on.
+2. Under **Keys**, make one with **Apple Push Notifications service (APNs)** turned on. It downloads once, so keep the `.p8` file somewhere safe.
+3. In Vercel → Settings → Environment Variables, for **Production** only, set `APPLE_TEAM_ID` (under Membership details), `APNS_KEY_ID` (next to the key) and `APNS_KEY` (everything inside the `.p8` file, marked sensitive).
+4. Redeploy. Until then the app works, but the notifications switch stays hidden and links open in Safari.
+
 ## Admin
 
 There is no separate admin password. Use your normal account. Admin belongs to one account ID, so changing usernames can't move it to anyone else.

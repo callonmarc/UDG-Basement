@@ -87,3 +87,8 @@ const ACCENTS = ["#ff3b30", "#0a84ff", "#ff9f0a", "#32d74b", "#ffd60a"];
 export function accentOf(hue: number) {
   return ACCENTS[Math.abs(hue) % ACCENTS.length];
 }
+
+/** The whole beat or song. The name on the end is what the iPhone app saves it as. */
+export function filePath(id: string, title: string): string {
+  return `/api/listings/${id}/file?name=${encodeURIComponent(title)}`;
+}

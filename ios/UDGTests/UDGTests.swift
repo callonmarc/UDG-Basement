@@ -99,6 +99,8 @@ final class UDGTests: XCTestCase {
         XCTAssertNil(Site.page("//example.com/inbox"))
         XCTAssertNil(Site.page("javascript:alert(1)"))
         XCTAssertEqual(Site.path(of: Site.page("/beats?at=a%20b#x")!), "/beats?at=a%20b#x")
+        XCTAssertEqual(Site.fileName(in: Site.page("/api/listings/1/file?name=..%2FNight%20Bus")!), "Night Bus")
+        XCTAssertNil(Site.fileName(in: Site.page("/api/listings/1/file")!))
         XCTAssertFalse(Site.canPull(Site.page("/studio")))
         XCTAssertTrue(Site.canPull(Site.page("/beats")))
     }
@@ -153,6 +155,8 @@ final class UDGTests: XCTestCase {
         try await until("the download button") { try await self.js("return Boolean(document.querySelector('a[download]'))") as? Bool == true }
         try await js("document.querySelector('a[download]').click()")
         try await until("the save menu") { self.screen.presentedViewController is UIActivityViewController }
+        let saved = FileManager.default.enumerator(at: FileManager.default.temporaryDirectory, includingPropertiesForKeys: nil)?.compactMap { ($0 as? URL)?.lastPathComponent } ?? []
+        XCTAssertTrue(saved.contains("Costs Nothing.wav"), "saved as \(saved)")
         try await picture("4-save-menu")
         screen.dismiss(animated: false)
         for (name, path) in [("5-songs", "/songs"), ("6-studio", "/studio"), ("7-you", "/profile/\(buyer)")] {

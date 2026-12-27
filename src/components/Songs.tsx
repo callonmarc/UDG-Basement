@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useState } from "react";
 import { X } from "lucide-react";
 import { stem } from "@/lib/beat-name";
-import { clock } from "@/lib/format";
+import { clock, filePath } from "@/lib/format";
 import { stampWord } from "@/lib/paper";
 import { setQueue } from "@/lib/player";
 import type { Listing, Profile } from "@/lib/types";
@@ -199,7 +199,7 @@ export function SongPage({ item, me, children }: { item: Listing; me: Profile | 
           </Link>
         ) : item.canDownload ? (
           me ? (
-            <a href={`/api/listings/${item.id}/file`} download className="btn btn-green">
+            <a href={filePath(item.id, item.title)} download className="btn btn-green">
               download
             </a>
           ) : (

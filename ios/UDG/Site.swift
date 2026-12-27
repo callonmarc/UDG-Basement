@@ -28,6 +28,14 @@ enum Site {
         return path
     }
 
+    /// Beats and songs carry their name in the link.
+    static func fileName(in url: URL) -> String? {
+        let name = URLComponents(url: url, resolvingAgainstBaseURL: true)?.queryItems?.first { $0.name == "name" }?.value ?? ""
+        let safe = name.components(separatedBy: CharacterSet(charactersIn: "/\\:").union(.controlCharacters).union(.newlines)).joined(separator: " ")
+        let short = String(safe.drop { $0 == "." || $0 == " " }.prefix(80))
+        return short.isEmpty ? nil : short
+    }
+
     /// Pulling down or swiping back here would throw away a clip or fight the page.
     static func isStudio(_ url: URL?) -> Bool { url?.path() == "/studio" }
 

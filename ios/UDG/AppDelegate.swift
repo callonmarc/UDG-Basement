@@ -28,12 +28,12 @@ final class AppDelegate: UIResponder, UIApplicationDelegate, UNUserNotificationC
     /// Shows it while the app is open too, unless that's the page you're already on.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let path = notification.request.content.userInfo["url"] as? String
-        return await Router.shared.isShowing(path) ? [] : [.banner, .list, .sound]
+        return Router.shared.isShowing(path) ? [] : [.banner, .list, .sound]
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let path = response.notification.request.content.userInfo["url"] as? String
-        await Router.shared.open(path ?? "/inbox")
+        Router.shared.open(path ?? "/inbox")
     }
 }
 

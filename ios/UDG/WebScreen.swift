@@ -15,6 +15,8 @@ final class WebScreen: UIViewController {
     /// The page that didn't load.
     private var missed: URL?
     private var files: [ObjectIdentifier: URL] = [:]
+    /// What the page calls the file. The server only knows it by a long number.
+    private var names: [ObjectIdentifier: String] = [:]
 
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
 
@@ -169,7 +171,11 @@ extension WebScreen: WKNavigationDelegate {
         decisionHandler(response.canShowMIMEType || !response.isForMainFrame ? .allow : .download)
     }
 
-    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) { start(download) }
+    func webView(_ webView: WKWebView, navigationAction: WKNavigationAction, didBecome download: WKDownload) {
+        if let url = navigationAction.request.url { names[ObjectIdentifier(download)] = Site.fileName(in: url) }
+        start(download)
+    }
+
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { start(download) }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -224,13 +230,16 @@ extension WebScreen: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, decideDestinationUsing response: URLResponse, suggestedFilename name: String, completionHandler: @escaping @MainActor (URL?) -> Void) {
+        let title = names.removeValue(forKey: ObjectIdentifier(download))
         if let status = (response as? HTTPURLResponse)?.statusCode, status >= 400 {
             pill.say("couldn't download that")
             return completionHandler(nil)
         }
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let file = folder.appending(path: (name as NSString).lastPathComponent)
+        let given = (name as NSString).lastPathComponent
+        let ending = (given as NSString).pathExtension
+        let file = folder.appending(path: title.map { ending.isEmpty ? $0 : "\($0).\(ending)" } ?? given)
         files[ObjectIdentifier(download)] = file
         completionHandler(file)
     }
@@ -249,6 +258,7 @@ extension WebScreen: WKDownloadDelegate {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        names[ObjectIdentifier(download)] = nil
         if let file = files.removeValue(forKey: ObjectIdentifier(download)) {
             try? FileManager.default.removeItem(at: file.deletingLastPathComponent())
         }
