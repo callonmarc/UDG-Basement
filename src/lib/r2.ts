@@ -66,10 +66,10 @@ async function said(res: Response): Promise<Error> {
   return new Error(`Cloudflare had a problem (${res.status}${code ? ` ${code}` : ""}).`);
 }
 
+/** Goes through a ticket like the phones do. Signing the file itself makes it go out without its size, and Cloudflare won't take that. */
 export async function r2Save(key: string, bytes: ArrayBuffer, type: string): Promise<void> {
-  const { aws, bucket } = need();
-  const at = `${bucket}/${encodeURIComponent(key)}`;
-  const res = await aws.fetch(at, { method: "PUT", headers: { "content-type": type, "cache-control": KEEP }, body: bytes });
+  const ticket = await r2Ticket(key, type, bytes.byteLength);
+  const res = await fetch(ticket.put, { method: "PUT", headers: ticket.headers, body: bytes, cache: "no-store", signal: AbortSignal.timeout(40_000) });
   if (!res.ok) throw await said(res);
 }
 
