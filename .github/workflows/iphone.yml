@@ -16,11 +16,14 @@ concurrency:
 jobs:
   test:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      # The first start takes minutes, so it warms up behind everything else.
+      - name: Turn on a pretend iPhone
+        run: nohup xcrun simctl boot "iPhone 17" > /dev/null 2>&1 &
       - name: Start the site
         run: |
           npm ci --no-audit --no-fund
@@ -31,11 +34,13 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project ios/UDG.xcodeproj -scheme UDG \
             -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath "$RUNNER_TEMP/build" -quiet
-      - name: Start a pretend iPhone
-        timeout-minutes: 6
+      - name: Check it builds for a real iPhone
         run: |
-          xcrun simctl boot "iPhone 17"
-          xcrun simctl bootstatus "iPhone 17"
+          xcodebuild build -project ios/UDG.xcodeproj -scheme UDG -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/release" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Wait for the pretend iPhone
+        timeout-minutes: 15
+        run: xcrun simctl bootstatus "iPhone 17" | tail -1
       - name: Test on it
         timeout-minutes: 8
         env:
@@ -55,10 +60,6 @@ jobs:
           grep -E "error:|Test Case|Executed|TEST|[Cc]rash|Fatal|Terminating" "$RUNNER_TEMP/test.log" | cut -c1-400 || true
           echo "--- end of the log"
           tail -25 "$RUNNER_TEMP/test.log" | cut -c1-400
-      - name: Check it builds for a real iPhone
-        run: |
-          xcodebuild build -project ios/UDG.xcodeproj -scheme UDG -configuration Release \
-            -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/release" CODE_SIGNING_ALLOWED=NO -quiet
       - name: Site log
         if: failure()
         run: tail -40 "$RUNNER_TEMP/site.log"
@@ -66,7 +67,7 @@ jobs:
       - name: Pictures
         if: always()
         run: |
-          cd /tmp/udg-pictures
+          mkdir -p /tmp/udg-pictures && cd /tmp/udg-pictures
           for picture in *.png; do
             sips -s format jpeg -s formatOptions 60 --resampleWidth 390 "$picture" --out small.jpg > /dev/null
             echo "PICTURE $picture $(base64 -i small.jpg | tr -d '\n')"
