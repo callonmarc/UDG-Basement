@@ -1,0 +1,74 @@
+name: iPhone app
+
+on:
+  push:
+    branches: [main, "claude/**"]
+    paths: ["ios/**", ".github/workflows/iphone.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: iphone-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: macos-26
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # The first start takes minutes, so it warms up behind everything else.
+      - name: Turn on a pretend iPhone
+        run: nohup xcrun simctl boot "iPhone 17" > /dev/null 2>&1 &
+      - name: Start the site
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          nohup npx next start -p 3400 > "$RUNNER_TEMP/site.log" 2>&1 &
+      - name: Build
+        run: |
+          set -o pipefail
+          xcodebuild build-for-testing -project ios/UDG.xcodeproj -scheme UDG \
+            -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath "$RUNNER_TEMP/build" -quiet
+      - name: Check it builds for a real iPhone
+        run: |
+          xcodebuild build -project ios/UDG.xcodeproj -scheme UDG -configuration Release \
+            -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/release" CODE_SIGNING_ALLOWED=NO -quiet
+      - name: Wait for the pretend iPhone
+        timeout-minutes: 15
+        run: xcrun simctl bootstatus "iPhone 17" | tail -1
+      - name: Test on it
+        timeout-minutes: 8
+        env:
+          TEST_RUNNER_UDG_URL: http://localhost:3400/
+          TEST_RUNNER_UDG_PICTURES: /tmp/udg-pictures
+        run: |
+          mkdir -p /tmp/udg-pictures
+          curl -sf --retry 20 --retry-connrefused --retry-delay 2 -o /dev/null http://localhost:3400/
+          xcodebuild test-without-building -project ios/UDG.xcodeproj -scheme UDG \
+            -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath "$RUNNER_TEMP/build" \
+            -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 60 \
+            > "$RUNNER_TEMP/test.log" 2>&1
+      - name: What happened
+        if: always()
+        run: |
+          xcrun simctl io "iPhone 17" screenshot /tmp/udg-pictures/9-screen.png || true
+          grep -E "error:|Test Case|Executed|TEST|[Cc]rash|Fatal|Terminating" "$RUNNER_TEMP/test.log" | cut -c1-400 || true
+          echo "--- end of the log"
+          tail -25 "$RUNNER_TEMP/test.log" | cut -c1-400
+      - name: Site log
+        if: failure()
+        run: tail -40 "$RUNNER_TEMP/site.log"
+      # Small copies in the log, so they can be looked at without downloading anything.
+      - name: Pictures
+        if: always()
+        run: |
+          mkdir -p /tmp/udg-pictures && cd /tmp/udg-pictures
+          for picture in *.png; do
+            sips -s format jpeg -s formatOptions 60 --resampleWidth 390 "$picture" --out small.jpg > /dev/null
+            echo "PICTURE $picture $(base64 -i small.jpg | tr -d '\n')"
+          done

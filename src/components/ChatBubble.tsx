@@ -6,6 +6,7 @@ import { MoreHorizontal } from "lucide-react";
 import { messageWords, money, youtubeId } from "@/lib/format";
 import type { DirectMessage } from "@/lib/types";
 import { ChatSound } from "./ChatSound";
+import { useInApp } from "./InApp";
 
 const LINK = /(https?:\/\/[^\s<>"']+[^\s<>"'.,!?)\]])/g;
 const ONLY_EMOJI = /^(?:\p{Extended_Pictographic}|\p{Emoji_Component}|\s){1,12}$/u;
@@ -46,6 +47,7 @@ export function ChatBubble({
   onHeart: () => void;
   onPicture: (url: string) => void;
 }) {
+  const app = useInApp();
   const row = useRef<HTMLDivElement>(null);
   const touch = useRef({ x: 0, y: 0, timer: 0, pull: 0, held: false, tapped: 0, down: false });
   const url = message.mediaUrl;
@@ -134,7 +136,7 @@ export function ChatBubble({
                   <b>{shared.title}</b>
                   <small>{shared.by}</small>
                 </span>
-                <em>{shared.kind === "song" ? "song" : money(shared.price).toLowerCase()}</em>
+                <em>{shared.kind === "song" ? "song" : app && shared.price ? "beat" : money(shared.price).toLowerCase()}</em>
               </Link>
               {shared.url ? <ChatSound src={shared.url} seed={message.id} start={shared.start} length={shared.length} /> : null}
             </>

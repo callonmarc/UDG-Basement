@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import { isNative } from "./native";
 
 type PromptEvent = Event & {
   prompt: () => Promise<void>;
@@ -50,9 +51,9 @@ export function askLater() {
   tell();
 }
 
-/** Opened from the home screen. */
+/** Opened from the home screen, or in the iPhone app. */
 export function isInstalled() {
-  return window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
+  return isNative() || window.matchMedia("(display-mode: standalone)").matches || (navigator as Navigator & { standalone?: boolean }).standalone === true;
 }
 
 function timeToAsk() {

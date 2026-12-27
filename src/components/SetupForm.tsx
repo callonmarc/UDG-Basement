@@ -6,11 +6,13 @@ import { FileDrop } from "./FileDrop";
 import { ErrorNote } from "./ui";
 import { SOCIALS } from "@/lib/media";
 import { ONBOARD_ROLES, PAYOUT_METHODS, ROLES, type CreatorRole, type Profile } from "@/lib/types";
+import { useInApp } from "./InApp";
 
 export function SetupForm({ profile, heading }: { profile: Profile | null; heading: string }) {
   const router = useRouter();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const app = useInApp();
   const [method, setMethod] = useState(profile?.payoutMethod ?? "cashapp");
   const [avatarUrl, setAvatarUrl] = useState(profile?.avatarUrl ?? "");
   const [bannerUrl, setBannerUrl] = useState(profile?.bannerUrl ?? "");
@@ -33,8 +35,8 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
         bio: form.get("bio"),
         location: form.get("location"),
         genres: String(form.get("genres") ?? ""),
-        payoutMethod: form.get("payoutMethod"),
-        payoutHandle: form.get("payoutHandle"),
+        payoutMethod: app ? (profile?.payoutMethod ?? "dm") : form.get("payoutMethod"),
+        payoutHandle: app ? (profile?.payoutHandle ?? "") : form.get("payoutHandle"),
         avatarUrl,
         instagram: form.get("instagram"),
         tiktok: form.get("tiktok"),
@@ -88,7 +90,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
   return (
     <form onSubmit={onSubmit} className="card">
       <h2 className="text-xl font-semibold">{heading}</h2>
-      <p className="muted mt-1 text-sm">pic, socials, how you get paid. we don&apos;t take cards.</p>
+      <p className="muted mt-1 text-sm">{app ? "pic, socials, where you're at." : <>pic, socials, how you get paid. we don&apos;t take cards.</>}</p>
       <div className="mt-4">
         <FileDrop kind="image" label="profile picture" value={avatarUrl} onChange={setAvatarUrl} />
       </div>
@@ -141,7 +143,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
           ))}
         </div>
       </fieldset>
-      <fieldset className="mt-4">
+      <fieldset className="mt-4" hidden={app}>
         <legend className="muted text-xs">how you get paid</legend>
         <div className="mt-2 grid gap-2 sm:grid-cols-2">
           {PAYOUT_METHODS.map((item) => (
@@ -161,7 +163,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
           ))}
         </div>
       </fieldset>
-      {method !== "dm" && (
+      {method !== "dm" && !app && (
         <label className="muted mt-3 block text-xs">
           handle / email / link
           <input name="payoutHandle" defaultValue={profile?.payoutHandle ?? ""} placeholder="$tag or email" className="mt-1" />

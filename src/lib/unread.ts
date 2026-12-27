@@ -2,6 +2,7 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
+import { setBadge } from "./native";
 
 const NONE = { activity: 0, requests: 0, messages: 0 };
 const CHANGED = "udg-unread";
@@ -38,6 +39,9 @@ export function useUnread(on: boolean) {
       document.removeEventListener("visibilitychange", check);
     };
   }, [on, pathname]);
+
+  const waiting = on ? counts.activity + counts.requests + counts.messages : 0;
+  useEffect(() => setBadge(waiting), [waiting]);
 
   return on ? counts : NONE;
 }

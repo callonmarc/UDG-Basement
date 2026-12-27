@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState, useTransition } from "react";
-import { payoutLabel } from "@/lib/format";
+import { filePath, payoutLabel } from "@/lib/format";
 import { INQUIRY_STATUSES, unlocks, type Inquiry, type InquiryStatus } from "@/lib/types";
 import { Ago, Avatar, ErrorNote, NameLink } from "./ui";
+import { useInApp } from "./InApp";
 
 const TONE: Record<InquiryStatus, string> = {
   new: "on-orange",
@@ -27,6 +28,7 @@ export function RequestCard({ item }: { item: Inquiry }) {
   const [busy, setBusy] = useState(false);
   const [refreshing, startRefresh] = useTransition();
   const waiting = busy || refreshing;
+  const app = useInApp();
   const selling = item.side === "selling";
   const paidBeat = item.listingKind === "beat" && !item.free;
 
@@ -87,7 +89,7 @@ export function RequestCard({ item }: { item: Inquiry }) {
           </p>
         </div>
       </div>
-      {selling ? (
+      {selling && app && paidBeat ? null : selling ? (
         <div className="seg mt-3" role="group" aria-label="Request status">
           {INQUIRY_STATUSES.map((status) => (
             <button
@@ -105,18 +107,18 @@ export function RequestCard({ item }: { item: Inquiry }) {
       ) : (
         <p className="beat-tags">
           <span>{item.status}</span>
-          {item.status === "new" || item.status === "accepted" ? <span>{BUYER_HINT[item.status]}</span> : null}
-          <span>
+          {app ? null : item.status === "new" || item.status === "accepted" ? <span>{BUYER_HINT[item.status]}</span> : null}
+          {app ? null : <span>
             {payoutLabel(item.other.payoutMethod)}
             {item.other.payoutHandle ? ` · ${item.other.payoutHandle}` : ""}
-          </span>
+          </span>}
         </p>
       )}
-      {selling && paidBeat && !unlocks(item.status) ? (
+      {selling && paidBeat && !app && !unlocks(item.status) ? (
         <p className="muted mt-2 text-xs">they get the full beat when you mark it paid.</p>
       ) : null}
       {!selling && item.canDownload ? (
-        <a href={`/api/listings/${item.listingId}/file`} download className="btn btn-green mt-3">
+        <a href={filePath(item.listingId, item.listingTitle)} download className="btn btn-green mt-3">
           get the full beat
         </a>
       ) : null}

@@ -9,18 +9,19 @@ import { SignOut } from "@/components/SignOut";
 import { actorFromCookies } from "@/lib/auth";
 import { listBlocked } from "@/lib/blocks";
 import { canEmail } from "@/lib/email";
+import { inApp } from "@/lib/in-app";
 import { accountEmail } from "@/lib/recover";
 import { countReports } from "@/lib/reports";
 import { pageViewer } from "@/lib/session";
 
 export default async function SetupPage() {
-  const viewer = await pageViewer();
+  const [viewer, app] = await Promise.all([pageViewer(), inApp()]);
   if (!viewer.signedIn) {
     return (
       <>
         <TopBar title="account" subtitle="join or log in to post." />
         <div className="card">
-          <p className="text-sm">You need an account to post, sell, or leave feedback.</p>
+          <p className="text-sm">You need an account to post{app ? "" : ", sell,"} or leave feedback.</p>
           <div className="mt-4 flex flex-wrap gap-2">
             <Link href="/join" className="btn btn-yellow">
               join
@@ -41,7 +42,7 @@ export default async function SetupPage() {
     <>
       <TopBar
         title={viewer.profile?.onboarded ? "settings" : "account"}
-        subtitle={viewer.profile?.onboarded ? "name, role, how you get paid." : "artist, producer, or fan first."}
+        subtitle={viewer.profile?.onboarded ? app ? "name, role, your page." : "name, role, how you get paid." : "artist, producer, or fan first."}
       />
       <SetupForm profile={viewer.profile} heading={viewer.profile?.onboarded ? "your page" : "set it up"} />
       {mail && viewer.profile?.onboarded && (canEmail() || mail.email) ? <EmailBox email={mail.email} waiting={mail.waiting} username={viewer.name} /> : null}
@@ -54,7 +55,7 @@ export default async function SetupPage() {
       ) : null}
       <SignOut />
       <p className="fine-links">
-        <Link href="/app">put it on your phone</Link>
+        {app ? null : <Link href="/app">put it on your phone</Link>}
         <Link href="/terms">terms</Link>
         <Link href="/privacy">privacy</Link>
         <Link href="/contact">talk to us</Link>

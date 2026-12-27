@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { TopBar } from "@/components/AppShell";
 import { PhoneSteps } from "@/components/PhoneSteps";
+import { inApp } from "@/lib/in-app";
 import { pageViewer } from "@/lib/session";
 import { preview } from "@/lib/share";
 
@@ -14,6 +16,7 @@ export const metadata: Metadata = preview({
 
 /** The link to send somebody who can't figure out the home screen part. */
 export default async function PhonePage() {
+  if (await inApp()) redirect("/");
   const [viewer, asked] = await Promise.all([pageViewer(), headers()]);
   return (
     <>
