@@ -80,12 +80,21 @@ Password reset emails go out through [Resend](https://resend.com). Until this is
 - `.github/workflows/iphone.yml` builds and tests it on a pretend iPhone whenever `ios/` changes. No Mac needed.
 - The app's ID is `com.udgbasement.app`.
 
-Once the Apple Developer account is approved:
+For notifications, and links that open the app:
 
 1. On developer.apple.com, add the ID `com.udgbasement.app` with **Push Notifications** and **Associated Domains** turned on.
 2. Under **Keys**, make one with **Apple Push Notifications service (APNs)** turned on. It downloads once, so keep the `.p8` file somewhere safe.
 3. In Vercel → Settings → Environment Variables, for **Production** only, set `APPLE_TEAM_ID` (under Membership details), `APNS_KEY_ID` (next to the key) and `APNS_KEY` (everything inside the `.p8` file, marked sensitive).
 4. Redeploy. Until then the app works, but the notifications switch stays hidden and links open in Safari.
+
+To put the app on TestFlight:
+
+1. In App Store Connect, go to **Apps → + → New App** and pick the ID `com.udgbasement.app`.
+2. Go to **Users and Access → Integrations → App Store Connect API → Team Keys** and make a key with **Admin** access. Anything less can't sign the app. Its `.p8` file downloads once, and it's not the same one as the notifications key.
+3. In GitHub → Settings → Secrets and variables → Actions, add these secrets: `APPLE_TEAM_ID`, `ASC_KEY_ID` (next to the key), `ASC_ISSUER_ID` (above the list of keys) and `ASC_KEY` (everything inside the `.p8` file).
+4. In GitHub → Actions → **Send to TestFlight**, tap **Run workflow**. It sends what's on `main` and says when it's ready.
+
+Changes to the site don't need a new build. Changes in `ios/` do.
 
 ## Admin
 

@@ -34,10 +34,15 @@ jobs:
           set -o pipefail
           xcodebuild build-for-testing -project ios/UDG.xcodeproj -scheme UDG \
             -destination "platform=iOS Simulator,name=iPhone 17" -derivedDataPath "$RUNNER_TEMP/build" -quiet
-      - name: Check it builds for a real iPhone
+      - name: Check it packs for the App Store
         run: |
-          xcodebuild build -project ios/UDG.xcodeproj -scheme UDG -configuration Release \
-            -destination "generic/platform=iOS" -derivedDataPath "$RUNNER_TEMP/release" CODE_SIGNING_ALLOWED=NO -quiet
+          mkdir -p "$RUNNER_TEMP/pack"
+          ios/archive.sh "$RUNNER_TEMP/pack" 9.1
+      - name: Try sending with a made up key
+        continue-on-error: true
+        run: |
+          openssl ecparam -name prime256v1 -genkey -noout | openssl pkcs8 -topk8 -nocrypt -out fake.p8
+          ASC_KEY="$(cat fake.p8)" ASC_KEY_ID=AAAAAAAAAA ASC_ISSUER_ID=00000000-0000-0000-0000-000000000000 APPLE_TEAM_ID=AAAAAAAAAA ios/send.sh "$RUNNER_TEMP/pack" || tail -25 "$RUNNER_TEMP/pack/export.log"
       - name: Wait for the pretend iPhone
         timeout-minutes: 15
         run: xcrun simctl bootstatus "iPhone 17" | tail -1
