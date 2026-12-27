@@ -1,6 +1,8 @@
+import { after } from "next/server";
 import { actorFromRequest, profileForActor } from "../../../lib/auth";
 import { csrfOk } from "../../../lib/csrf";
 import { json, readBody, str } from "../../../lib/http";
+import { deleteFiles } from "../../../lib/leave";
 import { mediaUrl, socialLink } from "../../../lib/media";
 import { geocodePlace } from "../../../lib/geo";
 import { upsertProfile } from "../../../lib/queries";
@@ -68,6 +70,9 @@ export async function POST(request: Request) {
       xUrl: socialLink(body.xUrl, "x.com"),
       existing,
     });
+    // The picture they had before isn't used anymore.
+    const old = [existing?.avatarUrl, existing?.bannerUrl].filter((url): url is string => Boolean(url) && url !== profile.avatarUrl && url !== profile.bannerUrl);
+    after(() => deleteFiles(old));
     return json(toViewer(actor, profile));
   } catch (error) {
     return json({ error: error instanceof Error ? error.message : "Could not save profile." }, 400);

@@ -34,11 +34,12 @@ import { Wordmark } from "./Logo";
 import { ErrorNote } from "./ui";
 import { clock, timeAgo } from "@/lib/format";
 import { uploadMedia } from "@/lib/client-upload";
+import { guessType, LIMITS } from "@/lib/media";
 import { rip, stampWord } from "@/lib/paper";
 import { uploadCover } from "@/lib/cover";
 import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip } from "./Filmstrip";
-import { deleteDraft, draftArt, draftProblem, draftShots, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
+import { bringSongsHome, deleteDraft, draftArt, draftProblem, draftShots, draftSong, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
 import { SaveSheet } from "./SaveSheet";
 import { fxAt, FX_KINDS, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
@@ -65,6 +66,8 @@ import {
   cameraStream,
   cueSong,
   decodeSong,
+  keepSong,
+  keptSong,
   fileForRecording,
   hearSong,
   holdSong,
@@ -361,12 +364,13 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     listDrafts(me.id)
       .then((list) => {
         if (!gone) setDrafts(list);
+        return bringSongsHome(list, new Set([...songs, ...beats].flatMap((item) => [item.fileUrl, item.previewUrl]).filter((url): url is string => Boolean(url))));
       })
       .catch(() => undefined);
     return () => {
       gone = true;
     };
-  }, [phase, me.id]);
+  }, [phase, me.id, songs, beats]);
 
   useEffect(() => {
     if (phase === "pick" || phase === "edit") return;
@@ -1742,7 +1746,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         const file = await ownArtFile(item.art);
         if (file) art.set(item.art, file);
       }
-      await saveDraft(draft, art);
+      await saveDraft(draft, art, keptSong(songUrl));
     } catch (problem) {
       setLeaving(false);
       setError(draftProblem(problem));
@@ -1785,6 +1789,9 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       }
       kept.push(item);
     }
+    // A song off this phone is kept with the draft. Its old link doesn't work anymore.
+    const own = await draftSong(draft.id).catch(() => null);
+    const songLink = own ? keepSong(own) : draft.song.url.startsWith("blob:") ? "" : draft.song.url;
     setStickers(kept);
     setMode(draft.mode);
     setMax(draft.max);
@@ -1794,7 +1801,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     setEffects(draft.effects);
     setText(draft.text);
     setLookSet(draft.look);
-    setSongUrl(draft.song.url);
+    setSongUrl(songLink);
     setSongName(draft.song.name);
     setSongStart(draft.song.start);
     setSongBpm(draft.song.bpm);
@@ -2817,6 +2824,13 @@ function SongSheet({
         kind="audio"
         label="use a file"
         hint="it only goes in this clip. the song doesn't get posted"
+        keep={async (file) => {
+          if (file.size > LIMITS.audio) throw new Error(`That's over ${LIMITS.audio / 1024 / 1024}mb.`);
+          const typed = file.type ? file : new File([file], file.name, { type: guessType(file.name), lastModified: file.lastModified });
+          const url = keepSong(typed);
+          if (!(await decodeSong(url, typed))) throw new Error("That song won't play here. Try an mp3, wav or m4a.");
+          return url;
+        }}
         value={[...songs, ...beats].some((item) => (item.fileUrl || item.previewUrl) === songUrl) ? "" : songUrl}
         preview={false}
         onChange={(url, name) => {

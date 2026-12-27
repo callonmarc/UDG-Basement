@@ -2278,3 +2278,7 @@ main h2 + .phone-steps { margin-top: .9rem; }
 .pic-app:first-child { padding: 0 0 1rem; }
 .pic-app img { width: 2.9rem; height: 2.9rem; border-radius: 11px; }
 .pic-app b { display: block; color: #fff; font-size: 1rem; }
+
+.storage-list { max-height: 15rem; overflow-y: auto; margin: .7rem 0 0; padding: 0; list-style: none; font-size: .8rem; }
+.storage-list li { display: flex; justify-content: space-between; gap: .8rem; padding: .35rem 0; border-top: 1px solid var(--line); }
+.storage-list li span:last-child { flex: none; }

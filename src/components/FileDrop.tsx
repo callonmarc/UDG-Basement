@@ -27,6 +27,7 @@ export function FileDrop({
   hint,
   preview = true,
   previewShape = "avatar",
+  keep,
 }: {
   kind: UploadKind;
   label: string;
@@ -36,6 +37,8 @@ export function FileDrop({
   hint?: string;
   preview?: boolean;
   previewShape?: "avatar" | "wide" | "square";
+  /** For files that never leave the phone. Gives back a link to use instead of uploading. */
+  keep?: (file: File) => Promise<string>;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
@@ -49,7 +52,7 @@ export function FileDrop({
     setError("");
     onPick?.(file);
     try {
-      const url = await uploadMedia(file, kind);
+      const url = await (keep ? keep(file) : uploadMedia(file, kind));
       setName(file.name);
       onChange(url, file.name);
     } catch (err) {
@@ -81,7 +84,7 @@ export function FileDrop({
         />
         <Icon size={18} strokeWidth={1.8} className="dropzone-icon" />
         <span className="dropzone-copy">
-          <span className="dropzone-kicker">{busy ? "uploading…" : label}</span>
+          <span className="dropzone-kicker">{busy ? keep ? "opening…" : "uploading…" : label}</span>
           <span className="muted text-sm">{value ? name || "file attached" : hint ?? HINT[kind]}</span>
         </span>
       </button>

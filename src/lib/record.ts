@@ -234,6 +234,21 @@ export async function playPreview(song: HTMLAudioElement | null) {
   await playSong(song);
 }
 
+/** Songs picked off the phone. The finished clip has the song in it, so the song itself never gets uploaded. */
+const songFiles = new Map<string, File>();
+
+/** A link to a song that only works on this phone, until the page closes. */
+export function keepSong(file: File): string {
+  for (const [url, kept] of songFiles) {
+    if (kept.name === file.name && kept.size === file.size && kept.lastModified === file.lastModified) return url;
+  }
+  const url = URL.createObjectURL(file);
+  songFiles.set(url, file);
+  return url;
+}
+
+export const keptSong = (url: string) => songFiles.get(url) ?? null;
+
 /** Pass the file when there is one. Pages aren't allowed to fetch files that only live in the browser. */
 export async function decodeSong(url: string, file?: Blob): Promise<AudioBuffer | null> {
   const cached = songBuffers.get(url);
@@ -241,7 +256,7 @@ export async function decodeSong(url: string, file?: Blob): Promise<AudioBuffer 
   const ctx = unlockAudio();
   if (!ctx || !url) return null;
   try {
-    const res = file ?? (await fetch(url));
+    const res = file ?? songFiles.get(url) ?? (await fetch(url));
     if (res instanceof Response && !res.ok) return null;
     const data = await res.arrayBuffer();
     const buffer = await ctx.decodeAudioData(data.slice(0));
