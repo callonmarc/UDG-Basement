@@ -1,6 +1,6 @@
-import { unlink } from "node:fs/promises";
+import { readdir, stat, unlink } from "node:fs/promises";
 import path from "node:path";
-import { del } from "@vercel/blob";
+import { del, list } from "@vercel/blob";
 import { accountSub } from "./auth";
 import { sql } from "./db";
 import { LOCAL_UPLOAD_DIR, safeUploadName } from "./local-files";
@@ -51,4 +51,62 @@ export async function deleteFiles(urls: string[]): Promise<void> {
   } catch (error) {
     console.error("could not delete files", error instanceof Error ? error.message : error);
   }
+}
+
+export type Leftover = { url: string; name: string; size: number; at: string };
+export type Storage = { files: number; bytes: number; left: Leftover[] };
+
+/** The same file can be written two ways in a link, like with %20 or a space. */
+function sameName(url: string): string {
+  try {
+    return decodeURIComponent(new URL(url, "https://udg.invalid").pathname);
+  } catch {
+    return url;
+  }
+}
+
+async function everyFile(): Promise<Leftover[]> {
+  const all: Leftover[] = [];
+  if (!process.env.BLOB_READ_WRITE_TOKEN?.trim() && !process.env.BLOB_STORE_ID?.trim()) {
+    for (const name of await readdir(LOCAL_UPLOAD_DIR).catch(() => [])) {
+      if (!safeUploadName(name)) continue;
+      const facts = await stat(path.join(LOCAL_UPLOAD_DIR, name));
+      all.push({ url: `/uploads/${name}`, name, size: facts.size, at: facts.mtime.toISOString() });
+    }
+    return all;
+  }
+  let cursor: string | undefined;
+  do {
+    const page = await list({ limit: 1000, cursor });
+    all.push(...page.blobs.map((blob) => ({ url: blob.url, name: blob.pathname, size: blob.size, at: new Date(blob.uploadedAt).toISOString() })));
+    cursor = page.hasMore ? page.cursor : undefined;
+  } while (cursor);
+  return all;
+}
+
+/** Everything saved, and which of it nothing uses. New files are left out, since somebody could be about to post them. */
+export async function checkStorage(): Promise<Storage> {
+  // Files first. Anything posted while this runs then still counts as used.
+  const all = await everyFile();
+  const rows = await sql<{ url: string }>(
+    [
+      ...FILES.map(([table, column]) => `select ${column} as url from ${table} where ${column} <> ''`),
+      `select media_url as url from reports where media_url <> '' and closed_at is null`,
+    ].join(" union "),
+  );
+  const used = new Set(rows.map((row) => sameName(row.url)));
+  const day = Date.now() - 24 * 60 * 60 * 1000;
+  return {
+    files: all.length,
+    bytes: all.reduce((sum, file) => sum + file.size, 0),
+    left: all.filter((file) => !used.has(sameName(file.url)) && Date.parse(file.at) < day).sort((a, b) => b.size - a.size),
+  };
+}
+
+/** Deletes the ones that were shown, as long as they're still not used. */
+export async function clearLeftovers(shown: string[]): Promise<Storage> {
+  const wanted = new Set(shown);
+  const { left } = await checkStorage();
+  await deleteFiles(left.map((file) => file.url).filter((url) => wanted.has(url)));
+  return checkStorage();
 }

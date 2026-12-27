@@ -61,9 +61,11 @@ async function run<T>(mode: IDBTransactionMode, work: (drafts: IDBObjectStore, f
 
 const footageOf = (id: string) => IDBKeyRange.bound(`${id}/`, `${id}/\uffff`);
 
+const songKey = (draftId: string) => `${draftId}/the-song`;
+
 const artKey = (draftId: string, art: string) => `${draftId}/art-${art}`;
 
-export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot, "url">[] }, art: Map<string, Blob>) {
+export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot, "url">[] }, art: Map<string, Blob>, song: File | null) {
   // Asks the browser not to clear drafts when the phone runs low on space.
   void navigator.storage?.persist?.().catch(() => undefined);
   // Safari can refuse to store video files as files, but it always takes their bytes.
@@ -79,6 +81,7 @@ export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot
       footage: { name: id, type: blob.type, bytes: await blob.arrayBuffer() } satisfies Footage,
     })),
   );
+  const songs = song ? [{ key: songKey(draft.id), footage: { name: song.name, type: song.type, bytes: await song.arrayBuffer() } satisfies Footage }] : [];
   const light: Draft = {
     ...draft,
     shots: draft.shots.map((shot) => {
@@ -88,7 +91,7 @@ export async function saveDraft(draft: Omit<Draft, "shots"> & { shots: Omit<Shot
   };
   await run("readwrite", (drafts, footage) => {
     footage.delete(footageOf(draft.id));
-    [...takes, ...pictures].forEach((item) => footage.put(item.footage, item.key));
+    [...takes, ...pictures, ...songs].forEach((item) => footage.put(item.footage, item.key));
     return drafts.put(light);
   });
 }
@@ -105,6 +108,27 @@ export async function draftShots(draft: Draft): Promise<Omit<Shot, "url">[]> {
     if (kept) found.push({ ...shot, file: new File([kept.bytes], kept.name, { type: kept.type }) });
   }
   return found;
+}
+
+/** The song, when it came off this phone. */
+export async function draftSong(draftId: string): Promise<File | null> {
+  const kept = await run<Footage | undefined>("readonly", (_drafts, footage) => footage.get(songKey(draftId)));
+  return kept ? new File([kept.bytes], kept.name, { type: kept.type }) : null;
+}
+
+/** Songs used to be uploaded just for the draft. This copies them back, so the draft still has its song once those are cleared out. */
+export async function bringSongsHome(all: Draft[], posted: Set<string>): Promise<void> {
+  for (const { id, song } of all) {
+    if (!song.url || song.url.startsWith("blob:") || posted.has(song.url)) continue;
+    if (await draftSong(id)) continue;
+    const res = await fetch(song.url);
+    if (!res.ok) continue;
+    const footage: Footage = { name: song.name, type: res.headers.get("content-type") ?? "", bytes: await res.arrayBuffer() };
+    // It may have been deleted while this was loading.
+    if (await run<Draft | undefined>("readonly", (drafts) => drafts.get(id))) {
+      await run("readwrite", (_drafts, kept) => kept.put(footage, songKey(id)));
+    }
+  }
 }
 
 /** A picture someone put on the clip. */

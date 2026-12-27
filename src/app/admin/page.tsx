@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TopBar } from "@/components/AppShell";
 import { AdminDesk } from "@/components/AdminDesk";
+import { StorageDesk } from "@/components/StorageDesk";
 import { ShareButton } from "@/components/ShareButton";
 import { listReports } from "@/lib/reports";
 import {
@@ -45,6 +46,9 @@ export default async function AdminPage() {
         listings={await recentAdminListings()}
         feedback={await recentAdminFeedback()}
       />
+      <div className="mt-6">
+        <StorageDesk />
+      </div>
     </>
   );
 }
