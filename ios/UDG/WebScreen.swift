@@ -197,6 +197,8 @@ extension WebScreen: WKUIDelegate {
         let box = UIAlertController(title: nil, message: message, preferredStyle: .alert)
         box.addAction(UIAlertAction(title: "ok", style: .default) { _ in completionHandler() })
         show(box)
+        // The page has to get an answer. The app crashes without one.
+        if box.presentingViewController == nil { completionHandler() }
     }
 
     func webView(_ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String, initiatedByFrame frame: WKFrameInfo, completionHandler: @escaping @MainActor (Bool) -> Void) {
@@ -204,6 +206,7 @@ extension WebScreen: WKUIDelegate {
         box.addAction(UIAlertAction(title: "cancel", style: .cancel) { _ in completionHandler(false) })
         box.addAction(UIAlertAction(title: "ok", style: .default) { _ in completionHandler(true) })
         show(box)
+        if box.presentingViewController == nil { completionHandler(false) }
     }
 
     /// The phone still asks once by itself. This stops the page from asking a second time.

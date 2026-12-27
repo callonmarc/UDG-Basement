@@ -3,3 +3,4 @@ node_modules/
 .pglite/
 .uploads/
 public/uploads/
+*.tsbuildinfo

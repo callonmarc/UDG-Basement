@@ -191,10 +191,9 @@ final class UDGTests: XCTestCase {
     func testPageQuestionsShow() async throws {
         async let answer = js("return confirm('sure?')")
         try await until("the question") { (self.screen.presentedViewController as? UIAlertController)?.message == "sure?" }
-        screen.dismiss(animated: false)
-        // Nobody can press the button from here, so close the page to let the question go.
-        screen.web.reload()
-        _ = try? await answer
+        press("ok")
+        let said = try await answer as? Bool
+        XCTAssertEqual(said, true)
     }
 
     func testNoSignal() async throws {
@@ -205,6 +204,15 @@ final class UDGTests: XCTestCase {
         XCTAssertEqual(button?.isHidden, false)
         button?.sendActions(for: .touchUpInside)
         try await until("the page after trying again") { self.screen.web.url?.path() == "/shows" && button?.superview?.isHidden == true }
+    }
+
+    /// Presses a button on the box that's showing. UIKit has no public way to do that.
+    private func press(_ title: String) {
+        guard let box = screen.presentedViewController as? UIAlertController, let action = box.actions.first(where: { $0.title == title }),
+              let block = action.value(forKey: "handler") else { return XCTFail("no \(title) button") }
+        typealias Press = @convention(block) (UIAlertAction) -> Void
+        unsafeBitCast(block as AnyObject, to: Press.self)(action)
+        box.dismiss(animated: false)
     }
 
     private func find<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
