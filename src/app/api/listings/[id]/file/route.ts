@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { requireProfile } from "../../../../../lib/api";
 import { bad } from "../../../../../lib/http";
+import { fileLink } from "../../../../../lib/leave";
 import { tellDownload } from "../../../../../lib/news";
 import { countDownload, getListing } from "../../../../../lib/queries";
 
@@ -19,11 +20,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (await countDownload(id, ctx.profile.id)) await tellDownload(listing, ctx.profile);
     });
   }
-  let location = listing.fileUrl;
-  if (!location.startsWith("/")) {
-    const url = new URL(location);
-    url.searchParams.set("download", "1");
-    location = url.toString();
-  }
+  const location = await fileLink(listing.fileUrl, listing.title);
   return new Response(null, { status: 302, headers: { location, "cache-control": "private, no-store" } });
 }

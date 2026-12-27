@@ -35,6 +35,32 @@ export function typesFor(kind: UploadKind): string[] {
 }
 
 const BLOB_HOST = /(^|\.)blob\.vercel-storage\.com$/i;
+/** Where files in Cloudflare R2 can be opened. */
+export function filesHome(): string {
+  return originOf(process.env.R2_PUBLIC_URL) ?? "https://files.udgbasement.com";
+}
+
+/** Just the start of a pasted link, with or without the https. */
+export function originOf(link: string | undefined): string | null {
+  const text = link?.trim();
+  if (!text) return null;
+  try {
+    return new URL(/^https?:\/\//i.test(text) ? text : `https://${text}`).origin;
+  } catch {
+    return null;
+  }
+}
+
+export const inBlob = (url: string) => /^https:\/\/[^/]+\.blob\.vercel-storage\.com\//i.test(url);
+
+/**
+ * For reading a file instead of just playing it. A browser that already played it holds a copy that can't be read,
+ * and so does Cloudflare, so this asks for it under another name.
+ */
+export function readable(url: string): string {
+  return url.startsWith("https:") ? `${url}${url.includes("?") ? "&" : "?"}from=${encodeURIComponent(location.host)}` : url;
+}
+
 const YOUTUBE_HOST = /^(www\.)?(youtube\.com|youtube-nocookie\.com|youtu\.be|m\.youtube\.com)$/i;
 
 export function mediaUrl(value: unknown, allow: "file" | "video" = "file"): string | null {
@@ -46,6 +72,7 @@ export function mediaUrl(value: unknown, allow: "file" | "video" = "file"): stri
   try {
     const url = new URL(raw);
     if (url.protocol !== "https:") return null;
+    if (url.origin === filesHome()) return url.toString();
     if (BLOB_HOST.test(url.hostname)) return url.toString();
     if (allow === "video" && YOUTUBE_HOST.test(url.hostname)) return url.toString();
     return null;
@@ -109,6 +136,13 @@ const EXT_TYPES: Record<string, string> = {
   ".webp": "image/webp",
   ".gif": "image/gif",
 };
+
+export function endingFor(type: string): string {
+  if (type === "audio/mp3") return ".mp3";
+  if (type === "audio/x-wav" || type === "audio/wave") return ".wav";
+  if (type === "audio/x-m4a" || type === "audio/m4a") return ".m4a";
+  return Object.keys(EXT_TYPES).find((ending) => EXT_TYPES[ending] === type) ?? "";
+}
 
 export function guessType(filename: string): string {
   const dot = filename.lastIndexOf(".");

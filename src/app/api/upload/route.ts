@@ -6,6 +6,7 @@ import { csrfOk } from "../../../lib/csrf";
 import { json } from "../../../lib/http";
 import { LOCAL_UPLOAD_DIR } from "../../../lib/local-files";
 import { LIMITS, type UploadKind } from "../../../lib/media";
+import { r2On } from "../../../lib/r2";
 import { clientKey, rateLimitStore } from "../../../lib/rate-limit";
 import { sniffUpload } from "../../../lib/sniff";
 
@@ -14,6 +15,7 @@ function blobConfigured() {
 }
 
 export async function GET() {
+  if (r2On()) return json({ mode: "r2", spare: blobConfigured() });
   if (blobConfigured()) return json({ mode: "blob" });
   if (process.env.VERCEL === "1") {
     return json({
@@ -31,7 +33,7 @@ export async function POST(request: Request) {
   if (!(await rateLimitStore(`upload:${actor.sub || clientKey(request)}`, 100, 60 * 60 * 1000))) {
     return json({ error: "Too many uploads. Try later." }, 429);
   }
-  if (blobConfigured()) {
+  if (r2On() || blobConfigured()) {
     return json({ error: "Use the blob uploader on this host." }, 400);
   }
   const form = await request.formData();

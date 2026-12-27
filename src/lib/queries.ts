@@ -400,6 +400,12 @@ export async function listPosts(
   return posts.map((post) => ({ ...post, comments: byPost.get(post.id) ?? [] }));
 }
 
+/** A clip's video, and what to call it once it's saved. */
+export async function clipFile(id: string): Promise<{ url: string; title: string } | null> {
+  const [row] = await sql<{ url: string; title: string }>(`select clip_url as url, coalesce(nullif(song, ''), 'udg clip') as title from posts where id = $1 and clip_url <> ''`, [id]);
+  return row ?? null;
+}
+
 /** Gives back the files it was using. */
 export async function deletePost(id: string, userId: string, admin = false): Promise<string[]> {
   const row = await sql<{ user_id: string }>(`select user_id from posts where id = $1`, [id]);

@@ -12,6 +12,7 @@
     "@types/react-dom": "latest",
     "@vercel/blob": "^3.0.1",
     "autoprefixer": "latest",
+    "aws4fetch": "^1.0.20",
     "eslint": "latest",
     "eslint-config-next": "latest",
     "lucide-react": "latest",

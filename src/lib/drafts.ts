@@ -1,6 +1,7 @@
 import type { ClipText } from "./fx";
 import type { LookId } from "./looks";
 import type { ClipEffect, Shot, Take } from "./mix";
+import { readable } from "./media";
 import type { Sticker } from "./stickers";
 
 /** An unfinished clip. It stays on the phone it was filmed on. */
@@ -121,7 +122,7 @@ export async function bringSongsHome(all: Draft[], posted: Set<string>): Promise
   for (const { id, song } of all) {
     if (!song.url || song.url.startsWith("blob:") || posted.has(song.url)) continue;
     if (await draftSong(id)) continue;
-    const res = await fetch(song.url);
+    const res = await fetch(readable(song.url));
     if (!res.ok) continue;
     const footage: Footage = { name: song.name, type: res.headers.get("content-type") ?? "", bytes: await res.arrayBuffer() };
     // It may have been deleted while this was loading.
