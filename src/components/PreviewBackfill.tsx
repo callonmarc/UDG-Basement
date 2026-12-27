@@ -1,6 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { readable } from "@/lib/media";
 import { useEffect, useRef } from "react";
 import { uploadPreview } from "@/lib/preview";
 import type { MissingPreview } from "@/lib/types";
@@ -17,7 +18,7 @@ export function PreviewBackfill({ items }: { items: MissingPreview[] }) {
       let made = 0;
       for (const item of items) {
         try {
-          const song = await fetch(item.fileUrl);
+          const song = await fetch(readable(item.fileUrl));
           if (!song.ok) continue;
           const previewUrl = await uploadPreview(await song.blob(), item.previewStart, item.clipSeconds);
           const res = await fetch(`/api/listings/${item.id}/preview`, {

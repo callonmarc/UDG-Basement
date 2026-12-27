@@ -36,6 +36,32 @@ After that, people use your site, not GitHub and not Grok Build.
 
 Video, audio, and profile photo uploads on Vercel need a **Blob** store: Vercel project → Storage → Create Database → Blob (pick **Public**, and add the read-write token if you see that checkbox). Connecting a store does **not** email you. Open **Deployments**, open the latest Production deploy, **⋯ → Redeploy**. Locally, files save under `.uploads/`.
 
+## Files
+
+Songs, videos and pictures can live in Cloudflare R2 instead of Blob. It has 10 GB free, and playing files doesn't cost extra data. Until the keys below are set, everything stays in Blob.
+
+1. In Cloudflare, open **R2** and turn it on. Create a bucket named `udg-files`.
+2. In the bucket's **Settings → Custom Domains**, add `files.udgbasement.com`. Wait until it says **Active**.
+3. In the same Settings, under **CORS Policy**, paste this:
+
+   ```json
+   [
+     {
+       "AllowedOrigins": ["*"],
+       "AllowedMethods": ["GET", "HEAD", "PUT"],
+       "AllowedHeaders": ["content-type", "cache-control"],
+       "MaxAgeSeconds": 3600
+     }
+   ]
+   ```
+
+4. Back on the R2 page, open **Manage API Tokens** and create one with **Object Read & Write**, only for `udg-files`. It shows the keys once.
+5. In Vercel → Settings → Environment Variables, set these for **Production**, marked sensitive: `R2_ENDPOINT` (the link ending in `r2.cloudflarestorage.com`), `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`. A different bucket name or domain goes in `R2_BUCKET` and `R2_PUBLIC_URL`.
+6. Redeploy. New uploads now go to Cloudflare.
+7. On the admin page, under storage: **check for leftovers**, then **test Cloudflare**, then **move files to Cloudflare**. Moving copies the files, so the old ones stay in Vercel until you clear them out there.
+
+Leave Blob connected until everything's moved. A new upload falls back to it if Cloudflare can't take the file. A deleted file can stay open to people who have its link for about 5 minutes.
+
 ## Email
 
 Password reset emails go out through [Resend](https://resend.com). Until this is set up everything else works, and the admin page can still make a reset link by hand.

@@ -1,3 +1,12 @@
+/** Files in Cloudflare R2 are sent to one address and opened at another. Set when the site is built. */
+const files = [process.env.R2_ENDPOINT, process.env.R2_PUBLIC_URL?.trim() || "https://files.udgbasement.com"]
+  .map((link) => link?.trim())
+  .filter(Boolean)
+  .map((link) => (/^https?:\/\//i.test(link) ? link : `https://${link}`))
+  .filter((link) => URL.canParse(link))
+  .map((link) => new URL(link).origin)
+  .join(" ");
+
 /** @type {import('next').NextConfig} */
 const securityHeaders = [
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -13,7 +22,7 @@ const securityHeaders = [
       "img-src 'self' data: blob: https:",
       "media-src 'self' blob: https:",
       "font-src 'self'",
-      "connect-src 'self' https://vercel.com https://blob.vercel-storage.com https://*.blob.vercel-storage.com https://*.public.blob.vercel-storage.com",
+      `connect-src 'self' https://vercel.com https://blob.vercel-storage.com https://*.blob.vercel-storage.com https://*.public.blob.vercel-storage.com ${files}`,
       "frame-src https://www.youtube-nocookie.com https://www.youtube.com",
       "object-src 'none'",
       "base-uri 'self'",

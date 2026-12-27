@@ -1,6 +1,7 @@
 "use client";
 
 import { uploadMedia } from "./client-upload";
+import { readable } from "./media";
 
 const TALL = 960;
 
@@ -21,7 +22,7 @@ async function frameOf(source: File | string, at: number): Promise<File | null> 
     video.preload = "auto";
     const loaded = wait("loadeddata");
     // The player may already hold a copy that can't be read from here, so ask under another name.
-    video.src = typeof source === "string" && source.startsWith("https:") ? `${source}${source.includes("?") ? "&" : "?"}still=1` : url;
+    video.src = typeof source === "string" ? readable(source) : url;
     video.load();
     await loaded;
     const canvas = document.createElement("canvas");

@@ -12,6 +12,7 @@ import { SendTo } from "./SendTo";
 import { ShareButton } from "./ShareButton";
 import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
+import { readable } from "@/lib/media";
 import type { Comment, Post, Profile } from "@/lib/types";
 import { buzz } from "@/lib/native";
 
@@ -191,7 +192,7 @@ function ClipSlide({
     if (file) return;
     try {
       // The copy the player loaded can't be read from here, so ask for a fresh one.
-      const res = await fetch(post.clipUrl, { cache: "no-store" });
+      const res = await fetch(readable(post.clipUrl), { cache: "no-store" });
       if (!res.ok) throw new Error("missing");
       setFile(await res.blob());
     } catch {
@@ -341,7 +342,7 @@ function ClipSlide({
       {saving ? (
         <SaveSheet
           video={file}
-          link={stuck && post.clipUrl ? downloadLink(post.clipUrl) : undefined}
+          link={stuck && post.clipUrl ? `/api/posts/${post.id}/file` : undefined}
           onClose={() => {
             setSaving(false);
             setPaused(false);
@@ -368,9 +369,4 @@ function ClipSlide({
       )}
     </section>
   );
-}
-
-/** Our video storage sends the file as a download when it's asked this way. */
-function downloadLink(url: string) {
-  return url.includes(".blob.vercel-storage.com") ? `${url}${url.includes("?") ? "&" : "?"}download=1` : url;
 }

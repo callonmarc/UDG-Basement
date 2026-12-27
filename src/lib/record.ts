@@ -1,3 +1,4 @@
+import { readable } from "./media";
 import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip, spanAmount, textAt, type ClipText } from "./fx";
 import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
@@ -256,7 +257,7 @@ export async function decodeSong(url: string, file?: Blob): Promise<AudioBuffer 
   const ctx = unlockAudio();
   if (!ctx || !url) return null;
   try {
-    const res = file ?? songFiles.get(url) ?? (await fetch(url));
+    const res = file ?? songFiles.get(url) ?? (await fetch(readable(url)));
     if (res instanceof Response && !res.ok) return null;
     const data = await res.arrayBuffer();
     const buffer = await ctx.decodeAudioData(data.slice(0));

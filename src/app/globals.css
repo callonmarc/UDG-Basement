@@ -2282,3 +2282,4 @@ main h2 + .phone-steps { margin-top: .9rem; }
 .storage-list { max-height: 15rem; overflow-y: auto; margin: .7rem 0 0; padding: 0; list-style: none; font-size: .8rem; }
 .storage-list li { display: flex; justify-content: space-between; gap: .8rem; padding: .35rem 0; border-top: 1px solid var(--line); }
 .storage-list li span:last-child { flex: none; }
+.storage-place + .storage-place { margin-top: 1.1rem; }
