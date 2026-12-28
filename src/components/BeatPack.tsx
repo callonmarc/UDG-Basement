@@ -209,14 +209,14 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
           </p>
           <div className="row-acts">
             <Link href={`/profile/${me.username}`} className="row-link">
-              your page
+              <span>your page</span>
             </Link>
             <Link href="/stats" className="row-link">
-              your stats
+              <span>your stats</span>
             </Link>
             {payable || app ? null : (
               <Link href="/setup" className="row-link">
-                set how you get paid
+                <span>set how you get paid</span>
               </Link>
             )}
           </div>
@@ -224,7 +224,7 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
       ) : null}
       {beats.length > 1 && !app ? (
         <label className="pack-all">
-          price for all of them
+          <span>price for all of them</span>
           <span>
             $
             <input
@@ -270,11 +270,11 @@ export function BeatPack({ me, onBusy }: { me: Profile; onBusy: (busy: boolean) 
           </div>
           <p className="pack-state">
             <button type="button" onClick={() => setOpen(open === beat.key ? "" : beat.key)} aria-expanded={open === beat.key}>
-              plays from {clock(beat.start)}
+              <span>plays from {clock(beat.start)}</span>
             </button>
             {beat.state === "failed" ? (
               <button type="button" style={{ color: "var(--red)" }} onClick={() => { change(beat.key, { state: "waiting" }); void work(); }}>
-                didn&apos;t upload. try again
+                <span>didn&apos;t upload. try again</span>
               </button>
             ) : (
               <span>{beat.state === "ready" ? "ready" : beat.state === "posting" ? "posting…" : beat.state === "uploading" ? "uploading…" : "up next"}</span>

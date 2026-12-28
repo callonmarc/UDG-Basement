@@ -35,7 +35,7 @@ export default async function BeatsPage({ searchParams }: Ask) {
         {viewer.profile && <ListingComposer kind="beat" me={viewer.profile} />}
         {items.some((item) => item.userId === viewer.profile?.id) ? (
           <Link href="/stats" className="row-link mb-2">
-            your stats
+            <span>your stats</span>
           </Link>
         ) : null}
       </ComposeSpot>

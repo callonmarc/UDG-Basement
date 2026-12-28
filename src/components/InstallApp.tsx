@@ -48,10 +48,10 @@ export function InstallApp() {
             </a>
           ) : null}
           <Link href="/app" className={`btn ${phone.canLeave ? "btn-ghost" : "btn-yellow"}`}>
-            show me how
+            <span>show me how</span>
           </Link>
           <button type="button" className="btn btn-ghost" onClick={askLater}>
-            later
+            <span>later</span>
           </button>
         </div>
       </div>
@@ -75,7 +75,7 @@ export function InstallApp() {
           </Link>
         )}
         <button type="button" className="btn btn-ghost" onClick={askLater}>
-          later
+          <span>later</span>
         </button>
       </div>
     </div>

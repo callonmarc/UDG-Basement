@@ -352,7 +352,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
           <Avatar profile={person} size={38} />
           <span>
             <b>
-              {name}
+              <span>{name}</span>
               {muted ? <BellOff size={13} aria-label="muted" /> : null}
             </b>
             <small>{feed.view.typing ? "typing…" : `@${person.username}`}</small>
@@ -381,7 +381,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
             </div>
           ) : (
             <button type="button" className="chat-older" onClick={() => void loadOlder()}>
-              older messages
+              <span>older messages</span>
             </button>
           )}
           {list.map((message, i) => {
@@ -406,7 +406,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
                   <p className="chat-failed">
                     {message.problem}{" "}
                     <button type="button" onClick={() => void deliver(message.id)}>
-                      try again
+                      <span>try again</span>
                     </button>{" "}
                     <button
                       type="button"
@@ -415,7 +415,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
                         setGoing((now) => now.filter((item) => item.id !== message.id));
                       }}
                     >
-                      delete
+                      <span>delete</span>
                     </button>
                   </p>
                 ) : message === newest && message.mine ? (
@@ -447,7 +447,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
           <p className="chat-blocked">
             you blocked {name}.{" "}
             <button type="button" onClick={() => void block()}>
-              unblock
+              <span>unblock</span>
             </button>
           </p>
         ) : talking ? (

@@ -23,11 +23,11 @@ export default async function BeatStatsPage({ params }: { params: Promise<{ id: 
       <StatLine plays={beat.plays} week={beat.week} downloads={beat.downloads} sold={beat.sold} clips={beat.clips} />
       <div className="row-acts mb-5">
         <Link href={listingPath(beat.kind, beat.id)} className="row-link">
-          see it
+          <span>see it</span>
         </Link>
         {beat.clips ? (
           <Link href={`/clips?beat=${beat.id}`} className="row-link">
-            clips
+            <span>clips</span>
           </Link>
         ) : null}
         <ShareButton path={listingPath(beat.kind, beat.id)} title={`${beat.title} on UDG`} label="share" className="row-link gap-2" />
@@ -50,7 +50,7 @@ export default async function BeatStatsPage({ params }: { params: Promise<{ id: 
                 </span>
               </Link>
               <Link href={`/messages/${person.username}`} className="btn btn-ghost">
-                message
+                <span>message</span>
               </Link>
             </li>
           ))}

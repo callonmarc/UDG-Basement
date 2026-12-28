@@ -53,7 +53,7 @@ export function ProfileTabs({
       <div className="you-tabs" role="tablist" aria-label={`From ${user.displayName}`}>
         {names.map((name) => (
           <button key={name} type="button" role="tab" aria-selected={tab === name} className={tab === name ? "on" : ""} onClick={() => setTab(name)}>
-            {name}
+            <span>{name}</span>
             {count(name) && name !== "saved" ? <small>{count(name)}</small> : null}
           </button>
         ))}

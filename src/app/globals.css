@@ -2184,6 +2184,7 @@ html.filming .studio-shell { visibility: visible; background: transparent; }
 .chat-icon { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; color: #d0d0d0; cursor: pointer; }
 .chat-who { display: flex; align-items: center; gap: .65rem; min-width: 0; flex: 1; min-height: 2.75rem; }
 .chat-who span { min-width: 0; }
+.chat-who b > span, .chat-row-words > b > span { overflow: hidden; text-overflow: ellipsis; }
 .chat-who b, .chat-row-words > b { display: flex; align-items: center; gap: .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 700; }
 .chat-who small { display: block; color: var(--muted); font-size: .76rem; }
 .chat-who svg, .chat-row-words svg { flex-shrink: 0; color: var(--muted); }

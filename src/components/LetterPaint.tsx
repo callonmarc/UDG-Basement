@@ -85,6 +85,9 @@ function paintable(node: Element, seen: Map<Element, boolean>, gray = false) {
  * Colors random letters all over the app. It uses the browser's text highlights, so the page itself isn't
  * touched: words stay whole for screen readers, copying and search. The browser goes over every painted letter on
  * every frame, so only words near the screen are painted. Otherwise long feeds scroll badly.
+ *
+ * Safari only colors words that have an element of their own. Text straight inside a button, or next to an icon in a
+ * flex row, needs a <span> around it.
  */
 export function LetterPaint() {
   const pathname = usePathname();

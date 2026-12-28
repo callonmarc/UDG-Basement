@@ -38,7 +38,7 @@ function PriceField({ value, onChange }: { value: string; onChange: (v: string) 
         onChange={(event) => onChange(event.target.value.replace(/[^\d]/g, ""))}
       />
       <button type="button" className={`price-free ${free ? "on" : ""}`} onClick={() => onChange("")}>
-        free
+        <span>free</span>
       </button>
     </div>
   );
@@ -150,7 +150,7 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
       {isBeat ? (
         <>
           <button type="button" className="row-link mb-2 underline" onClick={() => setPack(true)}>
-            got more than one? drop them all in at once
+            <span>got more than one? drop them all in at once</span>
           </button>
           <input
             name="title"
@@ -200,14 +200,14 @@ export function ListingComposer({ kind, me }: { kind: "feature" | "beat"; me: Pr
           <div className="seg" role="group" aria-label="Need or offering">
             {FEATURE_SIDES.map((item) => (
               <button key={item.id} type="button" aria-pressed={side === item.id} className={side === item.id ? "on on-yellow" : ""} onClick={() => setSide(item.id)}>
-                {item.label}
+                <span>{item.label}</span>
               </button>
             ))}
           </div>
           <div className="chips mt-3" role="group" aria-label="What kind of feature">
             {FEATURE_SLOTS.map((item) => (
               <button key={item} type="button" aria-pressed={slot === item} className={slot === item ? "on" : ""} onClick={() => setSlot(item)}>
-                {item}
+                <span>{item}</span>
               </button>
             ))}
           </div>
@@ -287,7 +287,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
     <>
       <h3>
         <button type="button" className="row-open" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {item.title}
+          <span>{item.title}</span>
         </button>
       </h3>
       <p className="row-facts">
@@ -371,7 +371,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
               {!mine && me ? (
                 item.inquired ? (
                   <Link href={`/inbox#${item.requestId}`} className="btn btn-ghost">
-                    {item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}
+                    <span>{item.requestStatus === "new" ? "messages" : `${item.requestStatus} · messages`}</span>
                   </Link>
                 ) : grab ? null : (
                   <button type="button" onClick={() => setAsking(true)} className={`btn ${free ? "btn-green" : "btn-red"}`}>
@@ -381,12 +381,12 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
               ) : null}
               {grab && me && !item.inquired ? (
                 <button type="button" onClick={() => setAsking(true)} className="row-link">
-                  hit them up
+                  <span>hit them up</span>
                 </button>
               ) : null}
               {me ? (
                 <SendTo item={{ listingId: item.id }} link={link} title={`${item.title} on UDG`} meId={me.id} className="row-link">
-                  send
+                  <span>send</span>
                 </SendTo>
               ) : (
                 <ShareButton path={link} title={`${item.title} on UDG`} label="share" className="row-link" />
@@ -394,12 +394,12 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
               {me && !mine ? <SaveForLater kind="listing" id={item.id} saved={item.saved} className="row-link" /> : null}
               {mine && beat ? (
                 <Link href={`/stats/${item.id}`} className="row-link">
-                  stats
+                  <span>stats</span>
                 </Link>
               ) : null}
               {item.clipCount ? (
                 <Link href={`/clips?beat=${item.id}`} className="row-link">
-                  {item.clipCount} {item.clipCount === 1 ? "clip" : "clips"} on it
+                  <span>{item.clipCount} {item.clipCount === 1 ? "clip" : "clips"} on it</span>
                 </Link>
               ) : null}
               {mine ? <OwnerDelete href={`/api/listings/${item.id}`} /> : me ? <ReportButton kind="listing" id={item.id} who={item.author} className="row-link" /> : null}

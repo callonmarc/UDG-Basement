@@ -114,7 +114,7 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
       <div className="mt-3 flex items-center gap-3">
         {me ? (
           <button type="button" className={`btn ${going ? "btn-ghost" : "btn-yellow"}`} onClick={() => void rsvp()}>
-            {going ? "going" : "i'm going"}
+            <span>{going ? "going" : "i'm going"}</span>
           </button>
         ) : null}
         <p className="text-sm">

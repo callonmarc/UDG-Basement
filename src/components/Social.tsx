@@ -128,7 +128,7 @@ export function PostComposer({ me }: { me: Profile }) {
           className={`composer-tool ${kind === "talk" ? "on" : ""}`}
           onClick={() => setKind("talk")}
         >
-          talk
+          <span>talk</span>
         </button>
         <button
           type="button"
@@ -139,11 +139,11 @@ export function PostComposer({ me }: { me: Profile }) {
           }}
         >
           <ImagePlus size={16} strokeWidth={2} />
-          clip
+          <span>clip</span>
         </button>
         <Link href="/studio" className="composer-tool">
           <Camera size={16} strokeWidth={2} />
-          record
+          <span>record</span>
         </Link>
         <span className="composer-count">{body.length ? `${body.length}` : ""}</span>
         <button disabled={busy || !canPost} className="btn btn-yellow composer-post">
@@ -222,7 +222,10 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
               className={`comment-btn ${open ? "on" : ""}`}
               aria-expanded={open}
             >
-              <MessageCircle size={19} aria-hidden /> reply <Roll value={post.commentCount} zero="" />
+              <MessageCircle size={19} aria-hidden />
+              <span>
+                reply <Roll value={post.commentCount} zero="" />
+              </span>
             </button>
             {me && !mine ? <SaveForLater kind="post" id={post.id} saved={post.saved} size={18} /> : null}
             {isClip(post) ? <ShareButton path={`/clips?at=${post.id}`} title={post.body} className="share-btn" /> : null}

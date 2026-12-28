@@ -12,7 +12,7 @@ export function ReportButton({ kind, id, who, className, children = "report" }: 
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} aria-label="Report">
-        {children}
+        {typeof children === "string" ? <span>{children}</span> : children}
       </button>
       {open ? <ReportSheet kind={kind} id={id} who={who} onClose={() => setOpen(false)} /> : null}
     </>
@@ -73,14 +73,14 @@ export function ReportSheet({ kind, id, who, onClose }: { kind: ReportKind; id: 
               {state === "busy" ? "…" : "send report"}
             </button>
             <button type="button" className="btn btn-ghost" onClick={() => setReason("")}>
-              back
+              <span>back</span>
             </button>
           </div>
         </form>
       ) : (
         REPORT_REASONS.map((item) => (
           <button key={item} type="button" className="sheet-line" onClick={() => setReason(item)}>
-            {item}
+            <span>{item}</span>
           </button>
         ))
       )}

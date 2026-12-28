@@ -61,14 +61,14 @@ export function EmailBox({ email, waiting, username }: { email: string | null; w
             </button>
             {email ? (
               <button disabled={busy} value="remove" className="btn btn-ghost" onClick={(event) => event.currentTarget.form?.querySelector("[name=email]")?.removeAttribute("required")}>
-                take it off
+                <span>take it off</span>
               </button>
             ) : null}
           </div>
         </form>
       ) : (
         <button type="button" className="btn btn-ghost mt-3" onClick={() => setOpen(true)}>
-          {email ? "change it" : "send it again"}
+          <span>{email ? "change it" : "send it again"}</span>
         </button>
       )}
     </section>

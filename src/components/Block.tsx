@@ -61,10 +61,10 @@ export function PersonMenu({ id, who }: { id: string; who: Who }) {
       {step === "menu" ? (
         <LowSheet label={`More about ${who.displayName}`} onClose={close}>
           <button type="button" className="sheet-line red" onClick={() => setStep("block")}>
-            <UserX size={19} /> block
+            <UserX size={19} /> <span>block</span>
           </button>
           <button type="button" className="sheet-line red" onClick={() => setStep("report")}>
-            <Flag size={19} /> report
+            <Flag size={19} /> <span>report</span>
           </button>
         </LowSheet>
       ) : null}
@@ -79,7 +79,7 @@ export function PersonMenu({ id, who }: { id: string; who: Who }) {
               block
             </BlockButton>
             <button type="button" className="btn btn-ghost" onClick={close}>
-              never mind
+              <span>never mind</span>
             </button>
           </div>
         </LowSheet>
@@ -102,7 +102,7 @@ export function BlockedList({ people }: { people: BlockedPerson[] }) {
             <b>{person.displayName}</b> <span className="muted">@{person.username}</span>
           </p>
           <BlockButton who={person} on={false} className="btn btn-ghost">
-            unblock
+            <span>unblock</span>
           </BlockButton>
         </div>
       ))}

@@ -79,7 +79,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
                 setPicked(true);
               }}
             >
-              {item}
+              <span>{item}</span>
             </button>
           ))}
         </div>
@@ -158,7 +158,7 @@ export function SetupForm({ profile, heading }: { profile: Profile | null; headi
                 checked={method === item.id}
                 onChange={() => setMethod(item.id)}
               />
-              {item.label}
+              <span>{item.label}</span>
             </label>
           ))}
         </div>
