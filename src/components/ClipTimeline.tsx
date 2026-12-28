@@ -34,6 +34,25 @@ const LEAST = 0.3;
 
 const lengthOf = (part: TimelinePart) => part.span / (part.speed || 1);
 
+/** A finger sends far more moves than a screen can show. This does the work once per picture, always with the newest spot. */
+function eachFrame(work: () => void) {
+  let raf = 0;
+  const run = () => {
+    raf = 0;
+    work();
+  };
+  return {
+    ask: () => {
+      raf ||= window.requestAnimationFrame(run);
+    },
+    flush: () => {
+      if (!raf) return;
+      window.cancelAnimationFrame(raf);
+      run();
+    },
+  };
+}
+
 function fine(seconds: number) {
   const tenths = Math.round(seconds * 10);
   return `${Math.floor(tenths / 600)}:${((tenths % 600) / 10).toFixed(1).padStart(4, "0")}`;
@@ -84,6 +103,10 @@ export function ClipTimeline({
   const [drop, setDrop] = useState<{ from: number; to: number; x: number } | null>(null);
   // While an end is dragged the strip keeps its scale, so the handle stays under the finger.
   const [held, setHeld] = useState<{ edge: "start" | "end"; total: number } | null>(null);
+  const onTrimRef = useRef(onTrim);
+  useEffect(() => {
+    onTrimRef.current = onTrim;
+  });
   const total = parts.reduce((sum, part) => sum + lengthOf(part), 0);
   const spare = held ? Math.max(0, held.total - total) : 0;
   const scale = Math.max(0.1, total + spare);
@@ -99,7 +122,8 @@ export function ClipTimeline({
       if (part && head.current) {
         const heard = Math.min(1, Math.max(0, ((videoRef.current?.currentTime ?? 0) - part.start) / part.span));
         now.current = seeking.current ?? startOf(playing) + heard * lengthOf(part);
-        head.current.style.left = `${spot(now.current)}%`;
+        // Moved this way, the page doesn't get laid out again for every step.
+        head.current.style.transform = `translateX(${(spot(now.current) / 100) * (row.current?.offsetWidth ?? 0)}px)`;
         if (timeRef?.current) timeRef.current.textContent = `${clock(now.current)} / ${clock(total)}`;
       }
       raf = window.requestAnimationFrame(tick);
@@ -173,20 +197,22 @@ export function ClipTimeline({
     const startX = event.clientX;
     const perPixel = lengthOf(parts[active]) / Math.max(1, block.offsetWidth);
     let by = 0;
+    const drag = eachFrame(() => onTrimRef.current?.(edge, by, "drag"));
     setHeld({ edge, total });
     onTrim?.(edge, 0, "begin");
     const move = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
       by = (next.clientX - startX) * perPixel;
-      onTrim?.(edge, by, "drag");
+      drag.ask();
     };
     const stop = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
+      drag.flush();
       setHeld(null);
-      onTrim?.(edge, by, "end");
+      onTrimRef.current?.(edge, by, "end");
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", stop);
@@ -197,17 +223,20 @@ export function ClipTimeline({
     const pointer = event.pointerId;
     const startX = event.clientX;
     let far = false;
+    let x = startX;
+    const drag = eachFrame(() => move(x - startX, x));
     const onMovePointer = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
-      const dx = next.clientX - startX;
-      if (Math.abs(dx) > 4) far = true;
-      if (far) move(dx, next.clientX);
+      x = next.clientX;
+      if (Math.abs(x - startX) > 4) far = true;
+      if (far) drag.ask();
     };
     const stop = (next: PointerEvent) => {
       if (next.pointerId !== pointer) return;
       window.removeEventListener("pointermove", onMovePointer);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
+      drag.flush();
       done(!far && next.type === "pointerup");
     };
     window.addEventListener("pointermove", onMovePointer);

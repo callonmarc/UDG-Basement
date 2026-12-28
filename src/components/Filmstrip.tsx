@@ -50,6 +50,43 @@ async function fill(strip: HTMLCanvasElement, url: string, duration: number, mir
   }
 }
 
+/** A small picture of the camera, taken while filming. */
+export type Snap = { at: number; picture: HTMLCanvasElement };
+
+export function snapVideo(video: HTMLVideoElement, at: number): Snap | null {
+  if (video.readyState < 2 || !video.videoWidth) return null;
+  const picture = document.createElement("canvas");
+  picture.width = 84;
+  picture.height = 92;
+  const scale = Math.max(picture.width / video.videoWidth, picture.height / video.videoHeight);
+  const w = picture.width / scale;
+  const h = picture.height / scale;
+  picture.getContext("2d")?.drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - h) / 2, w, h, 0, 0, picture.width, picture.height);
+  return { at, picture };
+}
+
+/** Makes the strip out of pictures taken while filming, so the editor opens with it done and has no video to dig through. */
+export function seedStrip(url: string, duration: number, mirror: boolean, snaps: Snap[]) {
+  if (!snaps.length || !duration) return;
+  if (strips.size > 12) strips.clear();
+  const canvas = document.createElement("canvas");
+  canvas.width = CELLS * 84;
+  canvas.height = 92;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return;
+  const cell = canvas.width / CELLS;
+  for (let i = 0; i < CELLS; i += 1) {
+    const at = ((i + 0.5) / CELLS) * duration;
+    const { picture } = snaps.reduce((best, snap) => (Math.abs(snap.at - at) < Math.abs(best.at - at) ? snap : best));
+    ctx.save();
+    ctx.translate((i + (mirror ? 1 : 0)) * cell, 0);
+    if (mirror) ctx.scale(-1, 1);
+    ctx.drawImage(picture, 0, 0, cell, canvas.height);
+    ctx.restore();
+  }
+  strips.set(url, { canvas, watch: new Set() });
+}
+
 /** One take can be on screen many times, so its pictures are only made once. */
 function stripFor(url: string, duration: number, mirror: boolean) {
   const made = strips.get(url);
