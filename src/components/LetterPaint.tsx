@@ -2,7 +2,6 @@
 
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
-import { moving } from "@/lib/idle";
 import { calm } from "@/lib/motion";
 
 const PAINTS = 8;
@@ -117,17 +116,9 @@ export function LetterPaint() {
     let arrived = 0;
     let beat = 0;
     let shuffle = 0;
-    let waited = 0;
     const isTitle = (parent: Element) => Boolean(parent.closest("main h1"));
     const jump = () => {
       shuffle = 0;
-      // Repainting words that are moving is what makes a phone skip, so they hold still until it's over.
-      if (moving() && waited < 2000) {
-        waited += 60;
-        settled = performance.now() + JUMP_MS;
-        shuffle = window.setTimeout(jump, 60);
-        return;
-      }
       beat += 1;
       for (const [node, item] of jumping) {
         if (beat - item.from >= JUMPS.length || !node.isConnected) {
@@ -172,7 +163,6 @@ export function LetterPaint() {
     let shown = new WeakSet<Text>();
     arrive.current = () => {
       arrived = performance.now();
-      waited = 0;
       shown = new WeakSet();
       for (const node of titles.keys()) if (!node.isConnected) titles.delete(node);
       // What stays from page to page, like the names of the tabs, shuffles too.
