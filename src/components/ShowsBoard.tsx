@@ -4,13 +4,17 @@ import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { X } from "lucide-react";
+import { coverStyle } from "./Cover";
 import { FileDrop } from "./FileDrop";
-import { ErrorNote, NameLink, When } from "./ui";
+import { Launcher } from "./Launcher";
+import { ErrorNote, NameLink, ShowDay, When } from "./ui";
 import { stampWord } from "@/lib/paper";
 import type { Profile, Show } from "@/lib/types";
 
 export function ShowComposer({ me }: { me: Profile }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [title, setTitle] = useState("");
   const [city, setCity] = useState(me.location);
   const [venue, setVenue] = useState("");
@@ -38,12 +42,20 @@ export function ShowComposer({ me }: { me: Profile }) {
     setVenue("");
     setStartsAt("");
     setFlyerUrl("");
+    setOpen(false);
     stampWord("posted");
     router.refresh();
   }
 
+  if (!open) return <Launcher title="post a show" onOpen={() => setOpen(true)} />;
   return (
-    <form onSubmit={submit} className="card mb-4">
+    <form onSubmit={submit} className="post-form">
+      <div className="post-form-top">
+        <b>post a show</b>
+        <button type="button" disabled={busy} onClick={() => setOpen(false)} aria-label="Close">
+          <X size={18} />
+        </button>
+      </div>
       <input value={title} onChange={(event) => setTitle(event.target.value)} required placeholder="show name" />
       <div className="mt-2">
         <FileDrop kind="image" label="flyer" hint="photo of the flyer" value={flyerUrl} previewShape="wide" onChange={setFlyerUrl} />
@@ -83,18 +95,21 @@ export function ShowCard({ show, me }: { show: Show; me: Profile | null }) {
   }
 
   return (
-    <article className="card show-card">
-      {show.flyerUrl ? <img src={show.flyerUrl} alt="" className="show-flyer" /> : null}
-      <h3 className="text-lg font-semibold">{show.title}</h3>
-      <p className="muted mt-1 text-sm">
+    <article className="show-card">
+      <div className={`show-top ${show.flyerUrl ? "" : "cover-wide"}`} style={show.flyerUrl ? undefined : coverStyle(show.id)}>
+        {show.flyerUrl ? <img src={show.flyerUrl} alt={`Flyer for ${show.title}`} loading="lazy" decoding="async" /> : null}
+        <ShowDay at={show.startsAt} />
+      </div>
+      <h3>{show.title}</h3>
+      <p>
         <When at={show.startsAt} />
         {" · "}
         {show.city}
         {show.venue ? ` · ${show.venue}` : ""}
         {show.miles != null ? ` · ${Math.round(show.miles)} mi` : ""}
       </p>
-      <p className="muted mt-1 text-xs">
-        <NameLink profile={show.author} />
+      <p>
+        by <NameLink profile={show.author} />
       </p>
       <div className="mt-3 flex items-center gap-3">
         {me ? (

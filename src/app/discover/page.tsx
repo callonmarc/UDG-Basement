@@ -1,6 +1,6 @@
 import { Empty, TopBar } from "@/components/AppShell";
 import { SearchBox } from "@/components/SearchBox";
-import { UserCard } from "@/components/Social";
+import { PeopleList } from "@/components/Social";
 import { listProfiles } from "@/lib/queries";
 import { pageViewer } from "@/lib/session";
 
@@ -12,10 +12,8 @@ export default async function DiscoverPage() {
     <>
       <TopBar title="search" subtitle="people who actually signed up." />
       <SearchBox />
-      <div className="grid gap-3 lg:grid-cols-2">
-        {people.map((user) => (
-          <UserCard key={user.id} user={user} />
-        ))}
+      <div className="people">
+        <PeopleList people={people} />
       </div>
       {people.length === 0 && <Empty title="nobody here yet" hint="set up an account and you're first." />}
     </>

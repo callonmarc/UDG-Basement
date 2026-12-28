@@ -21,11 +21,17 @@ export async function sql<T = Record<string, unknown>>(
   params: unknown[] = [],
 ): Promise<T[]> {
   if (databaseUrl !== "") {
-    cache.dbPool ??= new pg.Pool({
-      connectionString: databaseUrl,
-      max: process.env.VERCEL === "1" ? 1 : 5,
-      ssl: needsSsl ? { rejectUnauthorized: true } : undefined,
-    });
+    if (!cache.dbPool) {
+      cache.dbPool = new pg.Pool({
+        connectionString: databaseUrl,
+        // A page asks a handful of things at once. With only one line open, they waited on each other.
+        max: 5,
+        idleTimeoutMillis: 10_000,
+        ssl: needsSsl ? { rejectUnauthorized: true } : undefined,
+      });
+      // The database hangs up on quiet lines. Without this, that takes the whole server down.
+      cache.dbPool.on("error", (error) => console.error("database line dropped:", error.message));
+    }
     return (await cache.dbPool.query(text, params)).rows as T[];
   }
   const building =

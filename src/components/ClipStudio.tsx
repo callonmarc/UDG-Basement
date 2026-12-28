@@ -189,6 +189,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   const rollRef = useRef<HTMLInputElement>(null);
   const takeRef = useRef<HTMLVideoElement>(null);
   const nextRef = useRef<HTMLVideoElement>(null);
+  /** The videos a tap has started. See `bothSpeak`. */
+  const tapped = useRef(new WeakSet<HTMLVideoElement>());
   const songRef = useRef<HTMLAudioElement>(null);
   const recRef = useRef<{ on: () => boolean; stop: () => void; /** Stop, but keep nothing. */ toss: () => void } | null>(null);
   const camRef = useRef<MediaStream | null>(null);
@@ -505,6 +507,22 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     void warmStage(canvas, sets, phase === "edit" ? (cutKinds.split(" ").filter(Boolean) as TransitionKey[]) : []);
   }, [phase, effects, choosing, plainLook, cutKinds, previewEpoch]);
 
+  // Starting both videos once on a tap is what lets them make sound later without one.
+  useEffect(() => {
+    if (phase !== "edit") return;
+    const onTap = () => {
+      for (const node of [takeRef.current, nextRef.current]) {
+        if (!node || tapped.current.has(node)) continue;
+        tapped.current.add(node);
+        const still = node.paused;
+        void node.play().catch(() => undefined);
+        if (still) node.pause();
+      }
+    };
+    window.addEventListener("click", onTap, true);
+    return () => window.removeEventListener("click", onTap, true);
+  }, [phase]);
+
   useEffect(() => {
     if (phase !== "edit") return;
     if (!takeRef.current) return;
@@ -521,12 +539,21 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         const id = window.setTimeout(done, 400);
         node.addEventListener("seeked", done);
       });
+    const bothSpeak = () => Boolean(takeRef.current && nextRef.current && tapped.current.has(takeRef.current) && tapped.current.has(nextRef.current));
     const playFrom = async (takeIndex: number, from?: number | null) => {
       const list = takesRef.current;
       const current = list[takeIndex];
-      const video = takeRef.current;
-      const incoming = nextRef.current;
+      let video = takeRef.current;
+      let incoming = nextRef.current;
       if (!current || !video || dead) return;
+      const covered = Boolean(songUrl && songOnRef.current);
+      // The clip that was tapped is often already loaded in the other video. Loading it again is a pause you can see.
+      if (incoming && video.src !== current.url && incoming.src === current.url && incoming.readyState >= 1 && (covered || bothSpeak())) {
+        video.pause();
+        [video, incoming] = [incoming, video];
+        takeRef.current = video;
+        nextRef.current = incoming;
+      }
       const entry = Math.max(current.start, Math.min(from ?? current.start, current.start + takeSpan(current) - 0.05));
       const sameFile = video.src === current.url;
       playIndexRef.current = takeIndex;
@@ -534,7 +561,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       fxRef.current = current.fx;
       if (!sameFile) video.src = current.url;
       video.playbackRate = current.speed || 1;
-      video.muted = Boolean(songUrl && songOnRef.current);
+      video.muted = covered;
       if (!sameFile) await video.play().catch(() => undefined);
       if (video.readyState < 1) {
         await new Promise<void>((resolve) => {
@@ -571,9 +598,9 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       const upNext = following ?? list[0];
       const onward =
         upNext.url === current.url && Math.abs(upNext.start - current.start - takeSpan(current)) < 0.12 && outStyle === "cut";
-      // With the song covering the sound, the next piece waits in the second video and is on screen the
-      // moment the cut comes. Phones won't let a second video start with its own sound, so that case reloads.
-      const relay = Boolean(incoming && video.muted && !onward);
+      // The next piece waits in the second video and is on screen the moment the cut comes. Phones only let a
+      // video make sound once a tap has started it, so until both have been, a clip with its own sound reloads.
+      const relay = Boolean(incoming && !onward && (covered || bothSpeak()));
       // Filmed with a run-in, so it can already be moving when its cut comes. A blend waits on its first frame instead.
       const early = relay && outStyle === "cut" ? Math.min(RUN_IN, upNext.start / (upNext.speed || 1)) : 0;
       const waitsAt = upNext.start - early * (upNext.speed || 1);
@@ -682,7 +709,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               if (Math.abs(song.currentTime - want) > 0.55) song.currentTime = want;
             }
           }
-          if (relay && incoming && !rolling && incoming.readyState >= 2 && !incoming.seeking && span - played - 0.04 <= early + wakeTime()) {
+          if (incoming && !rolling && relay && incoming.readyState >= 2 && !incoming.seeking && span - played - 0.04 <= early + wakeTime()) {
             rolling = true;
             rollVideo(incoming);
           }
@@ -700,7 +727,17 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       if (dead) return;
       const nextIndex = takeIndex + 1 < list.length ? takeIndex + 1 : 0;
       const ready = takesRef.current[nextIndex];
-      if (relay && incoming && video.muted && ready && incoming.src === ready.url && incoming.readyState >= 2 && !incoming.seeking) {
+      let swap = Boolean(relay && incoming && ready && incoming.src === ready.url && incoming.readyState >= 2 && !incoming.seeking);
+      if (swap && incoming && !(songUrl && songOnRef.current)) {
+        // A phone that says no pauses it on the spot.
+        incoming.muted = false;
+        swap = rolling && !incoming.paused;
+        if (!swap) {
+          incoming.muted = true;
+          incoming.pause();
+        }
+      }
+      if (swap && incoming) {
         video.pause();
         takeRef.current = incoming;
         nextRef.current = video;

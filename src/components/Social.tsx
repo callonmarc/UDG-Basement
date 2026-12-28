@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Camera, Ellipsis, Heart, ImagePlus, MessageCircle } from "lucide-react";
+import { Camera, ChevronRight, Ellipsis, Heart, ImagePlus, MessageCircle } from "lucide-react";
 import { ClipEmbed } from "./ClipEmbed";
 import { FileDrop } from "./FileDrop";
+import { Growing } from "./Growing";
 import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { SaveForLater } from "./SaveForLater";
@@ -191,9 +192,10 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
                 @{post.author.username} · {post.author.role} · <Ago at={post.createdAt} />
               </p>
             </div>
-            {isClip(post) && <span className="tag tag-orange ml-auto">clip</span>}
             {mine ? (
-              <OwnerDelete href={`/api/posts/${post.id}`} />
+              <span className="ml-auto">
+                <OwnerDelete href={`/api/posts/${post.id}`} />
+              </span>
             ) : me ? (
               <ReportButton kind="post" id={post.id} who={post.author} className="owner-del">
                 <Ellipsis size={17} aria-hidden />
@@ -208,6 +210,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
               as={isClip(post) ? "video" : undefined}
               start={post.startSecond}
               length={post.clipSeconds}
+              cover={post.coverUrl}
             />
           )}
           <div className="post-acts">
@@ -255,26 +258,26 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
   );
 }
 
-export function UserCard({ user }: { user: Profile }) {
+function PersonRow({ user }: { user: Profile }) {
   return (
-    <Link href={`/profile/${user.username}`} className="card card-live block">
-      <div className="flex items-center gap-3">
-        <Avatar profile={user} />
-        <div className="min-w-0">
-          <p className="truncate font-semibold">{user.displayName}</p>
-          <p className="muted truncate text-xs">
-            @{user.username} · {user.role}
-          </p>
-        </div>
-      </div>
-      {user.bio && <p className="muted mt-3 text-sm leading-5">{user.bio}</p>}
-      <div className="mt-3 flex flex-wrap gap-1.5">
-        {user.genres.map((g) => (
-          <span className="muted text-xs" key={g}>
-            {g}
-          </span>
-        ))}
-      </div>
+    <Link href={`/profile/${user.username}`} className="person-row">
+      <Avatar profile={user} size={52} />
+      <span>
+        <b>{user.displayName}</b>
+        <small>
+          @{user.username} · {user.role}
+        </small>
+        {user.bio || user.genres.length ? <small>{user.bio || user.genres.join(", ")}</small> : null}
+      </span>
+      <ChevronRight size={18} aria-hidden />
     </Link>
+  );
+}
+
+export function PeopleList({ people }: { people: Profile[] }) {
+  return (
+    <Growing name="people" items={people}>
+      {(user) => <PersonRow user={user} />}
+    </Growing>
   );
 }

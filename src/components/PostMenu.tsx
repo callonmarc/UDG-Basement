@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AudioLines, Bookmark, CalendarDays, Clapperboard, Disc3, Drum, MessageSquareText, Mic, Plus } from "lucide-react";
 import { listDrafts } from "@/lib/drafts";
 import type { Viewer } from "@/lib/types";
@@ -23,6 +23,27 @@ export function PostMenu({ viewer }: { viewer: Viewer }) {
   const [open, setOpen] = useState(false);
   const [drafts, setDrafts] = useState(0);
   const userId = viewer.profile?.id;
+  const spot = useRef<HTMLDivElement>(null);
+
+  // Steps aside while you read down the page, and comes back as soon as you scroll up.
+  useEffect(() => {
+    if (open) return;
+    let last = window.scrollY;
+    let gone = spot.current?.classList.contains("away") ?? false;
+    const look = () => {
+      const now = Math.max(0, window.scrollY);
+      if (Math.abs(now - last) < 12) return;
+      const away = now > last && now > 120;
+      last = now;
+      if (away === gone) return;
+      // The bounce at the bottom isn't somebody scrolling up.
+      if (gone && now > document.documentElement.scrollHeight - window.innerHeight - 90) return;
+      gone = away;
+      spot.current?.classList.toggle("away", away);
+    };
+    window.addEventListener("scroll", look, { passive: true });
+    return () => window.removeEventListener("scroll", look);
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -55,7 +76,7 @@ export function PostMenu({ viewer }: { viewer: Viewer }) {
   return (
     <>
       <div className={`post-shade ${open ? "on" : ""}`} onClick={() => setOpen(false)} aria-hidden />
-      <div className={`post-menu ${open ? "on" : ""}`}>
+      <div ref={spot} className={`post-menu ${open ? "on" : ""}`}>
         <div className="post-kinds" id="post-kinds" inert={!open}>
           {drafts > 0 ? (
             <Link href="/studio" className="post-kind" onClick={() => setOpen(false)}>
