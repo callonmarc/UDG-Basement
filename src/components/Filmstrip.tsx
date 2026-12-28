@@ -55,13 +55,17 @@ export type Snap = { at: number; picture: HTMLCanvasElement };
 
 export function snapVideo(video: HTMLVideoElement, at: number): Snap | null {
   if (video.readyState < 2 || !video.videoWidth) return null;
+  return snapPicture(video, video.videoWidth, video.videoHeight, at);
+}
+
+export function snapPicture(source: CanvasImageSource, wide: number, tall: number, at: number): Snap {
   const picture = document.createElement("canvas");
   picture.width = 84;
   picture.height = 92;
-  const scale = Math.max(picture.width / video.videoWidth, picture.height / video.videoHeight);
+  const scale = Math.max(picture.width / wide, picture.height / tall);
   const w = picture.width / scale;
   const h = picture.height / scale;
-  picture.getContext("2d")?.drawImage(video, (video.videoWidth - w) / 2, (video.videoHeight - h) / 2, w, h, 0, 0, picture.width, picture.height);
+  picture.getContext("2d")?.drawImage(source, (wide - w) / 2, (tall - h) / 2, w, h, 0, 0, picture.width, picture.height);
   return { at, picture };
 }
 
