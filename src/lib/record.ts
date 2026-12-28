@@ -1,5 +1,5 @@
 import { readable } from "./media";
-import { FxStage, fxAt, type EditFx, type FrameOpts, type FxClip, spanAmount, textAt, type ClipText } from "./fx";
+import { FxStage, fxAt, fxSets, type EditFx, type FrameOpts, type FxClip, spanAmount, textAt, type ClipText } from "./fx";
 import { cutLength, joinStyle, type TransitionDir, type TransitionKey } from "./transitions";
 import { fileForRecording as fileFromBlob } from "./record-file";
 import type { Look } from "./looks";
@@ -115,22 +115,20 @@ export function steadyTrack(video: HTMLVideoElement) {
   canvas.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
   document.body.appendChild(canvas);
   const ctx = canvas.getContext("2d", { alpha: false });
-  let raf = 0;
-  let last = 0;
-  const paint = (now: number) => {
-    if (now - last > 1000 / 30 - 5) {
-      last = now;
-      ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
-    }
-    raf = window.requestAnimationFrame(paint);
+  let id = 0;
+  // Drawn when the camera has a new picture. A timer of its own would skip some and double others.
+  const framed = "requestVideoFrameCallback" in video;
+  const paint = () => {
+    ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    id = framed ? video.requestVideoFrameCallback(paint) : window.requestAnimationFrame(paint);
   };
-  ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
-  raf = window.requestAnimationFrame(paint);
+  paint();
   const track = canvas.captureStream(30).getVideoTracks()[0];
   return {
     track,
     close: () => {
-      window.cancelAnimationFrame(raf);
+      if (framed) video.cancelVideoFrameCallback(id);
+      else window.cancelAnimationFrame(id);
       track.stop();
       canvas.remove();
     },
@@ -514,6 +512,11 @@ export function drawCover(canvas: HTMLCanvasElement, video: HTMLVideoElement, op
   stageFor(canvas).draw(video, opts);
 }
 
+/** Builds what the effects and cuts need before they're on screen. */
+export function warmStage(canvas: HTMLCanvasElement, sets: string[][], cuts: TransitionKey[] = []) {
+  return stageFor(canvas).prepare(sets, cuts);
+}
+
 export function startCanvasPump(
   video: HTMLVideoElement,
   canvas: HTMLCanvasElement,
@@ -542,16 +545,37 @@ export function startCanvasPump(
   }
   let raf = 0;
   let last = 0;
-  // Takes have about 30 pictures a second, so drawing the same one twice only makes the phone work harder.
+  // Each picture of the video gets drawn once, when it comes. Drawing on a timer of its own shows some twice and
+  // skips others, which looks like stutter.
+  let watched: HTMLVideoElement | null = null;
+  let watch = 0;
+  let fresh = false;
+  const unwatch = () => watched?.cancelVideoFrameCallback?.(watch);
+  const seen = () => {
+    fresh = true;
+    if (watched) watch = watched.requestVideoFrameCallback(seen);
+  };
   const tick = (now: number) => {
-    if (busy() || now - last > 1000 / 30 - 5) {
+    const source = live();
+    if (source !== watched) {
+      unwatch();
+      watched = source;
+      fresh = true;
+      if (source && "requestVideoFrameCallback" in source) watch = source.requestVideoFrameCallback(seen);
+    }
+    const told = source && "requestVideoFrameCallback" in source && !source.paused && !source.seeking;
+    if (fresh || busy() || now - last > (told ? 40 : 1000 / 30 - 5)) {
       last = now;
+      fresh = false;
       paint();
     }
     raf = window.requestAnimationFrame(tick);
   };
   raf = window.requestAnimationFrame(tick);
-  return () => window.cancelAnimationFrame(raf);
+  return () => {
+    window.cancelAnimationFrame(raf);
+    unwatch();
+  };
 }
 
 type BakeInput = {
@@ -612,7 +636,9 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
   document.body.appendChild(canvas);
   const graded = input.look.id !== "none" && input.intensity > 0;
   const effected = Boolean(input.edit && Object.values(input.edit).some((value) => value > 0)) || input.takes.some((take) => take.fx?.length);
-  const surface = graded || effected || input.reverse || input.freeze || input.ramp ? "gl" : "2d";
+  const styles = input.takes.flatMap((take) => [take.inStyle ?? "cut", take.outStyle ?? "cut"]);
+  const blended = styles.some((style) => style !== "cut");
+  const surface = graded || effected || blended || input.reverse || input.freeze || input.ramp ? "gl" : "2d";
   const probe = document.createElement("canvas");
   if (!probe.getContext("webgl") && !probe.getContext("2d")) throw new Error("Couldn't edit this clip.");
   let video = document.createElement("video");
@@ -752,6 +778,11 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
       time,
     });
   };
+
+  // Anything still being built when it's needed would show up as a freeze in the video.
+  if (surface === "gl") {
+    await stageFor(canvas, surface).prepare([...new Map(input.takes.flatMap((take) => fxSets(take.fx ?? [], graded)).map((set) => [set.join("+"), set])).values(), ...(graded ? [["look"]] : [])], styles);
+  }
 
   let primed = false;
   let priming: Promise<void> | undefined;

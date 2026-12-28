@@ -41,7 +41,7 @@ import { ClipTimeline, type Layer } from "./ClipTimeline";
 import { Filmstrip, seedStrip, snapVideo, type Snap } from "./Filmstrip";
 import { bringSongsHome, deleteDraft, draftArt, draftProblem, draftShots, draftSong, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
 import { SaveSheet } from "./SaveSheet";
-import { fxAt, FX_KINDS, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
+import { fxAt, fxSets, FX_KINDS, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
 import { LOOKS, lookById, type LookId } from "@/lib/looks";
 import {
   clipTimeAt,
@@ -97,6 +97,7 @@ import {
   zoomAt,
   zoomRange,
   type ZoomMark,
+  warmStage,
 } from "@/lib/record";
 import {
   addOwnArt,
@@ -461,6 +462,24 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, previewEpoch]);
+
+  const plainLook = lookId === "none";
+  useEffect(() => {
+    if (phase === "pick" || phase === "edit" || !camRef.current || liveRef.current?.paused) return;
+    pumpLive();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [plainLook]);
+
+  // Builds what this clip needs while nothing is waiting for it, so adding an effect never stops the picture.
+  const cutKinds = [...new Set(takes.flatMap((item) => [item.inStyle, item.outStyle]))].join(" ");
+  const choosing = looksOpen || tool === "filters";
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || phase === "pick" || (phase !== "edit" && !choosing)) return;
+    const look = choosing || !plainLook;
+    const sets = phase === "edit" ? fxSets(effects.map((item) => ({ key: item.key, start: item.from, end: item.to ?? Infinity })), look) : [["look"]];
+    void warmStage(canvas, sets, phase === "edit" ? (cutKinds.split(" ").filter(Boolean) as TransitionKey[]) : []);
+  }, [phase, effects, choosing, plainLook, cutKinds, previewEpoch]);
 
   useEffect(() => {
     if (phase !== "edit") return;
@@ -919,30 +938,9 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         setZoomMax(range.max);
         if (liveRef.current) liveRef.current.srcObject = stream;
       }
-      const canvas = canvasRef.current;
-      const video = liveRef.current;
-      await video?.play().catch(() => undefined);
+      await liveRef.current?.play().catch(() => undefined);
       if (camTurn.current !== turn) return;
-      if (canvas && video) {
-        canvas.width = 720;
-        canvas.height = 1280;
-        pumpStop.current();
-        pumpStop.current = startCanvasPump(
-          video,
-          canvas,
-          // With no look on, the camera video itself is on screen and nothing needs drawing.
-          () =>
-            lookRef.current.id === "none"
-              ? null
-              : {
-                  mirror: lookRef.current.mirror,
-                  zoom: lookRef.current.digital ? lookRef.current.zoom : 1,
-                  look: lookById(lookRef.current.id),
-                  intensity: lookRef.current.intensity,
-                },
-          "camera",
-        );
-      }
+      pumpLive();
       if (songUrl && songOnRef.current) void armMix();
       // A camera that just opened is still finding its size and its light.
       liftVeil(warm ? 60 : 280);
@@ -951,6 +949,28 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       liftVeil();
       setCamError("Allow the camera and mic, then tap retry.");
     }
+  }
+
+  /** Draws the camera with its filter. With none on, the camera itself is on screen and the phone gets to rest. */
+  function pumpLive() {
+    const canvas = canvasRef.current;
+    const video = liveRef.current;
+    pumpStop.current();
+    pumpStop.current = () => undefined;
+    if (!canvas || !video || lookRef.current.id === "none") return;
+    canvas.width = 720;
+    canvas.height = 1280;
+    pumpStop.current = startCanvasPump(
+      video,
+      canvas,
+      () => ({
+        mirror: lookRef.current.mirror,
+        zoom: lookRef.current.digital ? lookRef.current.zoom : 1,
+        look: lookById(lookRef.current.id),
+        intensity: lookRef.current.intensity,
+      }),
+      "camera",
+    );
   }
 
   function dropMic() {
@@ -1188,7 +1208,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       const sec = (performance.now() - started) / 1000;
       const part = done + Math.max(0, sec / speed - next.lead);
       const shown = snaps.current.at(-1);
-      if (liveRef.current && (!shown || sec - shown.at > 0.4)) {
+      if (liveRef.current && (!shown || sec - shown.at > 0.8)) {
         const snap = snapVideo(liveRef.current, sec);
         if (snap) snaps.current.push(snap);
       }

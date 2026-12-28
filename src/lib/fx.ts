@@ -229,94 +229,162 @@ void main() {
 }
 `;
 
+/** Where one take turns into the next. Both are already on the phone's graphics chip, so nothing gets copied around. */
+const JOIN_FRAG = `
+uniform sampler2D u_from;
+uniform sampler2D u_to;
+uniform vec2 u_has;
+uniform vec2 u_size;
+uniform vec2 u_dir;
+uniform float u_p;
+
+float inside(vec2 at) {
+  return step(0.0, at.x) * step(at.x, 1.0) * step(0.0, at.y) * step(at.y, 1.0);
+}
+vec3 one(vec2 at) {
+  return texture2D(u_from, vec2(at.x, 1.0 - at.y)).rgb * inside(at) * u_has.x;
+}
+vec3 two(vec2 at) {
+  return texture2D(u_to, vec2(at.x, 1.0 - at.y)).rgb * inside(at) * u_has.y;
+}
+/** Both takes side by side, moved along by p. */
+vec3 pushed(vec2 at) {
+  return one(at - u_dir * u_p) + two(at - u_dir * (u_p - 1.0));
+}
+vec2 turned(vec2 at, float angle, float size) {
+  vec2 q = (at - 0.5) * u_size;
+  q = mat2(cos(angle), -sin(angle), sin(angle), cos(angle)) * q / size;
+  return q / u_size + 0.5;
+}
+
+void main() {
+  // Counted from the top left.
+  vec2 at = vec2(v_uv.x, 1.0 - v_uv.y);
+  float p = u_p;
+  float back = u_dir.x + u_dir.y;
+  float along = abs(u_dir.x) > 0.5 ? at.x : at.y;
+#if STYLE == 1
+  vec3 color = mix(one(at), two(at), p);
+#elif STYLE == 2
+  vec3 color = p < 0.5 ? mix(one(at), vec3(1.0), p * 2.0) : mix(two(at), vec3(1.0), (1.0 - p) * 2.0);
+#elif STYLE == 3
+  vec3 color = p < 0.5 ? one(at) * (1.0 - p * 2.0) : two(at) * (p * 2.0 - 1.0);
+#elif STYLE == 4
+  vec3 color = (back < 0.0 ? along < p : along > 1.0 - p) ? two(at) : one(at);
+#elif STYLE == 5
+  vec3 color = pushed(at);
+#elif STYLE == 6
+  vec3 color = vec3(0.0);
+  float reach = sin(p * 3.14159) * 0.14;
+  for (int i = 0; i < 12; i++) color += pushed(at + u_dir * reach * (float(i) / 11.0 - 0.5));
+  color /= 12.0;
+#elif STYLE == 7 || STYLE == 8
+  float push = STYLE == 8 ? 0.55 : 0.28;
+  float land = STYLE == 8 ? 0.48 : 0.22;
+  vec3 color = mix(one(turned(at, 0.0, 1.0 + p * push)), two(turned(at, 0.0, 1.0 + land * (1.0 - p))), p);
+#elif STYLE == 9
+  vec2 a = turned(at, p * 0.9, 1.0 - p * 0.18);
+  vec2 b = turned(at, (p - 1.0) * 0.9, 0.82 + p * 0.18);
+  vec3 color = mix(one(a), two(b), p * inside(b));
+#elif STYLE == 10
+  float edge = length(u_size) * 0.52 * p - length((at - 0.5) * u_size);
+  vec3 color = mix(one(at), two(at), smoothstep(-1.0, 1.0, edge));
+#elif STYLE == 11
+  float gap = p * 0.5 * back;
+  vec2 way = abs(u_dir);
+  vec3 color = two(at);
+  if (along + gap >= 0.5 && along + gap <= 1.0) color = one(at + way * gap);
+  else if (along - gap >= 0.0 && along - gap <= 0.5) color = one(at - way * gap);
+#else
+  vec2 reach = vec2(0.045, 0.045 * u_size.x / u_size.y) * (1.0 - abs(p - 0.5) * 2.0);
+  vec3 color = vec3(0.0);
+  for (int i = 0; i < 16; i++) {
+    float turn = float(i) * 2.4;
+    vec2 spot = clamp(at + vec2(cos(turn), sin(turn)) * reach * sqrt((float(i) + 0.5) / 16.0), 0.0, 1.0);
+    color += mix(one(spot), two(spot), p);
+  }
+  color /= 16.0;
+#endif
+  gl_FragColor = vec4(color, 1.0);
+}
+`;
+
+const JOIN_STYLE: Record<TransitionKey, number> = {
+  cut: 0,
+  fade: 1,
+  flash: 2,
+  white: 2,
+  dip: 3,
+  wipe: 4,
+  slide: 5,
+  whip: 6,
+  zoom: 7,
+  punch: 8,
+  spin: 9,
+  iris: 10,
+  split: 11,
+  blur: 12,
+};
+
+const JOIN_DIR: Record<TransitionDir, [number, number]> = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] };
+
 const OVERLAY_FRAG = `
 precision mediump float;
 varying vec2 v_uv;
 uniform sampler2D u_tex;
+uniform float u_alpha;
 void main() {
-  gl_FragColor = texture2D(u_tex, v_uv);
+  gl_FragColor = texture2D(u_tex, v_uv) * vec4(1.0, 1.0, 1.0, u_alpha);
 }
 `;
 
-const FRAG = `
+// Half as many digits is faster on a phone, but the random numbers these effects run on fall apart with it.
+const PRECISE = `
+#ifdef GL_FRAGMENT_PRECISION_HIGH
+precision highp float;
+#else
 precision mediump float;
+#endif
 varying vec2 v_uv;
+`;
+
+const FRAG = `
 uniform sampler2D u_tex;
 uniform vec2 u_scale;
 uniform float u_mirror;
+uniform float u_time;
+#ifdef LOOK
 uniform float u_fx;
 uniform float u_intensity;
 uniform float u_vignette;
-uniform float u_time;
-uniform float u_vhs;
-uniform float u_glitch;
-uniform float u_grain;
-uniform float u_fisheye;
-uniform float u_rgb;
-uniform float u_shake;
-uniform float u_strobe;
-uniform float u_night;
-uniform float u_flash;
-uniform float u_leak;
-uniform float u_echo;
-uniform float u_fold;
-uniform float u_pixel;
-uniform float u_duo;
-uniform float u_spot;
-uniform float u_tape;
-#ifdef EXTRA
-uniform float u_triple;
-uniform float u_quad;
-uniform float u_kaleido;
-uniform float u_wavy;
-uniform float u_swirl;
-uniform float u_tunnel;
-uniform float u_bounce;
-uniform float u_zoomblur;
-uniform float u_prism;
-uniform float u_neon;
-uniform float u_heat;
-uniform float u_negative;
-uniform float u_rainbow;
-uniform float u_comic;
-uniform float u_film;
-uniform float u_burn;
-uniform float u_cinema;
-uniform float u_rave;
-
-// Bending the picture needs finer numbers than coloring it.
-#ifdef GL_FRAGMENT_PRECISION_HIGH
-#define FINE highp
-#else
-#define FINE mediump
 #endif
 
 vec2 warp(vec2 uv) {
-  FINE vec2 shape = vec2(0.5625, 1.0);
-  FINE float t = u_time;
+  vec2 shape = vec2(0.5625, 1.0);
+  float t = u_time;
   if (u_bounce > 0.0) {
     float hop = abs(sin(t * 5.4));
     uv = (uv - 0.5) * vec2(1.0 - 0.05 * u_bounce, 1.0 - 0.14 * u_bounce) + 0.5;
     uv.y += (0.5 - hop) * 0.12 * u_bounce;
   }
   if (u_tunnel > 0.02) {
-    FINE vec2 p = (uv - 0.5) * 2.0;
+    vec2 p = (uv - 0.5) * 2.0;
     float ratio = 0.62;
     p *= pow(ratio, fract(t * 0.55));
-    FINE float edge = max(max(abs(p.x), abs(p.y)), 0.012);
+    float edge = max(max(abs(p.x), abs(p.y)), 0.012);
     p /= pow(ratio, floor(log(edge) / log(ratio)));
     uv = p * 0.5 + 0.5;
   }
   if (u_kaleido > 0.0) {
-    FINE vec2 p = (uv - 0.5) * shape;
-    FINE float slice = 1.0471976;
-    FINE float a = abs(mod(atan(p.y, p.x) + t * 0.25, slice) - slice * 0.5);
-    FINE vec2 q = vec2(cos(a), sin(a)) * length(p);
+    vec2 p = (uv - 0.5) * shape;
+    float slice = 1.0471976;
+    float a = abs(mod(atan(p.y, p.x) + t * 0.25, slice) - slice * 0.5);
+    vec2 q = vec2(cos(a), sin(a)) * length(p);
     uv = mix(uv, q / shape + vec2(0.5, 0.5), u_kaleido);
     uv = 1.0 - abs(1.0 - mod(uv, 2.0));
   }
   if (u_swirl > 0.0) {
-    FINE vec2 p = (uv - 0.5) * shape;
+    vec2 p = (uv - 0.5) * shape;
     float turn = u_swirl * 3.4 * smoothstep(0.5, 0.0, length(p)) * sin(t * 1.3);
     p = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * p;
     uv = p / shape + 0.5;
@@ -424,8 +492,8 @@ vec3 coloring(vec3 color, vec2 uv) {
   }
   return color;
 }
-#endif
 
+#ifdef LOOK
 vec3 applyLook(vec3 c, float fx) {
   float luma = dot(c, vec3(0.299, 0.587, 0.114));
   if (fx < 0.5) return c;
@@ -471,6 +539,7 @@ vec3 sampleLook(vec2 uv, float fx) {
   if (fx > 10.5) c += (grain - 0.5) * 0.06;
   return c;
 }
+#endif
 
 void main() {
   vec2 uv = v_uv;
@@ -480,9 +549,7 @@ void main() {
     float hy = cos(u_time * 6.2) * 0.5 + sin(u_time * 11.7) * 0.35 + cos(u_time * 18.4) * 0.15;
     uv += vec2(hx, hy) * 0.018 * u_shake;
   }
-#ifdef EXTRA
   uv = warp(uv);
-#endif
   uv = (uv - 0.5) * u_scale + 0.5;
   if (u_fisheye > 0.0) {
     vec2 p = uv - 0.5;
@@ -509,10 +576,12 @@ void main() {
     float slice = step(0.86, fract(sin(floor(uv.y * 18.0) + floor(u_time * 6.0)) * 19341.7));
     uv.x += slice * 0.045 * u_glitch * sin(u_time * 17.0);
   }
-  vec3 color = sampleLook(uv, u_fx);
-#ifdef EXTRA
-  color = smearing(color, uv);
+  vec3 color = texture2D(u_tex, uv).rgb;
+#ifdef LOOK
+  // Some filters blur or split the picture, so that has to fade with the rest of them.
+  color = mix(color, sampleLook(uv, u_fx), clamp(u_intensity, 0.0, 1.0));
 #endif
+  color = smearing(color, uv);
   if (u_glitch > 0.0) {
     float tear = step(0.78, fract(sin(floor(uv.y * 28.0) + floor(u_time * 9.0)) * 43758.5453));
     color.r = mix(color.r, texture2D(u_tex, uv + vec2(0.022 * u_glitch, 0.0)).r, tear);
@@ -546,8 +615,9 @@ void main() {
     tape *= 0.94 + 0.06 * sin(u_time * 48.0);
     color = mix(color, tape, u_vhs);
   }
-  vec3 graded = applyLook(color, u_fx);
-  color = mix(color, graded, clamp(u_intensity, 0.0, 1.0));
+#ifdef LOOK
+  color = mix(color, applyLook(color, u_fx), clamp(u_intensity, 0.0, 1.0));
+#endif
   if (u_night > 0.0) {
     float luma = dot(color, vec3(0.299, 0.587, 0.114));
     float n = fract(sin(dot(uv * vec2(u_time + 3.1, 2.2), vec2(12.9898, 78.233))) * 43758.5453);
@@ -567,7 +637,9 @@ void main() {
     color += dust * 0.35 * u_grain;
     color -= scratch * 0.25 * u_grain;
   }
-  if (u_glitch > 0.0 && fine > 0.96) color = mix(color, color.brg, u_glitch);
+  if (u_glitch > 0.0) {
+    if (fine > 0.96) color = mix(color, color.brg, u_glitch);
+  }
   if (u_fisheye > 0.0) {
     float edge = smoothstep(0.42, 0.78, distance(v_uv, vec2(0.5)));
     color.r = mix(color.r, texture2D(u_tex, uv + vec2(0.006, 0.0)).r, edge * u_fisheye);
@@ -575,8 +647,9 @@ void main() {
     color *= 1.0 - edge * 0.35 * u_fisheye;
   }
   float dist = distance(v_uv, vec2(0.5));
-  float vig = smoothstep(0.28, 0.78, dist) * u_vignette * u_intensity;
-  color *= 1.0 - vig;
+#ifdef LOOK
+  color *= 1.0 - smoothstep(0.28, 0.78, dist) * u_vignette * u_intensity;
+#endif
   float strobeWave = smoothstep(0.15, 0.85, 0.5 + 0.5 * sin(u_time * 18.0));
   if (u_strobe > 0.0) color = mix(color, vec3(1.0), strobeWave * 0.78 * u_strobe);
   float flashWave = smoothstep(0.82, 0.9, fract(u_time * 1.35)) * (1.0 - smoothstep(0.9, 0.98, fract(u_time * 1.35)));
@@ -608,9 +681,7 @@ void main() {
     float hole = smoothstep(0.16, 0.52, distance(v_uv, vec2(0.5, 0.42)));
     color *= 1.0 - hole * 0.82 * u_spot;
   }
-#ifdef EXTRA
   color = coloring(color, uv);
-#endif
   if (u_tape > 0.0) {
     // The power going out: colors drain and it dims as it slows.
     color = mix(color, vec3(dot(color, vec3(0.299, 0.587, 0.114))), 0.55 * u_tape);
@@ -620,38 +691,29 @@ void main() {
 }
 `;
 
-/** These cost twice as much to draw, so their code only runs while one of them is on. */
-const EXTRA: EditFxKey[] = [
-  "triple",
-  "quad",
-  "kaleido",
-  "wavy",
-  "swirl",
-  "tunnel",
-  "bounce",
-  "zoomblur",
-  "prism",
-  "neon",
-  "heat",
-  "negative",
-  "rainbow",
-  "comic",
-  "film",
-  "burn",
-  "cinema",
-  "rave",
-];
+/**
+ * Every effect in one program took a phone seconds to build, and the app froze until it was done. An effect that's off
+ * is always 0 here, so building skips its code.
+ */
+function fragFor(on: string[]) {
+  const effects = SHADED.map((key) => (on.includes(key) ? `uniform float u_${key};` : `#define u_${key} 0.0`)).join("\n");
+  return `${PRECISE}${on.includes("look") ? "#define LOOK\n" : ""}${effects}\n${FRAG}`;
+}
 
 /** The effects the shader does. The other two move or smear whole frames. */
 const SHADED = (Object.keys(NO_EDIT_FX) as EditFxKey[]).filter((key) => key !== "motion" && key !== "pulse");
 
-function compile(gl: WebGLRenderingContext, type: number, source: string) {
-  const shader = gl.createShader(type);
-  if (!shader) return null;
-  gl.shaderSource(shader, source);
-  gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return null;
-  return shader;
+/** One built program. `on` is what's in it. */
+type Kit = { program: WebGLProgram; on: string[]; state: "building" | "ready" | "broken"; asked: number };
+
+/** What has to be built for a list of effects and a filter, so it's done before any of it is on screen. */
+export function fxSets(clips: { key: EditFxKey; start: number; end: number }[], look: boolean) {
+  const sets = new Map<string, string[]>();
+  for (const { start } of [...clips, { start: 0 }]) {
+    const on = SHADED.filter((key) => clips.some((clip) => clip.key === key && clip.start <= start + 0.001 && clip.end > start));
+    for (const set of look ? [[...on, "look"], on] : [on]) sets.set(set.join("+"), set);
+  }
+  return [...sets.values()].filter((set) => set.length > 0);
 }
 
 /** Words on the clip. x and y are the middle of the text, from 0 to 1 across the picture. */
@@ -670,30 +732,39 @@ export function textAt(text: ClipText, time: number): ClipText | undefined {
   return time >= text.from && (text.to === null || time < text.to) ? text : undefined;
 }
 
-function incomingFrame(opts: FrameOpts, framed: FrameOpts): FrameOpts {
+function incomingFrame(opts: FrameOpts): FrameOpts {
   return {
-    ...framed,
-    edit: opts.nextEdit ?? framed.edit,
-    mirror: opts.nextMirror ?? framed.mirror,
-    zoom: opts.nextZoom ?? framed.zoom,
+    ...opts,
+    edit: opts.nextEdit ?? opts.edit,
+    mirror: opts.nextMirror ?? opts.mirror,
+    zoom: opts.nextZoom ?? opts.zoom,
     next: undefined,
     transition: undefined,
   };
 }
 
+function sized(canvas: HTMLCanvasElement | null, width: number, height: number) {
+  const next = canvas ?? document.createElement("canvas");
+  if (next.width !== width) next.width = width;
+  if (next.height !== height) next.height = height;
+  return next;
+}
+
 export class FxStage {
   private target: HTMLCanvasElement;
-  private out: CanvasRenderingContext2D | null;
-  private glCanvas: HTMLCanvasElement;
+  private out: CanvasRenderingContext2D | null = null;
   private gl: WebGLRenderingContext | null = null;
-  private program: WebGLProgram | null = null;
-  private extraProgram: WebGLProgram | null = null;
-  private extraReady = false;
+  private kits = new Map<string, Kit>();
+  private queue: { name: string; on: string[]; source: string }[] = [];
+  private later: KHR_parallel_shader_compile | null = null;
+  private vertex: WebGLShader | null = null;
   private overlayProgram: WebGLProgram | null = null;
   private texture: WebGLTexture | null = null;
-  private overlayTexture: WebGLTexture | null = null;
   private textTexture: WebGLTexture | null = null;
   private markTexture: WebGLTexture | null = null;
+  private trailTexture: WebGLTexture | null = null;
+  private trailing = "";
+  private rooms: { frame: WebGLFramebuffer | null; texture: WebGLTexture | null; size: string }[] = [];
   private textKey = "";
   private markKey = "";
   private markSprite: HTMLCanvasElement | null = null;
@@ -703,103 +774,166 @@ export class FxStage {
   private prev: HTMLCanvasElement | null = null;
   private hold: HTMLCanvasElement | null = null;
   private black: HTMLCanvasElement | null = null;
-  private arriving: HTMLCanvasElement | null = null;
   private shown: EditFx = { ...NO_EDIT_FX };
   private shownIntensity = 0;
+  private drawnAt = 0;
   private deck = new TapeDeck();
 
   constructor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
     this.target = canvas;
     markLogo();
-    this.glCanvas = canvas;
-    this.out = null;
-    if (surface === "gl") this.initGl();
-    this.direct = surface === "gl" && Boolean(this.gl && this.program && this.texture);
-    if (this.direct) {
-      this.overlay = document.createElement("canvas");
-      this.overlay.width = canvas.width || 720;
-      this.overlay.height = canvas.height || 1280;
+    this.direct = surface === "gl" && this.initGl();
+    if (!this.direct) {
+      this.out = canvas.getContext("2d");
       return;
     }
-    this.out = canvas.getContext("2d");
-    this.glCanvas = document.createElement("canvas");
-    this.glCanvas.width = canvas.width || 720;
-    this.glCanvas.height = canvas.height || 1280;
-    this.initGl();
+    this.overlay = document.createElement("canvas");
+    this.overlay.width = canvas.width || 720;
+    this.overlay.height = canvas.height || 1280;
+    // Phones take the graphics chip back from an app that's been in the background.
+    canvas.addEventListener("webglcontextlost", (event) => event.preventDefault());
+    canvas.addEventListener("webglcontextrestored", () => this.initGl());
   }
 
   private initGl() {
-    this.gl = null;
-    this.program = null;
-    this.extraProgram = null;
-    this.extraReady = false;
-    this.overlayProgram = null;
-    this.texture = null;
-    this.overlayTexture = null;
+    this.kits.clear();
+    this.queue = [];
+    this.rooms = [];
+    this.spots = new WeakMap();
+    this.trailTexture = null;
+    this.trailing = "";
     this.textKey = "";
     this.markKey = "";
-    const gl = this.glCanvas.getContext("webgl", { preserveDrawingBuffer: true, alpha: false });
-    if (!gl) return;
-    const vs = compile(gl, gl.VERTEX_SHADER, VERT);
-    const fs = compile(gl, gl.FRAGMENT_SHADER, FRAG);
-    const program = vs && fs ? gl.createProgram() : null;
-    if (!vs || !fs || !program) return;
-    gl.attachShader(program, vs);
-    gl.attachShader(program, fs);
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+    const gl = this.target.getContext("webgl", { preserveDrawingBuffer: true, alpha: false, antialias: false, depth: false });
+    if (!gl) return false;
     this.gl = gl;
-    this.program = program;
-    const buffer = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+    this.later = gl.getExtension("KHR_parallel_shader_compile");
+    this.vertex = this.shader(gl.VERTEX_SHADER, VERT);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const loc = gl.getAttribLocation(program, "a_pos");
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-    // Started now and only checked when it's needed, so the phone can build it in the background.
-    const extra = gl.createProgram();
-    const extraVs = gl.createShader(gl.VERTEX_SHADER);
-    const extraFs = gl.createShader(gl.FRAGMENT_SHADER);
-    if (extra && extraVs && extraFs) {
-      gl.shaderSource(extraVs, VERT);
-      gl.shaderSource(extraFs, `#define EXTRA\n${FRAG}`);
-      gl.compileShader(extraVs);
-      gl.compileShader(extraFs);
-      gl.attachShader(extra, extraVs);
-      gl.attachShader(extra, extraFs);
-      gl.bindAttribLocation(extra, loc, "a_pos");
-      gl.linkProgram(extra);
-      this.extraProgram = extra;
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    // The plain picture is the one thing worth waiting for.
+    const plain = this.start("", [], fragFor([]));
+    const overlay = this.link(this.shader(gl.VERTEX_SHADER, OVERLAY_VERT), OVERLAY_FRAG);
+    if (!plain || !this.finish(plain)) {
+      this.gl = null;
+      return false;
     }
-    this.texture = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    this.overlayProgram = overlay && gl.getProgramParameter(overlay, gl.LINK_STATUS) ? overlay : null;
+    this.texture = this.layer();
+    this.textTexture = this.layer();
+    this.markTexture = this.layer();
+    return true;
+  }
+
+  private layer() {
+    const gl = this.gl!;
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    const overlayVs = compile(gl, gl.VERTEX_SHADER, OVERLAY_VERT);
-    const overlayFs = compile(gl, gl.FRAGMENT_SHADER, OVERLAY_FRAG);
-    const overlayProgram = overlayVs && overlayFs ? gl.createProgram() : null;
-    if (overlayVs && overlayFs && overlayProgram) {
-      gl.attachShader(overlayProgram, overlayVs);
-      gl.attachShader(overlayProgram, overlayFs);
-      gl.bindAttribLocation(overlayProgram, loc, "a_pos");
-      gl.linkProgram(overlayProgram);
-      if (gl.getProgramParameter(overlayProgram, gl.LINK_STATUS)) {
-        this.overlayProgram = overlayProgram;
-        const layer = () => {
-          const texture = gl.createTexture();
-          gl.bindTexture(gl.TEXTURE_2D, texture);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-          gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-          return texture;
-        };
-        this.overlayTexture = layer();
-        this.textTexture = layer();
-        this.markTexture = layer();
-      }
+    return texture;
+  }
+
+  private shader(type: number, source: string) {
+    const gl = this.gl!;
+    const shader = gl.createShader(type);
+    if (!shader) return null;
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    return shader;
+  }
+
+  private link(vertex: WebGLShader | null, source: string) {
+    const gl = this.gl!;
+    const program = gl.createProgram();
+    const fragment = this.shader(gl.FRAGMENT_SHADER, source);
+    if (!program || !vertex || !fragment) return null;
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.bindAttribLocation(program, 0, "a_pos");
+    gl.linkProgram(program);
+    return program;
+  }
+
+  /** Starts building without asking how it went, because asking makes everything wait for it. */
+  private start(name: string, on: string[], source: string) {
+    const program = this.link(this.vertex, source);
+    if (!program) return null;
+    const kit: Kit = { program, on, state: "building", asked: performance.now() };
+    this.kits.set(name, kit);
+    return kit;
+  }
+
+  private finish(kit: Kit) {
+    if (kit.state === "building") {
+      kit.state = this.gl!.getProgramParameter(kit.program, this.gl!.LINK_STATUS) ? "ready" : "broken";
+    }
+    return kit.state === "ready";
+  }
+
+  /** Checks on what's being built and starts the next one. One at a time, so a phone never gets a pile of them. */
+  private build() {
+    const gl = this.gl;
+    if (!gl) return;
+    for (const kit of this.kits.values()) {
+      if (kit.state !== "building") continue;
+      const done = this.later ? gl.getProgramParameter(kit.program, this.later.COMPLETION_STATUS_KHR) : performance.now() - kit.asked > 120;
+      if (!done) return;
+      this.finish(kit);
+    }
+    const next = this.queue.shift();
+    if (next && !this.kits.has(next.name)) this.start(next.name, next.on, next.source);
+  }
+
+  private ask(name: string, on: string[], source: () => string, now: boolean) {
+    const known = this.kits.get(name);
+    if (known) {
+      if (now) this.finish(known);
+      return known.state === "ready" ? known : null;
+    }
+    if (now) {
+      const kit = this.start(name, on, source());
+      return kit && this.finish(kit) ? kit : null;
+    }
+    if (!this.queue.some((item) => item.name === name)) this.queue.push({ name, on, source: source() });
+    return null;
+  }
+
+  /** The program for these effects. While it's being built, the closest one there is, so the picture never stops. */
+  private kitFor(on: string[], now: boolean) {
+    const name = on.join("+");
+    const exact = this.kits.get(name);
+    if (exact?.state === "ready") return exact;
+    const ready = [...this.kits.values()].filter((kit) => kit.state === "ready" && !kit.on[0]?.startsWith("join"));
+    // An effect that's fading out leaves a program that still does the rest.
+    const bigger = ready.filter((kit) => kit.on.length <= on.length + 3 && on.every((key) => kit.on.includes(key)));
+    if (bigger.length) return bigger.reduce((best, kit) => (kit.on.length < best.on.length ? kit : best));
+    const made = this.ask(name, on, () => fragFor(on), now);
+    if (made) return made;
+    return ready
+      .filter((kit) => kit.on.every((key) => on.includes(key)))
+      .reduce<Kit | null>((best, kit) => (!best || kit.on.length > best.on.length ? kit : best), null);
+  }
+
+  private joinKit(style: TransitionKey, now: boolean) {
+    const at = JOIN_STYLE[style];
+    return this.ask(`join${at}`, [`join${at}`], () => `${PRECISE}#define STYLE ${at}\n${JOIN_FRAG}`, now);
+  }
+
+  /** Gets programs built ahead of time. Resolves when they're done, or after a few seconds either way. */
+  async prepare(sets: string[][], styles: TransitionKey[] = []) {
+    if (!this.gl || this.gl.isContextLost()) return;
+    for (const on of sets) this.ask(on.join("+"), on, () => fragFor(on), false);
+    for (const style of styles) if (style !== "cut") this.joinKit(style, false);
+    const until = performance.now() + 5000;
+    while (performance.now() < until) {
+      this.build();
+      if (!this.queue.length && ![...this.kits.values()].some((kit) => kit.state === "building")) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 16));
     }
   }
 
@@ -815,17 +949,8 @@ export class FxStage {
     return found;
   }
 
-  private painter() {
-    if (this.direct && this.overlay) return this.overlay.getContext("2d");
-    return this.out;
-  }
-
   draw(source: Picture, shot: FrameOpts) {
-    if (this.glCanvas.width !== this.target.width || this.glCanvas.height !== this.target.height) {
-      this.glCanvas.width = this.target.width;
-      this.glCanvas.height = this.target.height;
-      this.initGl();
-    }
+    if (this.gl?.isContextLost()) return;
     if (this.overlay && (this.overlay.width !== this.target.width || this.overlay.height !== this.target.height)) {
       this.overlay.width = this.target.width;
       this.overlay.height = this.target.height;
@@ -840,46 +965,33 @@ export class FxStage {
     const opts: FrameOpts = held
       ? { ...shot, mirror: held.mirror, zoom: held.zoom, transition: shot.transition?.mode === "join" ? undefined : shot.transition }
       : shot;
-    const eased = this.ease(opts.edit, opts.instant);
+    const now = performance.now();
+    // Goes by the clock, so it takes as long on a slow phone.
+    const step = opts.instant ? 1 : 1 - Math.exp(-Math.min(200, now - this.drawnAt) / 70);
+    this.drawnAt = now;
+    const eased = this.ease(opts.edit, step);
     // This one follows the slowdown itself, not the usual fade.
     if (eased) eased.tape = held ? held.drag : 0;
     const targetIntensity = opts.look.id === "none" ? 0 : opts.intensity;
-    if (opts.instant) this.shownIntensity = targetIntensity;
-    else {
-      this.shownIntensity += (targetIntensity - this.shownIntensity) * 0.18;
-      if (Math.abs(targetIntensity - this.shownIntensity) < 0.004) this.shownIntensity = targetIntensity;
-    }
+    this.shownIntensity += (targetIntensity - this.shownIntensity) * step;
+    if (Math.abs(targetIntensity - this.shownIntensity) < 0.004) this.shownIntensity = targetIntensity;
     const framed = { ...opts, intensity: this.shownIntensity, edit: eased ?? opts.edit };
-    if (this.direct && this.gl && this.program && this.texture) {
-      this.drawGl(video, framed);
-    } else if (this.gl && this.program && this.texture && this.out) {
-      const graded = opts.look.id !== "none" && (framed.intensity > 0.001 || opts.intensity > 0.001);
-      const effected = editFxOn(framed.edit ?? NO_EDIT_FX) || editFxOn(opts.edit ?? NO_EDIT_FX);
-      if (graded || effected) {
-        this.drawGl(video, framed);
-        this.out.drawImage(this.glCanvas, 0, 0, this.target.width, this.target.height);
-      } else {
-        this.drawPixels(video, framed);
-      }
-    } else {
-      this.drawPixels(video, framed);
-    }
-    if ((framed.edit?.motion ?? 0) > 0.01) {
-      if (this.direct) this.trailDirect(framed.edit?.motion ?? 0);
-      else if (this.out) this.trail(framed.edit?.motion ?? 0);
-    }
-    if (opts.transition && opts.transition.style !== "cut") {
-      this.paintJoin(video, opts, framed);
-    }
-    const time = opts.time ?? performance.now() / 1000;
+    const time = opts.time ?? now / 1000;
     if (this.direct) {
+      this.build();
+      if (!opts.transition || opts.transition.style === "cut" || !this.drawJoin(video, framed)) this.drawGl(video, framed);
+      this.drawTrail(framed.edit?.motion ?? 0);
       if (opts.text?.body.trim() || opts.stickers?.length) this.stampText(opts);
       if (opts.mark?.trim()) this.stampMark(opts.mark.trim(), time);
       return;
     }
+    // Only for a phone with no graphics chip to draw on, or a clip with nothing on it.
+    this.drawPixels(video, framed);
+    if ((framed.edit?.motion ?? 0) > 0.01) this.trail(framed.edit?.motion ?? 0);
+    if (opts.transition && opts.transition.style !== "cut") this.paintJoin(opts, framed);
     if (this.out && opts.stickers?.length) paintStickers(this.out, opts.stickers, this.target.width, this.target.height, opts.picked);
     if (opts.text?.body.trim()) this.drawText(opts);
-    if (opts.mark?.trim() && this.out) this.drawMark(opts.mark.trim(), time);
+    if (opts.mark?.trim()) this.drawMark(opts.mark.trim(), time);
   }
 
   private stampText(opts: FrameOpts) {
@@ -921,7 +1033,7 @@ export class FxStage {
   }
 
   /** Draws a layer over the frame. Pass an image only when it changed: uploads are the slow part. */
-  private stamp(texture: WebGLTexture | null, image: HTMLCanvasElement | null, rect = [-1, -1, 2, 2]) {
+  private stamp(texture: WebGLTexture | null, image: HTMLCanvasElement | null, rect = [-1, -1, 2, 2], alpha = 1) {
     const gl = this.gl;
     const program = this.overlayProgram;
     if (!gl || !program || !texture) return;
@@ -933,6 +1045,7 @@ export class FxStage {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, image);
     }
     gl.uniform4f(this.spot(program, "u_rect"), rect[0], rect[1], rect[2], rect[3]);
+    gl.uniform1f(this.spot(program, "u_alpha"), alpha);
     gl.uniform1i(this.spot(program, "u_tex"), 0);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
@@ -940,189 +1053,83 @@ export class FxStage {
     gl.disable(gl.BLEND);
   }
 
-  private paintJoin(video: Picture, opts: FrameOpts, framed: FrameOpts) {
-    if (this.direct) {
-      this.paintJoinDirect(video, opts, framed);
-      return;
+  /** Somewhere to draw a picture that isn't the screen. */
+  private room(index: number) {
+    const gl = this.gl!;
+    const { width, height } = this.target;
+    const room = (this.rooms[index] ??= { frame: gl.createFramebuffer(), texture: this.layer(), size: "" });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, room.frame);
+    if (room.size !== `${width}x${height}`) {
+      room.size = `${width}x${height}`;
+      gl.bindTexture(gl.TEXTURE_2D, room.texture);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, room.texture, 0);
     }
-    const ctx = this.out;
-    if (!ctx || !opts.transition) return;
-    if (!this.hold) this.hold = document.createElement("canvas");
-    if (this.hold.width !== this.target.width || this.hold.height !== this.target.height) {
-      this.hold.width = this.target.width;
-      this.hold.height = this.target.height;
-    }
-    const holdCtx = this.hold.getContext("2d");
-    if (!holdCtx) return;
-    holdCtx.drawImage(this.target, 0, 0);
-    const mode = opts.transition.mode ?? (opts.next ? "join" : "out");
-    if (mode === "in") {
-      paintTransition(ctx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
-      return;
-    }
-    if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
-    let incoming: CanvasImageSource = this.blackFrame();
-    if (mode === "join" && opts.next && opts.next.readyState >= 2) {
-      const nextFrame = incomingFrame(opts, framed);
-      if (this.gl && this.program && this.texture) {
-        this.drawGl(opts.next, nextFrame);
-        incoming = this.glCanvas;
-      } else {
-        this.drawPixels(opts.next, nextFrame);
-        incoming = this.target;
-      }
-    }
-    paintTransition(ctx, this.hold, incoming, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
+    return room.texture;
   }
 
-  private paintJoinDirect(video: Picture, opts: FrameOpts, framed: FrameOpts) {
-    if (!opts.transition || !this.gl) return;
-    if (!this.hold) this.hold = document.createElement("canvas");
-    if (this.hold.width !== this.target.width || this.hold.height !== this.target.height) {
-      this.hold.width = this.target.width;
-      this.hold.height = this.target.height;
-    }
-    const holdCtx = this.hold.getContext("2d");
-    if (!holdCtx) return;
-    holdCtx.drawImage(this.target, 0, 0);
-    const mode = opts.transition.mode ?? (opts.next ? "join" : "out");
-    if (!this.prev) this.prev = document.createElement("canvas");
-    if (this.prev.width !== this.target.width || this.prev.height !== this.target.height) {
-      this.prev.width = this.target.width;
-      this.prev.height = this.target.height;
-    }
-    const scratchCtx = this.prev.getContext("2d");
-    if (!scratchCtx) return;
-    if (mode === "in") {
-      paintTransition(scratchCtx, this.blackFrame(), this.hold, opts.transition.style, opts.transition.progress, this.target.width, this.target.height, opts.transition.dir);
-    } else {
-      if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
-      if (mode === "join" && opts.next && opts.next.readyState >= 2) {
-        this.drawGl(opts.next, incomingFrame(opts, framed));
+  /** False when it can't be done yet, and the take gets drawn on its own. */
+  private drawJoin(video: Picture, opts: FrameOpts) {
+    const gl = this.gl!;
+    const { style, progress, dir = "left" } = opts.transition!;
+    const mode = opts.transition!.mode ?? (opts.next ? "join" : "out");
+    const next = mode === "join" && opts.next && opts.next.readyState >= 2 ? opts.next : null;
+    if (mode === "join" && !next) return false;
+    const kit = this.joinKit(style, Boolean(opts.instant));
+    if (!kit) {
+      if (next && progress > 0.5) {
+        this.drawGl(next, incomingFrame(opts));
+        return true;
       }
-      if (!this.arriving) this.arriving = document.createElement("canvas");
-      const incoming = this.arriving;
-      if (incoming.width !== this.target.width || incoming.height !== this.target.height) {
-        incoming.width = this.target.width;
-        incoming.height = this.target.height;
-      }
-      incoming.getContext("2d")?.drawImage(this.target, 0, 0);
-      paintTransition(
-        scratchCtx,
-        this.hold,
-        mode === "join" ? incoming : this.blackFrame(),
-        opts.transition.style,
-        opts.transition.progress,
-        this.target.width,
-        this.target.height,
-        opts.transition.dir,
-      );
+      return false;
     }
-    const gl = this.gl;
-    gl.viewport(0, 0, this.target.width, this.target.height);
-    gl.useProgram(this.program);
-    gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, this.prev);
-    gl.uniform2f(this.spot(this.program!, "u_scale"), 1, 1);
-    gl.uniform1f(this.spot(this.program!, "u_mirror"), 0);
-    gl.uniform1f(this.spot(this.program!, "u_fx"), 0);
-    gl.uniform1f(this.spot(this.program!, "u_intensity"), 0);
-    gl.uniform1f(this.spot(this.program!, "u_vignette"), 0);
-    this.clearEditUniforms(gl, this.program!);
+    const mine = this.room(0);
+    this.drawGl(video, opts);
+    const theirs = next ? this.room(1) : mine;
+    if (next) this.drawGl(next, incomingFrame(opts));
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const { program } = kit;
+    gl.useProgram(program);
+    gl.activeTexture(gl.TEXTURE1);
+    gl.bindTexture(gl.TEXTURE_2D, theirs);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, mine);
+    gl.uniform1i(this.spot(program, "u_from"), 0);
+    gl.uniform1i(this.spot(program, "u_to"), 1);
+    gl.uniform2f(this.spot(program, "u_has"), mode === "in" ? 0 : 1, mode === "out" ? 0 : 1);
+    gl.uniform2f(this.spot(program, "u_size"), this.target.width, this.target.height);
+    gl.uniform2f(this.spot(program, "u_dir"), JOIN_DIR[dir][0], JOIN_DIR[dir][1]);
+    gl.uniform1f(this.spot(program, "u_p"), Math.min(1, Math.max(0, progress)));
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    return true;
   }
 
-  private clearEditUniforms(gl: WebGLRenderingContext, program: WebGLProgram) {
-    for (const key of SHADED) gl.uniform1f(this.spot(program, `u_${key}`), 0);
-  }
-
-  private blackFrame() {
-    if (!this.hold) this.hold = document.createElement("canvas");
-    if (!this.black) this.black = document.createElement("canvas");
-    if (this.black.width !== this.target.width || this.black.height !== this.target.height) {
-      this.black.width = this.target.width;
-      this.black.height = this.target.height;
-      const ctx = this.black.getContext("2d");
-      if (ctx) {
-        ctx.fillStyle = "#000";
-        ctx.fillRect(0, 0, this.black.width, this.black.height);
-      }
+  /** Motion blur: some of the last picture stays on top of this one. */
+  private drawTrail(amount: number) {
+    const gl = this.gl!;
+    if (amount <= 0.01) {
+      this.trailing = "";
+      return;
     }
-    return this.black;
-  }
-
-  private ease(target?: EditFx, instant?: boolean) {
-    if (!target) {
-      this.shown = { ...NO_EDIT_FX };
-      return undefined;
-    }
-    if (instant) {
-      this.shown = { ...target };
-      return this.shown;
-    }
-    const next = { ...this.shown };
-    (Object.keys(NO_EDIT_FX) as (keyof EditFx)[]).forEach((key) => {
-      next[key] += (target[key] - next[key]) * 0.16;
-      if (Math.abs(target[key] - next[key]) < 0.004) next[key] = target[key];
-    });
-    this.shown = next;
-    return next;
-  }
-
-  private trailDirect(amount: number) {
-    if (!this.overlay) return;
-    if (!this.prev) this.prev = document.createElement("canvas");
-    if (this.prev.width !== this.target.width || this.prev.height !== this.target.height) {
-      this.prev.width = this.target.width;
-      this.prev.height = this.target.height;
-    }
-    const overlayCtx = this.overlay.getContext("2d");
-    const prevCtx = this.prev.getContext("2d");
-    if (!overlayCtx || !prevCtx) return;
-    if (this.prev.dataset.ready === "1") {
-      overlayCtx.clearRect(0, 0, this.overlay.width, this.overlay.height);
-      overlayCtx.globalAlpha = 0.18 + amount * 0.45;
-      overlayCtx.drawImage(this.prev, 0, 0);
-      overlayCtx.globalAlpha = 1;
-      this.stamp(this.overlayTexture, this.overlay);
-      this.textKey = "";
-    }
-    prevCtx.drawImage(this.target, 0, 0);
-    this.prev.dataset.ready = "1";
-  }
-
-  private trail(amount: number) {
-    const ctx = this.out;
-    if (!ctx) return;
-    if (!this.prev) this.prev = document.createElement("canvas");
-    if (this.prev.width !== this.target.width || this.prev.height !== this.target.height) {
-      this.prev.width = this.target.width;
-      this.prev.height = this.target.height;
-    }
-    const prevCtx = this.prev.getContext("2d");
-    if (!prevCtx) return;
-    ctx.save();
-    ctx.globalAlpha = 0.18 + amount * 0.45;
-    ctx.drawImage(this.prev, 0, 0);
-    ctx.restore();
-    prevCtx.drawImage(this.target, 0, 0);
-  }
-
-  private programFor(edit: EditFx) {
-    if (!this.extraProgram || !EXTRA.some((key) => edit[key] > 0)) return this.program!;
-    if (!this.extraReady) {
-      this.extraReady = Boolean(this.gl!.getProgramParameter(this.extraProgram, this.gl!.LINK_STATUS));
-      if (!this.extraReady) this.extraProgram = null;
-    }
-    return this.extraProgram ?? this.program!;
+    const { width, height } = this.target;
+    const size = `${width}x${height}`;
+    this.trailTexture ??= this.layer();
+    if (this.trailing === size) this.stamp(this.trailTexture, null, undefined, 0.18 + amount * 0.45);
+    gl.bindTexture(gl.TEXTURE_2D, this.trailTexture);
+    if (this.trailing === size) gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, width, height);
+    else gl.copyTexImage2D(gl.TEXTURE_2D, 0, gl.RGB, 0, 0, width, height, 0);
+    this.trailing = size;
   }
 
   private drawGl(video: Picture, opts: FrameOpts) {
     const gl = this.gl!;
     const edit = opts.edit ?? NO_EDIT_FX;
-    const program = this.programFor(edit);
-    gl.viewport(0, 0, this.glCanvas.width, this.glCanvas.height);
+    const on: string[] = SHADED.filter((key) => edit[key] > 0);
+    if (opts.look.id !== "none" && opts.intensity > 0) on.push("look");
+    const kit = this.kitFor(on, Boolean(opts.instant));
+    if (!kit) return;
+    const { program } = kit;
+    gl.viewport(0, 0, this.target.width, this.target.height);
     gl.useProgram(program);
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 1);
@@ -1145,13 +1152,76 @@ export class FxStage {
     else scaleY = videoAspect / canvasAspect;
     gl.uniform2f(this.spot(program, "u_scale"), scaleX / zoom, scaleY / zoom);
     gl.uniform1f(this.spot(program, "u_mirror"), opts.mirror ? 1 : 0);
-    gl.uniform1f(this.spot(program, "u_fx"), opts.look.fx);
-    gl.uniform1f(this.spot(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
-    gl.uniform1f(this.spot(program, "u_vignette"), opts.look.vignette);
     gl.uniform1f(this.spot(program, "u_time"), time);
-    for (const key of SHADED) gl.uniform1f(this.spot(program, `u_${key}`), edit[key]);
     gl.uniform1i(this.spot(program, "u_tex"), 0);
+    for (const key of kit.on) {
+      if (key !== "look") {
+        gl.uniform1f(this.spot(program, `u_${key}`), edit[key as EditFxKey]);
+        continue;
+      }
+      gl.uniform1f(this.spot(program, "u_fx"), opts.look.fx);
+      gl.uniform1f(this.spot(program, "u_intensity"), opts.look.id === "none" ? 0 : opts.intensity);
+      gl.uniform1f(this.spot(program, "u_vignette"), opts.look.vignette);
+    }
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  }
+
+  private paintJoin(opts: FrameOpts, framed: FrameOpts) {
+    const ctx = this.out;
+    if (!ctx || !opts.transition) return;
+    const { width, height } = this.target;
+    const { style, progress, dir } = opts.transition;
+    const mode = opts.transition.mode ?? (opts.next ? "join" : "out");
+    if (mode === "join" && (!opts.next || opts.next.readyState < 2)) return;
+    const hold = (this.hold = sized(this.hold, width, height));
+    hold.getContext("2d")?.drawImage(this.target, 0, 0);
+    if (mode === "in") {
+      paintTransition(ctx, this.blackFrame(), hold, style, progress, width, height, dir);
+      return;
+    }
+    let incoming: CanvasImageSource = this.blackFrame();
+    if (mode === "join" && opts.next) {
+      this.drawPixels(opts.next, incomingFrame(framed));
+      const arriving = (this.prev = sized(this.prev, width, height));
+      arriving.getContext("2d")?.drawImage(this.target, 0, 0);
+      incoming = arriving;
+    }
+    paintTransition(ctx, hold, incoming, style, progress, width, height, dir);
+  }
+
+  private blackFrame() {
+    const black = (this.black = sized(this.black, this.target.width, this.target.height));
+    const ctx = black.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, black.width, black.height);
+    }
+    return black;
+  }
+
+  private ease(target: EditFx | undefined, step: number) {
+    if (!target) {
+      this.shown = { ...NO_EDIT_FX };
+      return undefined;
+    }
+    const next = { ...this.shown };
+    (Object.keys(NO_EDIT_FX) as (keyof EditFx)[]).forEach((key) => {
+      next[key] += (target[key] - next[key]) * step;
+      if (Math.abs(target[key] - next[key]) < 0.004) next[key] = target[key];
+    });
+    this.shown = next;
+    return next;
+  }
+
+  private trail(amount: number) {
+    const ctx = this.out;
+    if (!ctx) return;
+    const prev = (this.prev = sized(this.prev, this.target.width, this.target.height));
+    ctx.save();
+    ctx.globalAlpha = 0.18 + amount * 0.45;
+    ctx.drawImage(prev, 0, 0);
+    ctx.restore();
+    prev.getContext("2d")?.drawImage(this.target, 0, 0);
   }
 
   private drawPixels(video: Picture, opts: FrameOpts) {
@@ -1192,7 +1262,7 @@ export class FxStage {
   }
 
   private drawText(opts: FrameOpts) {
-    const ctx = this.painter();
+    const ctx = this.direct ? this.overlay?.getContext("2d") : this.out;
     const body = opts.text?.body.trim();
     if (!ctx || !opts.text || !body) return;
     const { width, height } = this.target;
