@@ -141,10 +141,9 @@ final class UDGTests: XCTestCase {
         try await join(buyer)
         for path in ["/beats", "/", "/profile/\(seller)"] {
             try await open(path)
-            let free = try await has("Costs Nothing")
+            try await until("the free beat on \(path)") { try await self.has("Costs Nothing") }
             let paid = try await has("Costs Money")
             let tag = try await has("$paytag")
-            XCTAssertTrue(free, "free beat missing on \(path)")
             XCTAssertFalse(paid, "paid beat shows on \(path)")
             XCTAssertFalse(tag, "payout shows on \(path)")
             if path == "/beats" { try await picture("3-beats") }
