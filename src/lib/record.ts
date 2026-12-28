@@ -362,6 +362,9 @@ export function keepSong(file: File): string {
 
 export const keptSong = (url: string) => songFiles.get(url) ?? null;
 
+/** Seconds between a sound being made and it coming out of the phone. Bluetooth takes longer. Not every browser says. */
+const soundDelay = (ctx: AudioContext) => Math.min(0.4, Math.max(0, ctx.outputLatency || ctx.baseLatency || 0));
+
 /** Pass the file when there is one. Pages aren't allowed to fetch files that only live in the browser. */
 export async function decodeSong(url: string, file?: Blob): Promise<AudioBuffer | null> {
   const cached = songBuffers.get(url);
@@ -380,16 +383,24 @@ export async function decodeSong(url: string, file?: Blob): Promise<AudioBuffer 
   }
 }
 
+/** The song for a take. Without a `cam` it's only played, for when the phone's own camera does the filming. */
 export async function mixSong(
-  cam: MediaStream,
+  cam: MediaStream | null,
   songUrl: string,
   start: number,
   rate: number,
-): Promise<{ stream: MediaStream; start: () => void; hear: (on: boolean) => void; monitored: boolean; close: () => void }> {
-  const video = cam.getVideoTracks()[0];
-  const mic = cam.getAudioTracks()[0];
-  const idle = { stream: cam, start: () => undefined, hear: () => undefined, monitored: false, close: () => undefined };
-  if (!songUrl || !video) return idle;
+): Promise<{
+  stream: MediaStream;
+  /** Starts the song after `wait` seconds. Gives back the time it's heard, like Date.now(). */
+  start: (wait?: number) => number;
+  hear: (on: boolean) => void;
+  monitored: boolean;
+  close: () => void;
+}> {
+  const video = cam?.getVideoTracks()[0];
+  const mic = cam?.getAudioTracks()[0];
+  const idle = { stream: cam ?? new MediaStream(), start: () => Date.now(), hear: () => undefined, monitored: false, close: () => undefined };
+  if (!songUrl || (cam && !video)) return idle;
   const ctx = unlockAudio();
   const buffer = ctx ? await decodeSong(songUrl) : null;
   if (!ctx || !buffer) return idle;
@@ -415,13 +426,13 @@ export async function mixSong(
     const offset = Math.min(Math.max(0, start), Math.max(0, buffer.duration - 0.05));
     let started = false;
     const audio = dest.stream.getAudioTracks()[0];
-    const stream = new MediaStream(audio ? [video, audio] : [video]);
+    const stream = new MediaStream([video, audio].filter((track) => track !== undefined));
     return {
       stream,
-      start: () => {
-        if (started) return;
+      start: (wait = 0) => {
+        if (!started) source.start(wait ? ctx.currentTime + wait : 0, offset);
         started = true;
-        source.start(0, offset);
+        return Date.now() + (wait + soundDelay(ctx)) * 1000;
       },
       hear: (on) => {
         monitor.gain.value = on ? 1 : 0;
@@ -508,7 +519,7 @@ function stageFor(canvas: HTMLCanvasElement, surface: "gl" | "2d" = "gl") {
   return stage;
 }
 
-export function drawCover(canvas: HTMLCanvasElement, video: HTMLVideoElement, opts: FrameOpts) {
+export function drawCover(canvas: HTMLCanvasElement, video: HTMLVideoElement | HTMLCanvasElement, opts: FrameOpts) {
   stageFor(canvas).draw(video, opts);
 }
 

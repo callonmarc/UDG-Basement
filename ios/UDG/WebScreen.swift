@@ -7,6 +7,16 @@ import WebKit
 final class WebScreen: UIViewController {
     private(set) var web: WKWebView!
     private let bridge = Bridge()
+    private var made: Camera?
+    /// Not made until somebody films.
+    var camera: Camera {
+        if let made { return made }
+        let camera = Camera()
+        camera.onCut = { [weak self] in self?.web.evaluateJavaScript("window.dispatchEvent(new Event('udg-camera-cut'))") }
+        made = camera
+        return camera
+    }
+    private(set) var filming = false
     private let cover = CoverView()
     private let pill = PillView()
     private let pull = UIRefreshControl()
@@ -28,6 +38,9 @@ final class WebScreen: UIViewController {
         setup.applicationNameForUserAgent = "Mobile/15E148 UDGApp/\(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0")"
         setup.allowsInlineMediaPlayback = true
         setup.mediaTypesRequiringUserActionForPlayback = .audio
+        bridge.screen = self
+        // Older apps don't have the camera, so the page has to be told.
+        setup.userContentController.addUserScript(WKUserScript(source: "window.udgCamera = 1", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         setup.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: Bridge.name)
 
         web = WKWebView(frame: view.bounds, configuration: setup)
@@ -82,7 +95,37 @@ final class WebScreen: UIViewController {
         pull.bounds.origin.y = -view.safeAreaInsets.top / 2
     }
 
+    // MARK: Filming
+
+    /// Puts the camera behind the page and lets it show through. `box` is where the page wants it.
+    func film(in box: CGRect?) {
+        if camera.view.superview == nil { view.insertSubview(camera.view, belowSubview: web) }
+        camera.view.frame = box ?? view.bounds
+        guard !filming else { return }
+        filming = true
+        UIApplication.shared.isIdleTimerDisabled = true
+        see(through: true)
+    }
+
+    func stopFilming() {
+        made?.close()
+        guard filming else { return }
+        filming = false
+        UIApplication.shared.isIdleTimerDisabled = false
+        see(through: false)
+        made?.view.removeFromSuperview()
+    }
+
+    private func see(through: Bool) {
+        let paint: UIColor = through ? .clear : .black
+        web.backgroundColor = paint
+        web.scrollView.backgroundColor = paint
+        web.underPageBackgroundColor = paint
+    }
+
     private func moved(to url: URL?) {
+        // Nobody wants the camera on after they've left.
+        if !Site.isStudio(url) { stopFilming() }
         web.allowsBackForwardNavigationGestures = !Site.isStudio(url)
         let wanted = Site.canPull(url) ? pull : nil
         if web.scrollView.refreshControl !== wanted { web.scrollView.refreshControl = wanted }
@@ -178,6 +221,9 @@ extension WebScreen: WKNavigationDelegate {
 
     func webView(_ webView: WKWebView, navigationResponse: WKNavigationResponse, didBecome download: WKDownload) { start(download) }
 
+    /// A page that loads again has forgotten all about the camera.
+    func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) { stopFilming() }
+
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         missed = nil
         cover.open()
@@ -187,7 +233,10 @@ extension WebScreen: WKNavigationDelegate {
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { failed(error, url: webView.url) }
 
     /// iPhones shut pages down when memory runs out. Without this it stays black.
-    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.reload() }
+    func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        stopFilming()
+        webView.reload()
+    }
 }
 
 // MARK: - Questions from the page

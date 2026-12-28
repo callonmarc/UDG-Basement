@@ -699,6 +699,10 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
   background: #000;
   color: #fff;
 }
+/* The iPhone app films with the phone's own camera, which is behind the page. Only the buttons stay. */
+html.filming, html.filming body { background: transparent; }
+html.filming body { visibility: hidden; }
+html.filming .studio-shell { visibility: visible; background: transparent; }
 .studio-video {
   position: absolute;
   inset: 0;

@@ -21,24 +21,27 @@ export function warmTiles() {
   return surface().fx.prepare([["look"]]);
 }
 
-/** A frame of the video to try filters on. Without one, or in the dark, a drawn scene stands in. */
-export function grabStill(video: HTMLVideoElement | null, mirror = false): HTMLCanvasElement {
+/** A frame of the video, or a picture, to try filters on. Without one, or in the dark, a drawn scene stands in. */
+export function grabStill(source: HTMLVideoElement | HTMLImageElement | null, mirror = false): HTMLCanvasElement {
   const still = document.createElement("canvas");
   still.width = SIZE.width;
   still.height = SIZE.height;
   const ctx = still.getContext("2d", { willReadFrequently: true });
   if (!ctx) return still;
-  if (video && video.readyState >= 2 && video.videoWidth) {
-    const scale = Math.max(still.width / video.videoWidth, still.height / video.videoHeight);
-    const w = video.videoWidth * scale;
-    const h = video.videoHeight * scale;
+  const film = source instanceof HTMLVideoElement;
+  const wide = film ? (source.readyState >= 2 ? source.videoWidth : 0) : (source?.naturalWidth ?? 0);
+  const tall = film ? source.videoHeight : (source?.naturalHeight ?? 0);
+  if (source && wide) {
+    const scale = Math.max(still.width / wide, still.height / tall);
+    const w = wide * scale;
+    const h = tall * scale;
     ctx.save();
     if (mirror) {
       ctx.translate(still.width, 0);
       ctx.scale(-1, 1);
     }
     // Faces sit above the middle of an upright video.
-    ctx.drawImage(video, (still.width - w) / 2, (still.height - h) * 0.35, w, h);
+    ctx.drawImage(source, (still.width - w) / 2, (still.height - h) * 0.35, w, h);
     ctx.restore();
     const { data } = ctx.getImageData(0, 0, still.width, still.height);
     let sum = 0;

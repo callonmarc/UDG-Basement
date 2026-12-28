@@ -141,10 +141,9 @@ final class UDGTests: XCTestCase {
         try await join(buyer)
         for path in ["/beats", "/", "/profile/\(seller)"] {
             try await open(path)
-            let free = try await has("Costs Nothing")
+            try await until("the free beat on \(path)") { try await self.has("Costs Nothing") }
             let paid = try await has("Costs Money")
             let tag = try await has("$paytag")
-            XCTAssertTrue(free, "free beat missing on \(path)")
             XCTAssertFalse(paid, "paid beat shows on \(path)")
             XCTAssertFalse(tag, "payout shows on \(path)")
             if path == "/beats" { try await picture("3-beats") }
@@ -184,6 +183,89 @@ final class UDGTests: XCTestCase {
         screen.go(to: "/inbox")
         try await until("the question") { self.screen.presentedViewController is UIAlertController }
         XCTAssertEqual(screen.web.url?.path(), "/studio")
+    }
+
+    /// Films with the app's own camera. A pretend iPhone films a green picture with a white bar in it.
+    func testFilming() async throws {
+        try await join(seller)
+        try await open("/studio")
+        let can = try await js("return window.udgCamera === 1") as? Bool
+        XCTAssertEqual(can, true)
+        try await press(button: "music video")
+        try await js("""
+        const rate = 8000, data = new DataView(new ArrayBuffer(44 + rate * 80));
+        const text = (at, words) => [...words].forEach((letter, i) => data.setUint8(at + i, letter.charCodeAt(0)));
+        text(0, "RIFF"); data.setUint32(4, 36 + rate * 80, true); text(8, "WAVEfmt "); data.setUint32(16, 16, true);
+        data.setUint16(20, 1, true); data.setUint16(22, 1, true); data.setUint32(24, rate, true); data.setUint32(28, rate * 2, true);
+        data.setUint16(32, 2, true); data.setUint16(34, 16, true); text(36, "data"); data.setUint32(40, rate * 80, true);
+        for (let i = 0; i < rate * 40; i++) data.setInt16(44 + i * 2, Math.sin(i / 6) * 9000 * (i % 4000 < 900), true);
+        const files = new DataTransfer(); files.items.add(new File([data.buffer], "Test Song.wav", { type: "audio/wav" }));
+        const input = document.querySelector("input[type=file][accept*=audio]");
+        input.files = files.files; input.dispatchEvent(new Event("change", { bubbles: true }));
+        """)
+        try await press(button: "film")
+        try await until("the camera to show through") { self.isGreen() }
+        XCTAssertNil(screen.web.scrollView.refreshControl)
+        try await picture("10-camera")
+
+        try await press(button: "filters")
+        try await press(button: "mono")
+        try await until("the filter") { !self.isGreen() }
+        try await picture("11-filter")
+        try await press(button: "raw")
+        try await press(button: "filters")
+        try await until("the filter to go") { self.isGreen() }
+
+        try await press(button: "3s")
+        try await press(button: "Record")
+        try await Task.sleep(for: .seconds(3))
+        try await press(button: "Stop")
+        try await until("the editor") { try await self.shows(button: "next") }
+        let solid = try await js("return !document.documentElement.classList.contains('filming')") as? Bool
+        XCTAssertEqual(solid, true)
+        // The same file the clip is made from.
+        let facts = try await js("""
+        const video = document.querySelector(".studio-video-src");
+        for (let i = 0; i < 60 && !(video.videoWidth && video.currentTime > 0.3); i++) await new Promise((done) => setTimeout(done, 100));
+        return { wide: video.videoWidth, tall: video.videoHeight, long: video.duration, at: video.currentTime };
+        """) as? [String: Double] ?? [:]
+        XCTAssertEqual(facts["wide"], 720)
+        XCTAssertEqual(facts["tall"], 1280)
+        XCTAssertEqual(facts["long"] ?? 0, 3, accuracy: 1)
+        XCTAssertGreaterThan(facts["at"] ?? 0, 0.3, "the take doesn't play")
+        try await picture("12-editor")
+
+        try await press(button: "film more", starts: true)
+        try await until("the camera to come back") { self.isGreen() }
+        try await picture("13-film-more")
+        try await press(button: "Record")
+        try await Task.sleep(for: .seconds(5))
+        try await press(button: "Stop")
+        try await until("two takes") { try await self.js("return document.querySelectorAll('.clip-part-body').length === 2") as? Bool == true }
+
+        try await js("window.udgGo('/clips')")
+        try await until("the camera to close") { !self.screen.filming }
+    }
+
+    private func shows(button title: String, starts: Bool = false) async throws -> Bool {
+        try await js("return Boolean([...document.querySelectorAll('button')].find((b) => { const name = (b.getAttribute('aria-label') || b.innerText).trim(); return starts ? name.includes(title) : name === title || (title === 'music video' && name.includes(title)) }))", ["title": title, "starts": starts]) as? Bool == true
+    }
+
+    private func press(button title: String, starts: Bool = false) async throws {
+        try await until("the \(title) button") { try await self.shows(button: title, starts: starts) }
+        try await js("[...document.querySelectorAll('button')].find((b) => { const name = (b.getAttribute('aria-label') || b.innerText).trim(); return starts ? name.includes(title) : name === title || (title === 'music video' && name.includes(title)) }).click()", ["title": title, "starts": starts])
+        try await Task.sleep(for: .milliseconds(400))
+    }
+
+    /// What's really on the glass, a third of the way down the left side, where the page has no buttons.
+    private func isGreen() -> Bool {
+        let window = screen.view.window!
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+        guard let picture = image.cgImage?.cropping(to: CGRect(x: 60, y: image.cgImage!.height / 3, width: 1, height: 1)) else { return false }
+        var dot = [UInt8](repeating: 0, count: 4)
+        CGContext(data: &dot, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+            .draw(picture, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+        return Int(dot[1]) > Int(dot[0]) + 25 && Int(dot[1]) > Int(dot[2]) + 15
     }
 
     func testOtherSitesOpenOutside() async throws {
