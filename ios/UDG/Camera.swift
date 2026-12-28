@@ -252,7 +252,7 @@ final class Camera: NSObject, @unchecked Sendable {
 
     /// Starts with the first picture taken at or after `at`, which is when the page says the song starts. Answers once that's saved.
     func record(at: Double) async throws {
-        try await withCheckedThrowingContinuation { answer in
+        try await withCheckedThrowingContinuation { (answer: CheckedContinuation<Void, Error>) in
             belt.async {
                 guard self.take == nil, self.started == nil else { return answer.resume(throwing: Trouble(words: "busy")) }
                 do {
