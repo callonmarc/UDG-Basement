@@ -12,6 +12,7 @@ import { SendTo } from "./SendTo";
 import { ShareButton } from "./ShareButton";
 import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
+import { useLike } from "@/lib/like";
 import { readable } from "@/lib/media";
 import type { Comment, Post, Profile } from "@/lib/types";
 import { buzz } from "@/lib/native";
@@ -34,6 +35,9 @@ export function ClipFeed({
   const [sound, setSound] = useState(false);
 
   const spot = Math.max(0, posts.findIndex((post) => post.id === active));
+  // Building every clip up front froze the page when it opened. They're built a few ahead instead.
+  const [built, setBuilt] = useState(3);
+  if (spot + 3 > built) setBuilt(spot + 3);
 
   useEffect(() => {
     const rootEl = root.current;
@@ -82,7 +86,7 @@ export function ClipFeed({
         </div>
       ) : (
         <div ref={root} className="clip-fyp">
-          {posts.map((post, index) => (
+          {posts.map((post, index) => index >= built ? <section key={post.id} className="clip-slide" data-clip={post.id} /> : (
             <ClipSlide
               key={post.id}
               post={post}
@@ -121,9 +125,7 @@ function ClipSlide({
   const lastTap = useRef(0);
   const tapGen = useRef(0);
   const soundRef = useRef(sound);
-  const likedRef = useRef(post.liked);
-  const [liked, setLiked] = useState(post.liked);
-  const [likes, setLikes] = useState(post.likeCount);
+  const { liked, likes, toggle, isLiked } = useLike(post);
   const [open, setOpen] = useState(false);
   const [burst, setBurst] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -145,8 +147,7 @@ function ClipSlide({
 
   useEffect(() => {
     soundRef.current = sound;
-    likedRef.current = liked;
-  }, [sound, liked]);
+  }, [sound]);
 
   function restart(video: HTMLVideoElement) {
     video.currentTime = start;
@@ -166,22 +167,12 @@ function ClipSlide({
     window.setTimeout(() => setBurst(false), 700);
   }
 
-  async function like(fromTap = false) {
-    buzz();
+  function like(fromTap = false) {
     if (!me) return;
-    if (fromTap && likedRef.current) {
-      popHeart();
-      return;
-    }
-    const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
-    if (!res.ok) return;
-    const data = await res.json();
-    setLiked(data.liked);
-    likedRef.current = data.liked;
-    const count = likes + (data.liked ? 1 : -1);
-    setLikes(count);
-    touch(post.id, { liked: data.liked, likeCount: count });
-    if (fromTap && data.liked) popHeart();
+    if (fromTap) popHeart();
+    // Tapping the picture twice only ever likes it.
+    if (fromTap && isLiked()) buzz();
+    else void toggle();
   }
 
   async function save() {
@@ -205,7 +196,7 @@ function ClipSlide({
     if (now - lastTap.current < 280) {
       tapGen.current += 1;
       lastTap.current = 0;
-      void like(true);
+      like(true);
       return;
     }
     lastTap.current = now;
@@ -304,7 +295,7 @@ function ClipSlide({
           <Link href={`/profile/${post.author.username}`}>
             <Avatar profile={post.author} size={46} />
           </Link>
-          <button type="button" className={liked ? "on" : ""} onClick={() => void like()} aria-label="Like">
+          <button type="button" className={liked ? "on" : ""} onClick={() => like()} aria-label="Like">
             <Heart size={28} fill={liked ? "currentColor" : "none"} />
             <span>
               <Roll value={likes} zero="" />

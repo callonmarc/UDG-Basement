@@ -79,12 +79,13 @@ export function fileForRecording(blob: Blob): File {
   return fileFromBlob(blob);
 }
 
-export async function cameraStream(facing: CamFacing): Promise<MediaStream> {
+/** Leave `sound` off and the mic stays closed. An open mic makes iPhones turn the song down and stutter it, like on a call. */
+export async function cameraStream(facing: CamFacing, sound = true): Promise<MediaStream> {
   // A clip is 720 x 1280, so a phone held upright gains nothing from a bigger picture, only lag.
   const phone = window.matchMedia("(pointer: coarse)").matches;
   const tries: MediaStreamConstraints[] = [
     {
-      audio: { echoCancellation: true, noiseSuppression: true },
+      audio: sound && { echoCancellation: true, noiseSuppression: true },
       video: {
         facingMode: { ideal: facing },
         width: { ideal: phone ? 1280 : 1920 },
@@ -93,10 +94,10 @@ export async function cameraStream(facing: CamFacing): Promise<MediaStream> {
       },
     },
     {
-      audio: true,
+      audio: sound,
       video: { facingMode: { ideal: facing } },
     },
-    { audio: true, video: true },
+    { audio: sound, video: true },
   ];
   let last: unknown;
   for (const constraints of tries) {
@@ -153,6 +154,26 @@ export function unlockAudio() {
   if (!studioCtx || studioCtx.state === "closed") studioCtx = new Ctor();
   if (studioCtx.state === "suspended") void studioCtx.resume().catch(() => undefined);
   return studioCtx;
+}
+
+/** iPhones mute this kind of sound with the side switch unless the page says it's playing music. */
+export function sayMusic(on: boolean) {
+  const session = (navigator as unknown as { audioSession?: { type: string } }).audioSession;
+  if (session) session.type = on ? "playback" : "auto";
+}
+
+/**
+ * How much faster a video should run to catch up to its song. It picks one speed and keeps it until the two
+ * line up, because every change of speed is a tiny stutter on a phone.
+ */
+export function catchUp() {
+  let speed = 0;
+  return (late: number) => {
+    const off = Math.abs(late);
+    if (off < 0.015) speed = 0;
+    else if (off > 0.05 && (speed === 0 || Math.sign(speed) !== Math.sign(late))) speed = Math.sign(late) * (off > 0.12 ? 0.12 : 0.06);
+    return speed;
+  };
 }
 
 let songEpoch = 0;
@@ -407,6 +428,8 @@ export function startCanvasPump(
   pace: "camera" | "screen" = "screen",
   /** Which video is on screen now, for a preview that switches between two. */
   live: () => HTMLVideoElement | null = () => video,
+  /** True while something is moving that needs every frame, like a finger dragging text. */
+  busy: () => boolean = () => false,
 ): () => void {
   const paint = () => {
     const source = live();
@@ -425,8 +448,13 @@ export function startCanvasPump(
     return () => video.cancelVideoFrameCallback(id);
   }
   let raf = 0;
-  const tick = () => {
-    paint();
+  let last = 0;
+  // Takes have about 30 pictures a second, so drawing the same one twice only makes the phone work harder.
+  const tick = (now: number) => {
+    if (busy() || now - last > 1000 / 30 - 5) {
+      last = now;
+      paint();
+    }
     raf = window.requestAnimationFrame(tick);
   };
   raf = window.requestAnimationFrame(tick);
@@ -724,6 +752,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
       await tryPlay(video);
     }
     const started = performance.now();
+    const chase = catchUp();
     let drawn = 0;
     let seenAt = -1;
     let stuck = 0;
@@ -755,9 +784,9 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
           const p = Math.min(1, (performance.now() - started) / (span * 1000));
           video.playbackRate = p < 0.5 ? 1.8 - p * 2.2 : 0.7 + (p - 0.5) * 2.2;
         } else if (heard !== null) {
-          // The picture catches up to the song in steps too small to see.
-          const late = heard - (video.currentTime - take.start) / (take.speed || 1);
-          video.playbackRate = (take.speed || 1) * (1 + (Math.abs(late) > 0.02 ? Math.max(-0.12, Math.min(0.12, late)) : 0));
+          // The picture catches up to the song by an amount too small to see.
+          const rate = (take.speed || 1) * (1 + chase(heard - (video.currentTime - take.start) / (take.speed || 1)));
+          if (Math.abs(video.playbackRate - rate) > 0.001) video.playbackRate = rate;
         }
         // With a song, everything goes by the song. The picture can start a moment after it.
         const played = Math.max(0, heard ?? (performance.now() - started) / 1000);

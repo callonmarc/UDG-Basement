@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { setQueue } from "@/lib/player";
+import { Growing } from "./Growing";
 import { ListingCard } from "./Marketplace";
 import { BEAT_MOODS, type Listing, type Profile } from "@/lib/types";
 import { useInApp } from "./InApp";
@@ -115,9 +116,9 @@ export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profil
         </select>
       </div>
       <div className="track-rows">
-        {shown.map((item) => (
-          <ListingCard key={item.id} item={item} me={me} lead={item.id === at} />
-        ))}
+        <Growing name="beats" items={shown}>
+          {(item) => <ListingCard item={item} me={me} lead={item.id === at} />}
+        </Growing>
       </div>
       {shown.length === 0 ? <p className="muted mt-4 text-sm">no beats match those filters.</p> : null}
     </>

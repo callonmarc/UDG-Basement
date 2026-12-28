@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Growing } from "./Growing";
 import { ListingCard } from "./Marketplace";
 import { FEATURE_SLOTS, type Listing, type Profile } from "@/lib/types";
 
@@ -37,9 +38,9 @@ export function FeatureBoard({ items: all, me, at }: { items: Listing[]; me: Pro
         ) : null}
       </div>
       <div className="track-rows">
-        {shown.map((item) => (
-          <ListingCard key={item.id} item={item} me={me} lead={item.id === at} />
-        ))}
+        <Growing name="features" items={shown}>
+          {(item) => <ListingCard item={item} me={me} lead={item.id === at} />}
+        </Growing>
       </div>
       {shown.length === 0 ? <p className="muted mt-4 text-sm">nothing like that right now.</p> : null}
     </>

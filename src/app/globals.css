@@ -51,6 +51,9 @@ img { display: block; max-width: 100%; }
 .loading-page { display: grid; gap: .75rem; }
 .loading-page i { display: block; height: 7.5rem; animation: loading-pulse 1.2s ease-in-out infinite; }
 .loading-page .loading-title { width: 9rem; height: 1.9rem; margin-bottom: .6rem; border-radius: 8px; background: #161616; }
+/* Covers the old page while a tapped tab loads. Most tabs are ready before it gets to show. */
+.tab-wait { position: fixed; z-index: 29; inset: 0; padding: calc(max(.7rem, env(safe-area-inset-top)) + 4.4rem) 1rem 0; background: #000; animation: fade .1s ease .09s backwards; }
+@media (min-width: 768px) { .tab-wait { display: none; } }
 .loading-film { min-height: 60vh; background: #000; }
 @keyframes loading-pulse { 50% { opacity: .5; } }
 
@@ -1100,6 +1103,16 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.5rem); }
   transform-origin: left center;
   background: var(--cyan);
 }
+.song-part { display: grid; gap: .45rem; margin-top: .9rem; }
+.song-part-time { font-size: 1.05rem; font-weight: 700; text-align: center; font-variant-numeric: tabular-nums; }
+.song-part-strip { position: relative; overflow: hidden; margin-inline: -1rem; }
+.song-part-scroll { overflow-x: auto; overflow-y: hidden; overscroll-behavior: contain; scrollbar-width: none; touch-action: pan-x; cursor: grab; }
+.song-part-scroll::-webkit-scrollbar { display: none; }
+.song-part-scroll canvas { display: block; max-width: none; }
+.song-part-box { position: absolute; inset-block: 0; left: 50%; overflow: hidden; border: 2px solid var(--yellow); border-radius: 10px; box-shadow: 0 0 0 100vw rgba(0,0,0,.62); translate: -50% 0; pointer-events: none; }
+.song-part-box i { position: absolute; inset-block: 0; left: -2px; width: 2px; background: var(--cyan); opacity: 0; }
+.studio-shell .studio-from { width: 16rem; background: rgba(0,0,0,.6); }
+.studio-from { position: absolute; z-index: 2; bottom: 10.6rem; left: 50%; translate: -50% 0; white-space: nowrap; }
 .studio-edit {
   position: absolute;
   bottom: 0;

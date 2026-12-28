@@ -53,8 +53,19 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
 
   useEffect(() => {
     if (studio) return;
-    ["/", "/clips", "/feedback", "/beats", profileHref, "/discover", "/inbox"].forEach((href) => router.prefetch(href));
+    ["/discover", "/inbox"].forEach((href) => router.prefetch(href));
+    // Once this page is up and quiet, the other tabs load too, so the first tap on each one is instant.
+    const id = window.setTimeout(() => {
+      ["/", "/clips", "/feedback", "/beats", profileHref].forEach((href) => router.prefetch(href, { kind: "full" }));
+    }, 1500);
+    return () => window.clearTimeout(id);
   }, [studio, profileHref, router]);
+
+  useEffect(() => {
+    if (!going.to) return;
+    const id = window.setTimeout(() => setGoing({ from: "", to: "" }), 8000);
+    return () => window.clearTimeout(id);
+  }, [going.to]);
 
   if (studio) {
     return (
@@ -150,6 +161,18 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           </div>
           {!clips && !chat && <InstallApp />}
           {children}
+          {going.to ? (
+            <div className="tab-wait" aria-hidden>
+              {going.to === "/clips" ? null : (
+                <div className="loading-page">
+                  <i className="loading-title" />
+                  <i className="card" />
+                  <i className="card" />
+                  <i className="card" />
+                </div>
+              )}
+            </div>
+          ) : null}
         </main>
         <aside className="right-rail hidden min-w-0">
           <div className="right-rail-inner">
@@ -187,6 +210,8 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               aria-current={index === at ? "page" : undefined}
               className={`nav-btn ${index === at ? "on" : ""}`}
               style={{ ["--nav" as string]: color }}
+              // A finger is down for about a tenth of a second before it counts as a tap. The page starts loading then.
+              onPointerDown={() => pathname !== href && router.prefetch(href, { kind: "full" })}
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey) return;
                 if (pathname !== href) {
