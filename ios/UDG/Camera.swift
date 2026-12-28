@@ -32,7 +32,7 @@ final class Camera: NSObject, @unchecked Sendable {
     private var peeks: [CheckedContinuation<String?, Never>] = []
     private var spare: Recording?
     private var take: Recording?
-    private var started: CheckedContinuation<Double, Error>?
+    private var started: CheckedContinuation<Void, Error>?
     private var files: [String: URL] = [:]
     #if targetEnvironment(simulator)
     private var pretend: DispatchSourceTimer?
@@ -215,6 +215,7 @@ final class Camera: NSObject, @unchecked Sendable {
         guard let best = (quick.isEmpty ? steady : quick).min(by: { ($0.videoFieldOfView, top($1)) > ($1.videoFieldOfView, top($0)) }),
               (try? device.lockForConfiguration()) != nil else { return }
         device.activeFormat = best
+        device.videoZoomFactor = 1
         device.activeVideoMinFrameDuration = CMTime(value: 1, timescale: quick.isEmpty ? 30 : 60)
         device.activeVideoMaxFrameDuration = CMTime(value: 1, timescale: 30)
         device.unlockForConfiguration()
