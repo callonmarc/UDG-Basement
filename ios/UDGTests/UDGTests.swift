@@ -176,6 +176,42 @@ final class UDGTests: XCTestCase {
         XCTAssertEqual(screen.web.url?.path(), "/feedback")
     }
 
+    /// The colored letters are painted by the phone, so only a picture of the screen can tell they're there.
+    func testLettersAreColored() async throws {
+        try await open("/feedback")
+        var spot = CGRect.zero
+        try await until("a letter to color") {
+            let at = try await self.js("""
+            for (const [name, ranges] of CSS.highlights) {
+              if (!/^letter-/.test(name)) continue;
+              for (const { startContainer, startOffset, endContainer, endOffset } of ranges) {
+                if (startContainer.parentElement?.closest(".mobile-nav")) continue;
+                const range = document.createRange(); range.setStart(startContainer, startOffset); range.setEnd(endContainer, endOffset);
+                const box = range.getBoundingClientRect();
+                if (box.width > 3 && box.top > 60 && box.bottom < innerHeight - 120) return [box.x, box.y, box.width, box.height];
+              }
+            }
+            return null;
+            """) as? [Double]
+            guard let at else { return false }
+            spot = CGRect(x: at[0], y: at[1], width: at[2], height: at[3])
+            return true
+        }
+        try await picture("14-letters")
+        XCTAssertTrue(hasColor(in: spot), "the letter at \(spot) is plain")
+    }
+
+    private func hasColor(in spot: CGRect) -> Bool {
+        let window = screen.view.window!
+        let image = UIGraphicsImageRenderer(bounds: window.bounds).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: true) }
+        let box = screen.web.convert(spot, to: window).applying(CGAffineTransform(scaleX: image.scale, y: image.scale)).integral
+        guard let letter = image.cgImage?.cropping(to: box) else { return false }
+        var dots = [UInt8](repeating: 0, count: letter.width * letter.height * 4)
+        CGContext(data: &dots, width: letter.width, height: letter.height, bitsPerComponent: 8, bytesPerRow: letter.width * 4, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)?
+            .draw(letter, in: CGRect(x: 0, y: 0, width: letter.width, height: letter.height))
+        return stride(from: 0, to: dots.count, by: 4).contains { at in dots[at..<at + 3].max()! - dots[at..<at + 3].min()! > 90 }
+    }
+
     func testAsksBeforeLeavingTheStudio() async throws {
         try await open("/studio")
         XCTAssertNil(screen.web.scrollView.refreshControl)

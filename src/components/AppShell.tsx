@@ -5,10 +5,11 @@ import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { AudioLines, CalendarDays, ChevronLeft, CircleDollarSign, Clapperboard, House, Inbox, Search, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
-import { isInside, leaving, parentOf, useDeep, useMoves } from "@/lib/moves";
+import { isInside, parentOf, useDeep, useMoves } from "@/lib/moves";
 import { useUnread } from "@/lib/unread";
 import { moving } from "@/lib/idle";
 import { BrandLockup } from "./Logo";
+import { GlassNav } from "./GlassNav";
 import { InstallApp } from "./InstallApp";
 import { MiniPlayer } from "./MiniPlayer";
 import { PostMenu } from "./PostMenu";
@@ -248,45 +249,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
         </aside>
       </div>
       <PostMenu key={pathname} viewer={viewer} />
-      <nav className="mobile-nav md:hidden" aria-label="Mobile navigation">
-        <div className="nav-bar">
-          <i
-            className="nav-glide"
-            style={{ transform: `translateX(${Math.max(0, at) * 100}%)`, opacity: at < 0 ? 0 : 1, ["--nav" as string]: tabs[Math.max(0, at)][2] }}
-            aria-hidden
-          />
-          {tabs.map(([href, label, color, Icon], index) => (
-            <Link
-              key={label}
-              href={href}
-              // Each tab goes back to where it was left. In the app, swiping back doesn't go through the tabs.
-              scroll={false}
-              replace={app}
-              aria-current={index === at ? "page" : undefined}
-              className={`nav-btn ${index === at ? "on" : ""}`}
-              style={{ ["--nav" as string]: color }}
-              // A finger is down for about a tenth of a second before it counts as a tap. The page starts loading then.
-              onPointerDown={() => pathname !== href && router.prefetch(href, { kind: "full" })}
-              onClick={(event) => {
-                if (event.metaKey || event.ctrlKey) return;
-                if (pathname !== href) {
-                  leaving("tab", app);
-                  setGoing({ from: pathname, to: href });
-                  return;
-                }
-                setGoing({ from: "", to: "" });
-                // Tapping the tab you're on goes back to the top.
-                event.preventDefault();
-                window.scrollTo({ top: 0, behavior: "smooth" });
-              }}
-            >
-              <Icon size={21} strokeWidth={index === at ? 2.4 : 1.9} />
-              {/* The full name is too wide for a fifth of a phone. */}
-              <span>{label === "money maker" ? "market" : label}</span>
-            </Link>
-          ))}
-        </div>
-      </nav>
+      <GlassNav tabs={tabs} at={at} pathname={pathname} app={app} onGo={(href) => setGoing(href ? { from: pathname, to: href } : { from: "", to: "" })} />
       <MiniPlayer meId={viewer.profile?.id ?? null} />
     </div>
   );

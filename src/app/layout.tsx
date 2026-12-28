@@ -3,6 +3,7 @@ import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { BeatPulse } from "@/components/BeatPulse";
 import { InAppProvider } from "@/components/InApp";
+import { NoPick } from "@/components/NoPick";
 import { LetterPaint } from "@/components/LetterPaint";
 import { inApp } from "@/lib/in-app";
 import { preview, siteUrl } from "@/lib/share";
@@ -47,6 +48,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <InAppProvider on={app}>
           <AppShell viewer={viewer}>{children}</AppShell>
         </InAppProvider>
+        <NoPick />
         <LetterPaint />
         <BeatPulse />
       </body>
