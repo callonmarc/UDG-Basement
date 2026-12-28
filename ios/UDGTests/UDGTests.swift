@@ -33,15 +33,17 @@ final class UDGTests: XCTestCase {
         try await screen.web.callAsyncJavaScript(code, arguments: given, in: nil, contentWorld: .page)
     }
 
+    /// Anywhere on the page, even further down than what's been drawn.
     private func has(_ words: String) async throws -> Bool {
-        try await js("return document.body.innerText.toLowerCase().includes(words.toLowerCase())", ["words": words]) as? Bool == true
+        try await js("return (document.querySelector('main') ?? document.body).textContent.toLowerCase().includes(words.toLowerCase())", ["words": words]) as? Bool == true
     }
 
     /// A full page load, like opening the app on that page.
     private func open(_ path: String) async throws {
         try await js("window.oldPage = true")
         screen.web.load(URLRequest(url: Site.page(path)!))
-        try await until("\(path) to load") {
+        // The first page after the phone turns on takes its time.
+        try await until("\(path) to load", seconds: 40) {
             try await self.js("return !window.oldPage && document.readyState === 'complete' && Boolean(window.udgGo)") as? Bool == true
         }
     }
@@ -185,7 +187,7 @@ final class UDGTests: XCTestCase {
             for (const [name, ranges] of CSS.highlights) {
               if (!/^letter-/.test(name)) continue;
               for (const { startContainer, startOffset, endContainer, endOffset } of ranges) {
-                if (startContainer.parentElement?.closest(".mobile-nav")) continue;
+                if (!startContainer.parentElement?.closest("main") || startContainer.parentElement.closest("[inert]")) continue;
                 const range = document.createRange(); range.setStart(startContainer, startOffset); range.setEnd(endContainer, endOffset);
                 const box = range.getBoundingClientRect();
                 if (box.width > 3 && box.top > 60 && box.bottom < innerHeight - 120) return [box.x, box.y, box.width, box.height];

@@ -6,7 +6,8 @@ import { calm } from "@/lib/motion";
 
 const PAINTS = 8;
 const TABS = "nav, [role=tablist]";
-const SKIP = "script, style, textarea, select, option, svg, [data-plain]";
+/** Nothing in here gets colors. The post menu waits until it opens: Safari keeps words plain if they got their colors while hidden. */
+const SKIP = "script, style, textarea, select, option, svg, [data-plain], .post-menu:not(.on) .post-kinds";
 
 function seedOf(text: string) {
   let seed = 2166136261;

@@ -143,7 +143,7 @@ export function GlassNav({ tabs, at, pathname, app, onGo }: { tabs: readonly Tab
     <nav className="mobile-nav md:hidden" aria-label="Mobile navigation">
       <div
         ref={bar}
-        className={`nav-bar ${at < 0 && over < 0 ? "none" : ""}`}
+        className={`nav-bar glass ${at < 0 && over < 0 ? "none" : ""}`}
         style={first}
         onPointerDown={onDown}
         onPointerMove={onMove}
