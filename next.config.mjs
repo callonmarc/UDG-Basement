@@ -37,8 +37,8 @@ const nextConfig = {
   // Apps that make link previews read the page once and don't wait. These need the picture in the first piece.
   htmlLimitedBots:
     /[\w-]-Google|Google-[\w-]|Slurp|DuckDuckBot|tumblr|redditbot|Bingbot|BingPreview|applebot|facebookexternalhit|facebookcatalog|meta-external|Instagram|Twitterbot|LinkedInBot|Slackbot|Discordbot|WhatsApp|SkypeUriPreview|TelegramBot|Snapchat|Pinterest|TikTok|Bytespider|Viber|Signal|Mastodon|Bluesky/i,
-  // Going back to a tab you just had open shows it right away.
-  experimental: { staleTimes: { dynamic: 30 } },
+  // Going back to a tab you just had open shows it right away. The tabs are also loaded ahead of time, and "static" is how long those last.
+  experimental: { staleTimes: { dynamic: 30, static: 90 } },
   devIndicators: { position: "bottom-right" },
   async headers() {
     return [

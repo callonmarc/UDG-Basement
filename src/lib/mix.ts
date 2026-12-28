@@ -5,7 +5,7 @@ import { TRANSITION_SEC, type TransitionDir, type TransitionKey } from "./transi
 
 export type Speed = 0.5 | 0.75 | 1 | 1.5 | 2;
 
-/** One recording. In a music video every shot starts at the same spot in the song. */
+/** One recording. In a music video a shot also knows which part of the song it was filmed to. */
 export type Shot = {
   id: string;
   file: File;
@@ -14,6 +14,10 @@ export type Shot = {
   speed: Speed;
   mirror: boolean;
   zooms: ZoomMark[];
+  /** Music videos: seconds from the start of the song part to this shot's first frame. */
+  from?: number;
+  /** Seconds at the front where the song was only leading in. They stay out of the clip unless someone trims back into them. */
+  lead?: number;
 };
 
 /** A piece of a shot, in the order it plays. start and length are seconds of the shot's own video. */
@@ -72,6 +76,20 @@ export function piece(shot: Shot, from = 0, to = shot.duration / shot.speed): Ta
   };
 }
 
+/** Where in the song part a piece begins. */
+export function takeSong(take: Take) {
+  return (take.from ?? 0) + take.start / take.speed;
+}
+
+const shotBegins = (shot: Shot) => (shot.from ?? 0) + (shot.lead ?? 0);
+const shotEnds = (shot: Shot) => (shot.from ?? 0) + shot.duration / shot.speed;
+
+/** The piece of a shot that covers this part of the song. */
+export function songPiece(shot: Shot, from: number, to: number): Take {
+  const first = shot.from ?? 0;
+  return piece(shot, Math.max(0, from - first), to - first);
+}
+
 /** Where the song jumps up in volume: kicks, snares and drops. Times count from `from`. */
 export function songHits(buffer: AudioBuffer, from: number, length: number): SongHit[] {
   const data = buffer.getChannelData(0);
@@ -94,11 +112,11 @@ export function songHits(buffer: AudioBuffer, from: number, length: number): Son
 }
 
 /** Cuts land about every two seconds, moved onto the strongest hit nearby. */
-function cutTimes(total: number, hits: SongHit[], bpm: number) {
+function cutTimes(first: number, total: number, hits: SongHit[], bpm: number) {
   const beat = bpm > 0 ? 60 / bpm : 0;
   const pace = beat ? beat * Math.max(1, Math.round(2.1 / beat)) : 2.1;
   const times: number[] = [];
-  let last = 0;
+  let last = first;
   while (total - last > pace + 1.2) {
     const want = last + pace;
     let best = want;
@@ -119,33 +137,45 @@ function cutTimes(total: number, hits: SongHit[], bpm: number) {
 }
 
 /**
- * Cuts the shots into one video. They were all filmed to the same part of the song, so switching
- * between them at any moment keeps the lips on the words.
+ * Cuts the shots into one video. Each one was filmed to a known part of the song, so switching between them
+ * keeps the lips on the words. Shots of the same part take turns, and shots of later parts follow on.
  */
 export function mixShots(shots: Shot[], limit: number, hits: SongHit[], bpm: number, old: Take[] = []): Take[] {
-  const lasts = (shot: Shot) => Math.min(limit, shot.duration / shot.speed);
-  if (shots.length === 0) return [];
-  const longest = Math.max(...shots.map(lasts));
+  const stops = (shot: Shot) => Math.min(limit, shotEnds(shot));
+  const able = shots.filter((shot) => stops(shot) - shotBegins(shot) > 0.05);
+  if (able.length === 0) return [];
+  const start = Math.min(...able.map(shotBegins));
+  // A part nobody filmed ends the clip there. Filming it brings back whatever comes after.
+  let last = able[0];
+  let reach = start;
+  for (const shot of [...able].sort((a, b) => shotBegins(a) - shotBegins(b))) {
+    if (shotBegins(shot) > reach + 0.05) break;
+    if (stops(shot) <= reach) continue;
+    reach = stops(shot);
+    last = shot;
+  }
   // Nobody stops two takes at the same instant. A moment is dropped so either one can be the ending.
-  const total = Math.min(...shots.map(lasts).filter((length) => length > longest - 0.75));
-  const times = shots.length > 1 ? cutTimes(total, hits, bpm) : [];
+  const total = Math.min(...able.filter((shot) => Math.abs(shotBegins(shot) - shotBegins(last)) < 0.05 && stops(shot) > reach - 0.75).map(stops));
+  const times = able.length > 1 ? cutTimes(start, total, hits, bpm) : [];
   const used = new Map<string, number>();
   const parts: { shot: Shot; from: number; to: number }[] = [];
-  [...times, total].forEach((to, slot) => {
-    const from = slot === 0 ? 0 : times[slot - 1];
+  for (let from = start; from < total - 0.05; from = parts[parts.length - 1].to) {
     const before = parts.at(-1);
-    const able = shots.filter((shot) => lasts(shot) >= to - 0.05);
-    const fresh = able.filter((shot) => shot !== before?.shot);
-    const pool = fresh.length > 0 ? fresh : able;
-    const shot = pool.reduce((best, item) => ((used.get(item.id) ?? 0) < (used.get(best.id) ?? 0) ? item : best));
+    const next = times.find((time) => time > from + LEAST) ?? total;
+    const here = able.filter((shot) => shotBegins(shot) <= from + 0.05 && stops(shot) > from + 0.05);
+    const whole = here.filter((shot) => stops(shot) >= next - 0.05);
+    const pool = whole.length > 0 ? whole : [here.reduce((far, shot) => (stops(shot) > stops(far) ? shot : far))];
+    const fresh = pool.filter((shot) => shot !== before?.shot);
+    const shot = (fresh.length > 0 ? fresh : pool).reduce((best, item) => ((used.get(item.id) ?? 0) < (used.get(best.id) ?? 0) ? item : best));
+    const to = Math.min(next, stops(shot));
     used.set(shot.id, (used.get(shot.id) ?? 0) + 1);
     if (before?.shot === shot) before.to = to;
     else parts.push({ shot, from, to });
-  });
+  }
   const first = old[0];
   const end = old.at(-1);
   return parts.map(({ shot, from, to }, index) => {
-    const part = piece(shot, from, to);
+    const part = songPiece(shot, from, to);
     if (!first || !end) return part;
     // A new take shouldn't throw away the transitions that were picked.
     const join = old.length > 1 ? { style: first.outStyle, len: first.outLen, dir: first.outDir } : null;
@@ -159,11 +189,11 @@ export function mixShots(shots: Shot[], limit: number, hits: SongHit[], bpm: num
 
 /** Shows another shot in a piece, at the same moment of the song. */
 export function swapShot(take: Take, shot: Shot): Take | null {
-  const from = take.start / take.speed;
+  const from = takeSong(take);
   const to = from + takePlay(take);
-  if (shot.duration / shot.speed < to - 0.05) return null;
-  const next = piece(shot, from, to);
-  return { ...take, ...shot, id: next.id, shotId: shot.id, start: next.start, length: next.length };
+  if (shotEnds(shot) < to - 0.05 || (shot.from ?? 0) > from + 0.05) return null;
+  const next = songPiece(shot, from, to);
+  return { ...take, ...shot, from: shot.from, lead: shot.lead, id: next.id, shotId: shot.id, start: next.start, length: next.length };
 }
 
 /**
@@ -175,14 +205,14 @@ export function trimTake(takes: Take[], index: number, edge: "start" | "end", by
   const one = takes[left];
   const two = takes[left + 1];
   if (tied && one && two) {
-    const from = one.start / one.speed;
+    const from = takeSong(one);
     const cut = from + takePlay(one);
     const end = cut + takePlay(two);
-    const ceiling = Math.min(end - LEAST, one.duration / one.speed);
-    const next = Math.max(from + LEAST, Math.min(ceiling, cut + by));
+    const ceiling = Math.min(end - LEAST, shotEnds(one));
+    const next = Math.max(from + LEAST, two.from ?? 0, Math.min(ceiling, cut + by));
     return takes.map((take, i) => {
       if (i === left) return { ...take, length: (next - from) * take.speed };
-      if (i === left + 1) return { ...take, start: next * take.speed, length: (end - next) * take.speed };
+      if (i === left + 1) return { ...take, start: (next - (take.from ?? 0)) * take.speed, length: (end - next) * take.speed };
       return take;
     });
   }
@@ -200,21 +230,30 @@ export function trimTake(takes: Take[], index: number, edge: "start" | "end", by
   });
 }
 
-/** Removes a piece. In a music video its neighbor plays on instead, so the song has no hole. */
+/**
+ * Removes a piece. In a music video its neighbor plays on instead, so the song has no hole. When neither
+ * neighbor was filmed that far, the clip ends there.
+ */
 export function cutOut(takes: Take[], index: number, tied: boolean): Take[] {
   const gone = takes[index];
   const rest = takes.filter((_, i) => i !== index);
   if (!tied || index === 0 || index === takes.length - 1) return rest;
-  const from = gone.start / gone.speed;
+  const from = takeSong(gone);
   const to = from + takePlay(gone);
   const before = takes[index - 1];
   const after = takes[index + 1];
-  if (before.duration / before.speed >= to - 0.05) {
-    return rest.map((take) => (take === before ? { ...take, length: to * take.speed - take.start } : take));
+  if (shotEnds(before) >= to - 0.05) {
+    return rest.map((take) => (take === before ? { ...take, length: (to - (take.from ?? 0)) * take.speed - take.start } : take));
   }
+  if ((after.from ?? 0) > from + 0.05) return takes.slice(0, index);
   return rest.map((take) =>
-    take === after ? { ...take, start: from * take.speed, length: takeSpan(take) + (take.start - from * take.speed) } : take,
+    take === after ? { ...take, start: startIn(take, from), length: takeSpan(take) + (take.start - startIn(take, from)) } : take,
   );
+}
+
+/** The second of a piece's own video that goes with a moment of the song. */
+function startIn(take: Take, song: number) {
+  return Math.max(0, song - (take.from ?? 0)) * take.speed;
 }
 
 /** Trimming can leave the clip shorter than something's own time, so it moves back inside. */

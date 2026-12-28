@@ -898,7 +898,7 @@ export class FxStage {
 
   private stampMark(mark: string, time: number) {
     const { width, height } = this.target;
-    const changed = this.freshMark(mark);
+    const changed = this.freshMark(mark, markLow(time));
     const sprite = this.markSprite;
     if (!sprite) return;
     const { x, y, size } = markSpot(sprite, width, height, time);
@@ -912,11 +912,11 @@ export class FxStage {
   }
 
   /** The stamp is drawn once and reused. True when it had to be made again. */
-  private freshMark(mark: string) {
-    const key = [mark, this.target.width, this.target.height, Boolean(markLogo())].join("|");
+  private freshMark(mark: string, low: boolean) {
+    const key = [mark, low, this.target.width, this.target.height, Boolean(markLogo())].join("|");
     if (key === this.markKey && this.markSprite) return false;
     this.markKey = key;
-    this.markSprite = markImage(mark, this.target.width);
+    this.markSprite = markImage(mark, this.target.width, low);
     return true;
   }
 
@@ -1220,7 +1220,7 @@ export class FxStage {
 
   private drawMark(mark: string, time: number) {
     const ctx = this.out;
-    this.freshMark(mark);
+    this.freshMark(mark, markLow(time));
     const sprite = this.markSprite;
     if (!ctx || !sprite) return;
     const { x, y, size } = markSpot(sprite, this.target.width, this.target.height, time);
@@ -1230,19 +1230,15 @@ export class FxStage {
 }
 
 const MARK_STAY = 2.6;
-/** Left or right, top or bottom. Every move crosses the picture. */
-const MARK_CORNERS = [
-  [0, 0],
-  [1, 1],
-  [0, 1],
-  [1, 0],
-] as const;
 
-/** It sits still in a corner, then pops up in another one. It never slides across. */
+/** The watermark is in the bottom right on every other turn. */
+const markLow = (time: number) => Math.floor(Math.max(0, time) / MARK_STAY) % 2 === 1;
+
+/** It sits still in the top left, then pops up in the bottom right, and back. It never slides across. */
 function markSpot(sprite: HTMLCanvasElement, width: number, height: number, time: number) {
   const turn = Math.floor(Math.max(0, time) / MARK_STAY);
   const into = Math.max(0, time) - turn * MARK_STAY;
-  const [right, bottom] = MARK_CORNERS[turn % MARK_CORNERS.length];
+  const low = markLow(time);
   const left = MARK_STAY - into;
   // Lands a little too big, then settles.
   const p = Math.min(1, into / 0.32) - 1;
@@ -1250,10 +1246,11 @@ function markSpot(sprite: HTMLCanvasElement, width: number, height: number, time
   const size = Math.max(0, Math.min(land, left / 0.1));
   const halfW = sprite.width / 2;
   const halfH = sprite.height / 2;
-  // The bottom corners stay above the name and the buttons that sit on a clip in the feed.
+  // The feed crops a sliver off the sides on tall phones, so this is as far out as it can go without getting cut.
+  const gap = width * 0.032;
   return {
-    x: right ? width * (bottom ? 0.83 : 0.96) - halfW : width * 0.035 + halfW,
-    y: bottom ? height * 0.8 - halfH : height * 0.06 + halfH,
+    x: low ? width - gap - halfW : gap + halfW,
+    y: low ? height - gap - halfH : gap + halfH,
     size,
   };
 }
@@ -1269,8 +1266,8 @@ function markLogo() {
   return logo.complete && logo.naturalWidth > 0 ? logo : null;
 }
 
-/** The UDG logo with the name on a strip of tape under it. */
-function markImage(mark: string, width: number) {
+/** The UDG logo with the name on a strip of tape under it, lined up with the side of the picture it's on. */
+function markImage(mark: string, width: number, right: boolean) {
   const art = markLogo();
   const wide = width * 0.19;
   const tall = art ? (wide * art.naturalHeight) / art.naturalWidth : 0;
@@ -1287,15 +1284,16 @@ function markImage(mark: string, width: number) {
   // Dark edge, so it can be read on a bright video.
   ink.shadowColor = "rgba(0,0,0,.75)";
   ink.shadowBlur = Math.max(2, width * 0.005);
-  if (art) ink.drawImage(art, pad, pad, wide, tall);
+  if (art) ink.drawImage(art, right ? sprite.width - pad - wide : pad, pad, wide, tall);
   const top = pad + tall + small * 0.2;
+  const tape = right ? sprite.width - pad - nameW - small * 0.7 : pad;
   ink.fillStyle = "rgba(0,0,0,.82)";
-  ink.fillRect(pad, top, nameW + small * 0.7, small * 1.3);
+  ink.fillRect(tape, top, nameW + small * 0.7, small * 1.3);
   ink.shadowColor = "transparent";
   ink.font = font;
   ink.textBaseline = "middle";
   ink.fillStyle = "#fff";
-  ink.fillText(mark, pad + small * 0.35, top + small * 0.68);
+  ink.fillText(mark, tape + small * 0.35, top + small * 0.68);
   return sprite;
 }
 

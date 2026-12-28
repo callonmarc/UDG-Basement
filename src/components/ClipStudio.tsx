@@ -50,10 +50,12 @@ import {
   mixShots,
   piece,
   songHits,
+  songPiece,
   spreadEffects,
   swapShot,
   tapeSpans,
   takePlay,
+  takeSong,
   takeSpan,
   trimTake,
   type ClipEffect,
@@ -64,6 +66,7 @@ import {
 import {
   bakeClip,
   cameraStream,
+  catchUp,
   cueSong,
   decodeSong,
   keepSong,
@@ -77,6 +80,7 @@ import {
   playPreview,
   recorderOptions,
   releaseSong,
+  sayMusic,
   setSongLive,
   unlockAudio,
   setTrackZoom,
@@ -99,6 +103,7 @@ import {
 } from "@/lib/stickers";
 import { CutIcon, FxIcon } from "./FxIcon";
 import { LookGrid } from "./LookGrid";
+import { SongPart } from "./SongPart";
 import { StickerTray } from "./StickerTray";
 import { tapeOn, type TapeSpan } from "@/lib/tape";
 import {
@@ -124,6 +129,8 @@ type CutPlace = "all" | "this" | "start" | "end";
 type LookSet = { id: LookId; intensity: number; from: number; to: number | null };
 type Snapshot = { takes: Take[]; text: ClipText; stickers: Sticker[]; effects: ClipEffect[]; shots: Shot[]; mixed: boolean; look: LookSet };
 
+/** Filming more starts the song this many seconds early, so there's time to get back into it. */
+const LEAD = 3;
 const PLAIN_LOOK: LookSet = { id: "none", intensity: 1, from: 0, to: null };
 /** How long a new effect lasts, starting from where the clip is playing. */
 const FX_LENGTH = 2;
@@ -156,7 +163,7 @@ function smoothMarkTime(_target: number, playing: boolean) {
 
 /** Seconds into the song that a piece of the clip starts, counted from where the song was set to start. */
 function songSpot(takes: Take[], index: number, tied: boolean) {
-  const lead = tied && takes[0] ? takes[0].start / takes[0].speed : 0;
+  const lead = tied && takes[0] ? takeSong(takes[0]) : 0;
   return lead + clipTimeAt(takes, index);
 }
 
@@ -234,6 +241,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   const [count, setCount] = useState(3);
   const [cuts, setTakes] = useState<Take[]>([]);
   const [shots, setShots] = useState<Shot[]>([]);
+  /** Film the same part of the song over, instead of carrying on from where the clip stops. */
+  const [again, setAgain] = useState(false);
   /** The app is choosing the cuts. It stops as soon as someone moves one by hand. */
   const [mixed, setMixed] = useState(true);
   const [effects, setEffects] = useState<ClipEffect[]>([]);
@@ -297,6 +306,10 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   const look = lookById(lookId);
   // In a music video every take plays the same part of the song, so cuts stay tied to it.
   const tied = mode === "music";
+  /** A music video only ever plays the song, so the mic isn't needed. Taking the song off brings it back. */
+  const songOnly = Boolean(tied && songUrl && songOn);
+  /** Seconds of the song part that still have nothing filmed. */
+  const room = tied && cuts.length ? max - songSpot(cuts, cuts.length, true) : max;
   const takes = spreadEffects(cuts, effects);
   const picking = takes.length > 0 && phase === "edit";
   const clipLength = Math.max(0.3, clipTimeAt(takes, takes.length));
@@ -348,6 +361,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       window.removeEventListener("pagehide", hush);
       window.removeEventListener("freeze", hush);
       document.removeEventListener("visibilitychange", onHide);
+      // Leaving in the middle of a recording throws it away.
+      if (recRef.current) recRef.current.onstop = null;
       stopRec();
       stopCam();
       releaseSong(song);
@@ -377,7 +392,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     void startCam();
     return () => stopCam();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [facing, phase === "pick" || phase === "edit"]);
+  }, [facing, songOnly, phase === "pick" || phase === "edit"]);
 
   useEffect(() => {
     if (phase !== "edit") return;
@@ -414,7 +429,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       tape: compareRef.current ? undefined : { spans: tapesRef.current, at: clipNow() },
       mark: `@${me.username}`,
       time: smoothMarkTime(0, !previewPaused.current),
-    }), "screen", () => takeRef.current);
+    }), "screen", () => takeRef.current, () => Boolean(grip.current || joinRef.current));
     return () => {
       pumpStop.current();
       pumpStop.current = () => undefined;
@@ -521,6 +536,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         incoming.pause();
         if (dead) return;
       }
+      const chase = catchUp();
       await new Promise<void>((resolve) => {
         const step = () => {
           if (dead) {
@@ -540,10 +556,9 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
           const withSong = Boolean(song && songUrl && songOnRef.current);
           const want =
             songStart + songSpot(takesRef.current, takeIndex, tied) + Math.max(0, video.currentTime - liveTake.start) / liveTake.speed;
-          // The picture catches up to the song in tiny steps nobody can see. The song never skips.
+          // The picture catches up to the song by an amount nobody can see. The song never skips.
           const late = withSong && song && !song.paused ? song.currentTime - want : 0;
-          const nudge = Math.abs(late) > 0.03 && Math.abs(late) < 0.55 ? Math.max(-0.12, Math.min(0.12, late * 0.8)) : 0;
-          const rate = (liveTake.speed || 1) * (1 + nudge);
+          const rate = (liveTake.speed || 1) * (1 + (Math.abs(late) < 0.55 ? chase(late) : 0));
           if (!rampRef.current && Math.abs(video.playbackRate - rate) > 0.01) video.playbackRate = rate;
           const liveEnd = liveTake.start + takeSpan(liveTake);
           if (video.currentTime < liveTake.start) video.currentTime = liveTake.start;
@@ -700,7 +715,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     }
     song.pause();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, songUrl, songStart, songsOpen, songOn, previewOn, freeze]);
+  }, [phase, songUrl, songStart, songsOpen, songOn, previewOn, freeze, again, speed]);
 
   useEffect(() => {
     if (phase !== "live" && phase !== "count" && phase !== "rec") return;
@@ -708,21 +723,23 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     const tick = () => {
       const song = songRef.current;
       const meter = songMeter.current;
-      const from = recordFrom();
+      const { from, lead, before, length } = nextShot();
       const played =
         phase === "rec"
           ? Math.max(0, (performance.now() - recStarted.current) / 1000 / speed)
           : song && songUrl && songOn
             ? Math.max(0, song.currentTime - from)
             : 0;
-      if (meter) meter.style.transform = `scaleX(${Math.min(1, played / max)})`;
-      if (phase !== "count" && song && songOn && song.currentTime >= from + max - 0.03) holdSong(song, from + max);
+      const done = tied ? before : 0;
+      if (meter) meter.style.transform = `scaleX(${Math.min(1, (done + Math.max(0, played - lead)) / max)})`;
+      const end = from + lead + length;
+      if (phase !== "count" && song && songOn && song.currentTime >= end - 0.03) holdSong(song, end);
       raf = window.requestAnimationFrame(tick);
     };
     raf = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(raf);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [phase, songUrl, songOn, songStart, max, speed]);
+  }, [phase, songUrl, songOn, songStart, max, speed, again]);
 
   useEffect(() => {
     if (phase !== "edit") return;
@@ -750,10 +767,19 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     if (takeRef.current) takeRef.current.muted = Boolean(songUrl && songOn);
   }, [songUrl, songOn, phase]);
 
-  /** Where in the song the next recording begins. */
-  function recordFrom() {
-    return tied ? songStart : songStart + songSpot(takesRef.current, takesRef.current.length, false);
+  /**
+   * What the next recording covers. `from` is where the song starts playing, `lead` is how long it plays before
+   * the clip carries on, `before` is how much is already filmed and `length` is how much more fits.
+   */
+  function nextShot() {
+    const filmed = takesRef.current.length ? songSpot(takesRef.current, takesRef.current.length, tied) : 0;
+    const carryOn = filmed > 0 && !(tied && (again || max - filmed < 1));
+    const before = carryOn ? filmed : 0;
+    const lead = carryOn && songUrl && songOn ? Math.min(LEAD / speed, songStart + before) : 0;
+    return { from: songStart + before - lead, lead, before, length: tied ? max - before : max };
   }
+
+  const recordFrom = () => nextShot().from;
 
   async function startCam() {
     setCamError("");
@@ -764,7 +790,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       return;
     }
     try {
-      const stream = await cameraStream(facing);
+      sayMusic(songOnly);
+      const stream = await cameraStream(facing, !songOnly);
       camRef.current = stream;
       setFlash(false);
       const range = zoomRange(stream);
@@ -815,6 +842,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     mixPrep.current = null;
     mixArm.current = null;
     if (liveRef.current) liveRef.current.srcObject = null;
+    sayMusic(false);
   }
 
   async function armMix() {
@@ -868,7 +896,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       stopRec();
       return;
     }
-    if (timerOn) {
+    // Carrying on, the song's lead-in is the countdown.
+    if (timerOn && nextShot().lead === 0) {
       await beginCount();
       return;
     }
@@ -922,7 +951,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       return;
     }
     const song = songUrl && songOn ? songRef.current : null;
-    const songAt = recordFrom();
+    const next = nextShot();
+    const songAt = next.from;
     const mixed = mixPrep.current ?? (mixArm.current ? await mixArm.current : await mixSong(cam, song ? songUrl : "", songAt, 1 / speed));
     mixPrep.current = null;
     mixArm.current = null;
@@ -948,13 +978,20 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     rec.onstop = async () => {
       const elapsed = (performance.now() - recStarted.current) / 1000;
       const zooms = zoomLog.current;
-      stopCam();
+      if (elapsed / speed < next.lead + 0.3) {
+        // Stopped before the song got back to where the clip ends, so there's nothing to keep.
+        setPhase("live");
+        void startCam();
+        return;
+      }
+      // The picture holds still until the editor opens. The camera closes then.
+      liveRef.current?.pause();
       const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
       const file = fileForRecording(blob);
       const url = URL.createObjectURL(file);
       takeUrls.current.add(url);
       const duration = await measureDuration(url, elapsed);
-      addShot({ id: crypto.randomUUID(), file, url, duration, speed, mirror, zooms });
+      addShot({ id: crypto.randomUUID(), file, url, duration, speed, mirror, zooms, from: tied ? next.before - next.lead : 0, lead: next.lead });
     };
     recRef.current = rec;
     rec.start(200);
@@ -966,11 +1003,16 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     buzz("thud");
     setPhase("rec");
     const started = recStarted.current;
+    const done = tied ? next.before : 0;
+    setCount(Math.ceil(next.lead * speed));
     timer.current = window.setInterval(() => {
       const sec = (performance.now() - started) / 1000;
-      if (timerLabel.current) timerLabel.current.textContent = `${clock(sec / speed)} / ${clock(max)}`;
-      if (recBtn.current) recBtn.current.style.setProperty("--p", String(Math.min(100, (sec / speed / max) * 100)));
-      if (sec >= max * speed) stopRec();
+      const part = done + Math.max(0, sec / speed - next.lead);
+      const label = `${clock(part)} / ${clock(max)}`;
+      if (timerLabel.current && timerLabel.current.textContent !== label) timerLabel.current.textContent = label;
+      if (recBtn.current) recBtn.current.style.setProperty("--p", String(Math.min(100, (part / max) * 100)));
+      if (next.lead) setCount(Math.max(0, Math.ceil(next.lead * speed - sec)));
+      if (sec >= (next.lead + next.length) * speed) stopRec();
     }, 80);
   }
 
@@ -986,16 +1028,22 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     setShots(all);
     setPreviewOn(true);
     setTool(null);
+    setAgain(false);
     if (tied) {
+      const carriedOn = (shot.from ?? 0) + (shot.lead ?? 0);
       if (mixedRef.current) {
         setTakes(mixShots(all, max, await hits(), songBpm, takesRef.current));
         setActiveTake(0);
+      } else if (carriedOn > 0) {
+        setTakes([...takesRef.current, songPiece(shot, carriedOn, Math.min(max, (shot.from ?? 0) + shot.duration / shot.speed))]);
+        setActiveTake(takesRef.current.length);
       } else {
         setShotPick(shot.id);
         setTool("take");
       }
     } else {
-      setTakes([...takesRef.current, piece(shot, 0, Math.min(max, shot.duration / shot.speed))]);
+      const lead = shot.lead ?? 0;
+      setTakes([...takesRef.current, piece(shot, lead, lead + Math.min(max, shot.duration / shot.speed - lead))]);
       setActiveTake(takesRef.current.length);
     }
     startAt.current = null;
@@ -1091,6 +1139,13 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     rememberTakes();
     const left = cutOut(takes, activeTake, tied);
     setCuts(left);
+    if (tied && left.length < takes.length - 1) {
+      // The rest was filmed to a later part of the song. Filming this part again brings it back.
+      setMixed(true);
+      setShots(shots.filter((shot) => shot.id !== takes[activeTake].shotId || left.some((item) => item.shotId === shot.id)));
+      say("film that part again and the rest comes back");
+      return;
+    }
     if (!tied) setShots(shots.filter((shot) => left.some((item) => item.shotId === shot.id)));
   }
 
@@ -1115,7 +1170,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
 
   function keepOnly(shot: Shot) {
     rememberTakes();
-    setCuts([piece(shot, 0, Math.min(max, shot.duration / shot.speed))], 0);
+    const lead = shot.lead ?? 0;
+    setCuts([piece(shot, lead, Math.min(max - (tied ? (shot.from ?? 0) : -lead), shot.duration / shot.speed))], 0);
     setTool(null);
   }
 
@@ -2049,7 +2105,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               setSongsOpen(false);
               if (songUrl) setPhase("live");
             }}
-            onPick={(url, name, bpm) => {
+            onPick={(url, name, bpm, start = 0) => {
+              if (url !== songUrl) setSongStart(start);
               setSongUrl(url);
               setSongName(name);
               setSongBpm(bpm && bpm > 0 ? bpm : 0);
@@ -2090,7 +2147,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       onPointerDown={() => {
         unlockAudio();
         const song = songRef.current;
-        const end = phase === "live" ? recordFrom() + max : songStart + songSpot(takesRef.current, takesRef.current.length, tied);
+        const next = nextShot();
+        const end = phase === "live" ? next.from + next.lead + next.length : songStart + songSpot(takesRef.current, takesRef.current.length, tied);
         const shouldHear =
           Boolean(songUrl && songOnRef.current && song?.paused && song.currentTime < end - 0.05) &&
           (phase === "live" || ((phase === "edit") && previewOn && !freeze));
@@ -2225,10 +2283,20 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         </div>
       ) : null}
       {live ? <p className="studio-take-count">take {shots.length + 1}</p> : null}
-      {phase === "count" && <p className="studio-count">{count}</p>}
+      {phase === "live" && tied && cuts.length > 0 && room >= 1 ? (
+        <div className="seg studio-from" role="tablist" aria-label="Where to film from">
+          <button type="button" className={again ? "" : "on on-yellow"} onClick={() => setAgain(false)}>
+            keep going
+          </button>
+          <button type="button" className={again ? "on on-yellow" : ""} onClick={() => setAgain(true)}>
+            from the top
+          </button>
+        </div>
+      ) : null}
+      {phase === "count" || (phase === "rec" && count > 0) ? <p className="studio-count">{count}</p> : null}
       {phase === "rec" && (
         <p ref={timerLabel} className="studio-timer">
-          {clock(0)} / {clock(max)}
+          {clock(tied ? max - room : 0)} / {clock(max)}
         </p>
       )}
       {picking && !tool ? (
@@ -2289,7 +2357,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
             </button>
             {shots.length === 1 ? (
               <p className="studio-shot-hint">
-                {tied ? "film another take and they get cut together to the song" : "film more and it gets added on the end"}
+                {tied && room < 1 ? "film another take and they get cut together to the song" : songUrl ? "film more and the song picks up where you stopped" : "film more and it gets added on the end"}
               </p>
             ) : null}
           </div>
@@ -2684,7 +2752,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
           songDur={songDur}
           max={max}
           onClose={() => setSongsOpen(false)}
-          onPick={(url, name, bpm) => {
+          onPick={(url, name, bpm, start = 0) => {
+            if (url !== songUrl) setSongStart(start);
             setSongUrl(url);
             setSongName(name);
             setSongBpm(bpm && bpm > 0 ? bpm : 0);
@@ -2778,7 +2847,7 @@ function SongSheet({
   songDur: number;
   max: MaxLen;
   onClose: () => void;
-  onPick: (url: string, name: string, bpm?: number | null) => void;
+  onPick: (url: string, name: string, bpm?: number | null, start?: number) => void;
   onClear: () => void;
   onSongMeta: (n: number) => void;
   onSongStart: (n: number) => void;
@@ -2795,8 +2864,8 @@ function SongSheet({
     audio.volume = 1;
     if (Math.abs(audio.currentTime - songStart) > 0.05) audio.currentTime = songStart;
     void playPreview(audio);
-    const unlock = () => {
-      if (audio.paused) void playPreview(audio);
+    const unlock = (event: Event) => {
+      if (audio.paused && !(event.target as Element).closest?.(".song-part")) void playPreview(audio);
     };
     window.addEventListener("pointerdown", unlock);
     const stopAt = songStart + max;
@@ -2847,18 +2916,7 @@ function SongSheet({
             playsInline
             onLoadedMetadata={(event) => onSongMeta(event.currentTarget.duration || 0)}
           />
-          <p className="muted mt-3 text-xs">
-            song window {clock(songStart)} – {clock(songStart + max)}
-          </p>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, songDur - max)}
-            step={0.1}
-            value={Math.min(songStart, Math.max(0, songDur - max))}
-            onChange={(event) => onSongStart(Number(event.target.value))}
-            aria-label="Song start"
-          />
+          <SongPart url={songUrl} start={songStart} length={max} duration={songDur} audio={previewRef} onStart={onSongStart} />
           {onMax ? (
             <div className="seg clip-len mt-3">
               <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => onMax(15)}>
@@ -2895,7 +2953,7 @@ function SongSheet({
   );
 }
 
-function SongPicks({ name, items, songUrl, onPick }: { name: string; items: Listing[]; songUrl: string; onPick: (url: string, name: string, bpm?: number | null) => void }) {
+function SongPicks({ name, items, songUrl, onPick }: { name: string; items: Listing[]; songUrl: string; onPick: (url: string, name: string, bpm?: number | null, start?: number) => void }) {
   if (!items.length) return null;
   return (
     <div className="studio-picks">
@@ -2904,7 +2962,7 @@ function SongPicks({ name, items, songUrl, onPick }: { name: string; items: List
         {items.map((item) => {
           const url = item.fileUrl || item.previewUrl || "";
           return (
-            <button type="button" key={item.id} className={songUrl === url ? "on" : ""} onClick={() => onPick(url, item.title, item.bpm)}>
+            <button type="button" key={item.id} className={songUrl === url ? "on" : ""} onClick={() => onPick(url, item.title, item.bpm, item.fileUrl ? item.previewStart : 0)}>
               {item.title}
             </button>
           );

@@ -12,6 +12,7 @@ import type { Listing, Profile } from "@/lib/types";
 import { ClipWindowPlayer, type ClipSeek } from "./ClipPicker";
 import { coverStyle } from "./Cover";
 import { FileDrop } from "./FileDrop";
+import { Growing } from "./Growing";
 import { Launcher } from "./Launcher";
 import { ReportButton } from "./Report";
 import { SaveForLater } from "./SaveForLater";
@@ -155,9 +156,9 @@ export function SongList({ items }: { items: Listing[] }) {
   }, [items]);
   return (
     <div className="track-rows">
-      {items.map((item) => (
-        <SongRow key={item.id} item={item} />
-      ))}
+      <Growing name="songs" items={items}>
+        {(item) => <SongRow item={item} />}
+      </Growing>
     </div>
   );
 }

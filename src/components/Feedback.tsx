@@ -7,6 +7,7 @@ import { X } from "lucide-react";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
 import { Dropoff } from "./Dropoff";
 import { FileDrop } from "./FileDrop";
+import { Growing } from "./Growing";
 import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { Launcher } from "./Launcher";
@@ -203,9 +204,9 @@ export function FeedbackRoom({ tracks, me, tab }: { tracks: FeedbackTrack[]; me:
         )
       ) : (
         <div className="room-list">
-          {(side === "yours" ? mine : heard).map((item) => (
-            <Result key={item.id} item={item} me={me} />
-          ))}
+          <Growing key={side} name={side} items={side === "yours" ? mine : heard}>
+            {(item) => <Result item={item} me={me} />}
+          </Growing>
           {(side === "yours" ? mine : heard).length ? null : (
             <p className="room-empty">{side === "yours" ? "nothing up yet. drop a song and see where people stop listening." : "songs you react to end up here."}</p>
           )}

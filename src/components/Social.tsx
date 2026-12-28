@@ -14,7 +14,8 @@ import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { uploadCover } from "@/lib/cover";
 import { stampWord } from "@/lib/paper";
 import { isClip } from "@/lib/format";
-import { touch, withTouch } from "@/lib/touched";
+import { useLike } from "@/lib/like";
+import { withTouch } from "@/lib/touched";
 import type { Post, Profile } from "@/lib/types";
 import { buzz } from "@/lib/native";
 
@@ -158,21 +159,8 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState("");
-  const [liked, setLiked] = useState(post.liked);
-  const [likes, setLikes] = useState(post.likeCount);
+  const { liked, likes, toggle } = useLike(post);
   const mine = me?.id === post.userId;
-
-  async function like() {
-    if (!me) return;
-    buzz();
-    const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
-    if (!res.ok) return;
-    const data = await res.json();
-    setLiked(data.liked);
-    const count = likes + (data.liked ? 1 : -1);
-    setLikes(count);
-    touch(post.id, { liked: data.liked, likeCount: count });
-  }
 
   async function comment(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -223,7 +211,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
             />
           )}
           <div className="post-acts">
-            <button onClick={like} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`} aria-pressed={liked}>
+            <button onClick={() => me && void toggle()} className={`like ${liked ? "on" : ""}`} aria-label={`${likes} likes`} aria-pressed={liked}>
               <Heart size={19} fill={liked ? "currentColor" : "none"} aria-hidden /> <Roll value={likes} zero="" />
             </button>
             <button
