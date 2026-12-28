@@ -109,7 +109,10 @@ img { display: block; max-width: 100%; }
   backdrop-filter: blur(20px) saturate(1.7);
 }
 .bar-name { font-size: 1.7rem; font-weight: 750; letter-spacing: -.045em; line-height: 2.6rem; }
-.mobile-brand .money-tabs { margin: 0; font-size: 1.5rem; gap: .8rem; line-height: 2.6rem; }
+.mobile-brand .money-tabs { margin: 0; font-size: min(1.5rem, 5.8vw); gap: .8rem; line-height: 2.6rem; white-space: nowrap; }
+/* Logged out there are two more buttons up here. The page has its own log in, so that one goes. */
+.mobile-brand:has(.money-tabs) .top-login { display: none; }
+.mobile-brand:has(.top-join) .money-tabs { font-size: min(1.4rem, 5.3vw); gap: .6rem; }
 /* The bar has the name of the page already. */
 .bar-named .page-title, .bar-named .page-sub, .bar-named .page-enter > .money-tabs, .page-title.said, .page-title.said + .page-sub { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .bar-back { margin-left: -.75rem; }
