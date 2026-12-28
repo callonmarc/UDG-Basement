@@ -35,7 +35,11 @@ final class UDGTests: XCTestCase {
 
     /// Anywhere on the page, even further down than what's been drawn.
     private func has(_ words: String) async throws -> Bool {
-        try await js("return (document.querySelector('main') ?? document.body).textContent.toLowerCase().includes(words.toLowerCase())", ["words": words]) as? Bool == true
+        try await js("""
+        const page = (document.querySelector("main") ?? document.body).cloneNode(true);
+        page.querySelectorAll("[hidden], script").forEach((part) => part.remove());
+        return page.textContent.toLowerCase().includes(words.toLowerCase());
+        """, ["words": words]) as? Bool == true
     }
 
     /// A full page load, like opening the app on that page.
@@ -164,6 +168,9 @@ final class UDGTests: XCTestCase {
             try await open(path)
             try await picture(name)
         }
+        try await js("document.querySelector('button.post-fab').click()")
+        try await until("the post menu") { try await self.js("return Number(document.querySelector('.post-kind').style.opacity) === 1") as? Bool == true }
+        try await picture("15-post-menu")
     }
 
     func testMovesWithoutLoading() async throws {
@@ -181,6 +188,9 @@ final class UDGTests: XCTestCase {
     /// The colored letters are painted by the phone, so only a picture of the screen can tell they're there.
     func testLettersAreColored() async throws {
         try await open("/feedback")
+        // They shuffle while the page is new.
+        try await picture("14-letters")
+        try await Task.sleep(for: .seconds(2))
         var spot = CGRect.zero
         try await until("a letter to color") {
             let at = try await self.js("""
@@ -199,7 +209,6 @@ final class UDGTests: XCTestCase {
             spot = CGRect(x: at[0], y: at[1], width: at[2], height: at[3])
             return true
         }
-        try await picture("14-letters")
         XCTAssertTrue(hasColor(in: spot), "the letter at \(spot) is plain")
     }
 
