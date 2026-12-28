@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { grabStill, paintTile } from "@/lib/thumbs";
+import { grabStill, paintTile, warmTiles } from "@/lib/thumbs";
 
 /** Filter buttons, each with a swatch of the video that's open. */
 export function LookGrid({
@@ -33,8 +33,14 @@ export function LookGrid({
       tiles.splice(0, 3).forEach((tile) => paintTile(tile, still));
       if (tiles.length) raf = window.requestAnimationFrame(step);
     };
-    raf = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(raf);
+    let gone = false;
+    void warmTiles().then(() => {
+      if (!gone) raf = window.requestAnimationFrame(step);
+    });
+    return () => {
+      gone = true;
+      window.cancelAnimationFrame(raf);
+    };
   }, []);
 
   return (

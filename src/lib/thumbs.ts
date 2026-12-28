@@ -16,6 +16,11 @@ function surface() {
   return stage;
 }
 
+/** Gets the filters built in the background, so opening the tray doesn't stop everything. */
+export function warmTiles() {
+  return surface().fx.prepare([["look"]]);
+}
+
 /** A frame of the video to try filters on. Without one, or in the dark, a drawn scene stands in. */
 export function grabStill(video: HTMLVideoElement | null, mirror = false): HTMLCanvasElement {
   const still = document.createElement("canvas");
