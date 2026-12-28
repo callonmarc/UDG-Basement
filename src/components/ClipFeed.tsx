@@ -1,9 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState } from "react";
-import { Download, Flag, Heart, MessageCircle, Music2, Send } from "lucide-react";
-import { Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
+import { Download, Flag, Heart, MessageCircle, Music2, Send, X } from "lucide-react";
+import { LowSheet } from "./LowSheet";
+import { Ago, Avatar, ErrorNote, NameLink, OwnerDelete } from "./ui";
 import { Roll } from "./Roll";
 import { ReportButton } from "./Report";
 import { SaveForLater } from "./SaveForLater";
@@ -12,6 +13,7 @@ import { SendTo } from "./SendTo";
 import { ShareButton } from "./ShareButton";
 import { touch, withTouch } from "@/lib/touched";
 import { isVideoFile } from "@/lib/format";
+import { moving } from "@/lib/idle";
 import { useLike } from "@/lib/like";
 import { readable } from "@/lib/media";
 import type { Comment, Post, Profile } from "@/lib/types";
@@ -35,23 +37,34 @@ export function ClipFeed({
   const [sound, setSound] = useState(false);
 
   const spot = Math.max(0, posts.findIndex((post) => post.id === active));
-  // Building every clip up front froze the page when it opened. They're built a few ahead instead.
-  const [built, setBuilt] = useState(3);
-  if (spot + 3 > built) setBuilt(spot + 3);
+  // Where the last swipe came to rest. Building the next clip and opening its video in the middle of a swipe is
+  // what made it skip, so that waits until it's over.
+  const [rest, setRest] = useState(0);
+  const unmute = useCallback(() => setSound(true), []);
+
+  useEffect(() => {
+    if (rest === spot) return;
+    let id = 0;
+    const settle = () => {
+      if (moving()) id = window.setTimeout(settle, 60);
+      else setRest(spot);
+    };
+    id = window.setTimeout(settle, 180);
+    return () => window.clearTimeout(id);
+  }, [rest, spot]);
 
   useEffect(() => {
     const rootEl = root.current;
     if (!rootEl) return;
-    const slides = [...rootEl.querySelectorAll<HTMLElement>("[data-clip]")];
-    const io = new IntersectionObserver(
-      (entries) => {
-        const on = entries.filter((e) => e.isIntersecting).sort((a, b) => b.intersectionRatio - a.intersectionRatio)[0];
-        if (on?.target.getAttribute("data-clip")) setActive(on.target.getAttribute("data-clip") ?? "");
-      },
-      { root: rootEl, threshold: 0.65 },
-    );
-    slides.forEach((slide) => io.observe(slide));
-    return () => io.disconnect();
+    // Counted from how far it's scrolled. Asking the browser which clip is showing sometimes got no answer
+    // after quick swipes, and then the new clip never started.
+    const look = () => {
+      const at = Math.min(posts.length - 1, Math.max(0, Math.round(rootEl.scrollTop / rootEl.clientHeight)));
+      if (posts[at]) setActive(posts[at].id);
+    };
+    look();
+    rootEl.addEventListener("scroll", look, { passive: true });
+    return () => rootEl.removeEventListener("scroll", look);
   }, [posts]);
 
   return (
@@ -86,15 +99,15 @@ export function ClipFeed({
         </div>
       ) : (
         <div ref={root} className="clip-fyp">
-          {posts.map((post, index) => index >= built ? <section key={post.id} className="clip-slide" data-clip={post.id} /> : (
+          {posts.map((post, index) => index > Math.max(rest, spot) + 3 ? <section key={post.id} className="clip-slide" data-clip={post.id} /> : (
             <ClipSlide
               key={post.id}
               post={post}
               me={me}
               on={active === post.id}
-              near={Math.abs(index - spot) <= 1}
+              near={index === spot || Math.abs(index - rest) <= 1}
               sound={sound}
-              onSound={() => setSound(true)}
+              onSound={unmute}
             />
           ))}
         </div>
@@ -104,7 +117,7 @@ export function ClipFeed({
   );
 }
 
-function ClipSlide({
+const ClipSlide = memo(function ClipSlide({
   post: fresh,
   me,
   on,
@@ -127,6 +140,7 @@ function ClipSlide({
   const soundRef = useRef(sound);
   const { liked, likes, toggle, isLiked } = useLike(post);
   const [open, setOpen] = useState(false);
+  const shut = useCallback(() => setOpen(false), []);
   const [burst, setBurst] = useState(false);
   const [paused, setPaused] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -252,6 +266,8 @@ function ClipSlide({
 
   return (
     <section className="clip-slide" data-clip={post.id}>
+      {/* Stays put under the video, so there's a picture to swipe to while it loads. */}
+      {post.coverUrl ? <img src={post.coverUrl} alt="" className="clip-slide-video" decoding="async" /> : null}
       {post.clipUrl && near ? (
         <video
           ref={videoRef}
@@ -261,9 +277,11 @@ function ClipSlide({
           playsInline
           loop
           preload="auto"
+          disablePictureInPicture
           onClick={tapVideo}
           onLoadedMetadata={(event) => {
-            event.currentTarget.currentTime = start;
+            // Jumping, even to where it already is, makes it load twice.
+            if (start > 0) event.currentTarget.currentTime = start;
           }}
           onEnded={(event) => restart(event.currentTarget)}
           onTimeUpdate={(event) => {
@@ -273,9 +291,7 @@ function ClipSlide({
             if (video.currentTime >= start + length - 0.05) restart(video);
           }}
         />
-      ) : (
-        <div className="clip-slide-video" />
-      )}
+      ) : null}
       {burst ? (
         <Heart className="clip-heart-burst" size={88} fill="currentColor" />
       ) : null}
@@ -340,24 +356,38 @@ function ClipSlide({
           }}
         />
       ) : null}
-      {open && (
-        <div className="clip-comments">
-          <p className="muted text-xs">{comments.length ? "comments" : "no comments yet"}</p>
-          {comments.map((row) => (
-            <p key={row.id} className="text-sm">
-              <NameLink profile={row.author} /> {row.body}
-              {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} who={row.author} className="say-report" /> : null}
-            </p>
-          ))}
-          {me && (
-            <form onSubmit={comment} className="row mt-2">
-              <input name="body" required placeholder="say something" />
+      {open ? (
+        <LowSheet label="Comments" className="clip-comments" onClose={shut}>
+          <div className="low-sheet-top">
+            <b>{comments.length ? `${comments.length} ${comments.length === 1 ? "comment" : "comments"}` : "no comments yet"}</b>
+            <button type="button" data-close aria-label="Close comments">
+              <X size={20} />
+            </button>
+          </div>
+          <div className="clip-says" data-scroll>
+            {comments.map((row) => (
+              <div key={row.id}>
+                <Avatar profile={row.author} size={34} />
+                <p>
+                  <span>
+                    <NameLink profile={row.author} /> <Ago at={row.createdAt} />
+                    {me && row.userId !== me.id ? <ReportButton kind="comment" id={row.id} who={row.author} className="say-report" /> : null}
+                  </span>
+                  {row.body}
+                </p>
+              </div>
+            ))}
+          </div>
+          {me ? (
+            <form onSubmit={comment} className="clip-say">
+              <Avatar profile={me} size={34} />
+              <input name="body" required placeholder="say something" autoComplete="off" enterKeyHint="send" />
               <button className="btn btn-yellow">send</button>
             </form>
-          )}
+          ) : null}
           <ErrorNote>{error}</ErrorNote>
-        </div>
-      )}
+        </LowSheet>
+      ) : null}
     </section>
   );
-}
+});

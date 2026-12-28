@@ -16,25 +16,18 @@ export default async function ShowsPage({ searchParams }: { searchParams: Promis
       <TopBar title="shows" subtitle="flyer, date, city, and who is going." />
       <JoinBanner signedIn={viewer.signedIn} />
       <SetupBanner needsSetup={viewer.needsSetup} />
-      <div className="beat-filters">
-        <Link href="/shows?radius=25" className={params.radius === "25" ? "on" : ""}>
-          25 mi
-        </Link>
-        <Link href="/shows?radius=50" className={params.radius === "50" || (!params.radius && radius === 50) ? "on" : ""}>
-          50 mi
-        </Link>
-        <Link href="/shows?radius=100" className={params.radius === "100" ? "on" : ""}>
-          100 mi
-        </Link>
-        <Link href="/shows?radius=all" className={params.radius === "all" ? "on" : ""}>
-          all
-        </Link>
+      <ComposeSpot>{viewer.profile ? <ShowComposer me={viewer.profile} /> : null}</ComposeSpot>
+      <div className="chips" role="group" aria-label="How far">
+        {([25, 50, 100, null] as const).map((miles) => (
+          <Link key={miles ?? "all"} href={`/shows?radius=${miles ?? "all"}`} replace scroll={false} className={radius === miles ? "on" : ""} aria-current={radius === miles ? "true" : undefined}>
+            {miles ? `${miles} mi` : "anywhere"}
+          </Link>
+        ))}
       </div>
       {viewer.profile && !viewer.profile.location ? (
         <p className="muted mb-3 text-sm">add your city in settings to filter shows by miles.</p>
       ) : null}
-      <ComposeSpot>{viewer.profile ? <ShowComposer me={viewer.profile} /> : null}</ComposeSpot>
-      <div className="space-y-3">
+      <div className="show-list">
         {shows.map((show) => (
           <ShowCard key={show.id} show={show} me={viewer.profile} />
         ))}

@@ -110,7 +110,7 @@ function slide(way: "in" | "out", to: string, go: () => void) {
         window.setTimeout(() => {
           late = true;
           resolve();
-        }, 400);
+        }, 280);
       }),
     ]);
     landed = null;
@@ -125,6 +125,9 @@ function slide(way: "in" | "out", to: string, go: () => void) {
       delete page.dataset.cover;
     });
 }
+
+/** Pages worth loading on the touch, before it counts as a tap. Not the ones that mark things as read. */
+const AHEAD = /^\/($|clips$|feedback$|beats$|features$|songs|profile\/|discover$|shows$|stats)/;
 
 /** Makes links move like an app: into a page, back out of it, and tabs that remember where you were. */
 export function useMoves(home: string) {
@@ -179,10 +182,26 @@ export function useMoves(home: string) {
     const onPop = () => {
       if (window.location.pathname !== trail.at(-1)) coming = "back";
     };
+    let soon = 0;
+    const onDown = (event: PointerEvent) => {
+      const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!link || link.origin !== window.location.origin || link.target || link.hasAttribute("download")) return;
+      if (link.closest(".mobile-nav") || link.pathname === window.location.pathname || !AHEAD.test(link.pathname)) return;
+      const href = link.pathname + link.search;
+      window.clearTimeout(soon);
+      // A finger that starts to scroll cancels it.
+      soon = window.setTimeout(() => router.prefetch(href, { kind: "full" } as Parameters<typeof router.prefetch>[1]), 40);
+    };
+    const onCancel = () => window.clearTimeout(soon);
     document.addEventListener("click", onClick, true);
+    document.addEventListener("pointerdown", onDown, { capture: true, passive: true });
+    document.addEventListener("pointercancel", onCancel, true);
     window.addEventListener("popstate", onPop);
     return () => {
+      window.clearTimeout(soon);
       document.removeEventListener("click", onClick, true);
+      document.removeEventListener("pointerdown", onDown, true);
+      document.removeEventListener("pointercancel", onCancel, true);
       window.removeEventListener("popstate", onPop);
     };
   }, [router]);

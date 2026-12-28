@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import { Search } from "lucide-react";
 import type { Profile } from "@/lib/types";
+import { Art } from "./Cover";
+import { Avatar } from "./ui";
 
 type Result = {
   people: Profile[];
-  listings: { id: string; title: string; kind: string; genre: string }[];
+  listings: { id: string; title: string; kind: string; genre: string; cover: string }[];
   tracks: { id: string; title: string }[];
 };
 
@@ -27,41 +30,56 @@ export function SearchBox() {
   const shown = q.trim().length < 2 ? null : result;
 
   return (
-    <section className="card mb-5">
-      <label>
-        find someone
+    <section className="find">
+      <div className="find-box">
+        <Search size={18} aria-hidden />
         <input
+          type="search"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="Search"
-          placeholder="people, genres, listings"
+          placeholder="people, songs, beats"
+          autoCapitalize="off"
+          enterKeyHint="search"
         />
-      </label>
+      </div>
       {shown && (
-        <div className="mt-3 space-y-2 text-sm">
+        <div className="find-hits">
           {shown.people.map((person) => (
-            <Link key={person.id} href={`/profile/${person.username}`} className="hit block">
-              {person.displayName}{" "}
-              <span className="muted">
-                @{person.username} · {person.role}
+            <Link key={person.id} href={`/profile/${person.username}`} className="find-hit">
+              <Avatar profile={person} size={42} />
+              <span>
+                <b>{person.displayName}</b>
+                <small>
+                  @{person.username} · {person.role}
+                </small>
               </span>
             </Link>
           ))}
           {shown.listings.map((listing) => (
-            <Link key={listing.id} href={listing.kind === "song" ? `/songs/${listing.id}` : listing.kind === "beat" ? "/beats" : "/features"} className="hit block">
-              {listing.title}{" "}
-              <span className="muted">
-                {[listing.kind, listing.genre].filter(Boolean).join(" · ")}
+            <Link key={listing.id} href={listing.kind === "song" ? `/songs/${listing.id}` : `/${listing.kind === "beat" ? "beats" : "features"}#listing-${listing.id}`} className="find-hit">
+              <i>
+                <Art src={listing.cover} seed={listing.id} />
+              </i>
+              <span>
+                <b>{listing.title}</b>
+                <small>{[listing.kind, listing.genre].filter(Boolean).join(" · ")}</small>
               </span>
             </Link>
           ))}
           {shown.tracks.map((track) => (
-            <Link key={track.id} href="/feedback" className="hit block">
-              {track.title} <span className="muted">feedback</span>
+            <Link key={track.id} href="/feedback" className="find-hit">
+              <i>
+                <Art seed={track.id} />
+              </i>
+              <span>
+                <b>{track.title}</b>
+                <small>up for feedback</small>
+              </span>
             </Link>
           ))}
           {shown.people.length + shown.listings.length + shown.tracks.length === 0 && (
-            <p className="muted">nothing matches</p>
+            <p className="muted py-3 text-sm">nothing matches</p>
           )}
         </div>
       )}

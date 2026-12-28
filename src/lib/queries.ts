@@ -1118,27 +1118,29 @@ export async function hasShowInterest(userId: string): Promise<boolean> {
 
 export async function searchAll(stage: string, q: string, viewerId: string | null) {
   const like = `%${q.toLowerCase()}%`;
-  const people = await sql<ProfileRow>(
-    `select ${PROFILE_SELECT} from profiles
-     where (stage = $1 or stage = 'seed') and ${apart("profiles.id", "$3::text")}
-       and (lower(username) like $2 or lower(display_name) like $2 or lower(role) like $2
-            or lower(location) like $2 or lower(array_to_string(genres, ',')) like $2)
-     limit 12`,
-    [stage, like, viewerId],
-  );
-  const listings = await sql<{ id: string; title: string; kind: string; genre: string }>(
-    `select id, title, kind, genre from listings
-     where (stage = $1 or stage = 'seed') and ${apart("listings.user_id", "$3::text")}
-       and (lower(title) like $2 or lower(description) like $2 or lower(genre) like $2)
-     limit 12`,
-    [stage, like, viewerId],
-  );
-  const tracks = await sql<{ id: string; title: string }>(
-    `select id, title from feedback_tracks
-     where (stage = $1 or stage = 'seed') and ${apart("feedback_tracks.user_id", "$3::text")} and lower(title) like $2
-     limit 8`,
-    [stage, like, viewerId],
-  );
+  const [people, listings, tracks] = await Promise.all([
+    sql<ProfileRow>(
+      `select ${PROFILE_SELECT} from profiles
+       where (stage = $1 or stage = 'seed') and ${apart("profiles.id", "$3::text")}
+         and (lower(username) like $2 or lower(display_name) like $2 or lower(role) like $2
+              or lower(location) like $2 or lower(array_to_string(genres, ',')) like $2)
+       limit 12`,
+      [stage, like, viewerId],
+    ),
+    sql<{ id: string; title: string; kind: string; genre: string; cover: string }>(
+      `select id, title, kind, genre, coalesce(cover_url, '') as cover from listings
+       where (stage = $1 or stage = 'seed') and ${apart("listings.user_id", "$3::text")}
+         and (lower(title) like $2 or lower(description) like $2 or lower(genre) like $2)
+       limit 12`,
+      [stage, like, viewerId],
+    ),
+    sql<{ id: string; title: string }>(
+      `select id, title from feedback_tracks
+       where (stage = $1 or stage = 'seed') and ${apart("feedback_tracks.user_id", "$3::text")} and lower(title) like $2
+       limit 8`,
+      [stage, like, viewerId],
+    ),
+  ]);
   return { people: people.map((row) => visibleProfile(mapProfile(row), null)), listings, tracks };
 }
 

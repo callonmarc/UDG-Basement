@@ -2,19 +2,27 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AudioLines, CalendarDays, ChevronLeft, CircleDollarSign, Clapperboard, House, Inbox, Search, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
 import { isInside, leaving, parentOf, useDeep, useMoves } from "@/lib/moves";
 import { useUnread } from "@/lib/unread";
+import { moving } from "@/lib/idle";
 import { BrandLockup } from "./Logo";
 import { InstallApp } from "./InstallApp";
 import { MiniPlayer } from "./MiniPlayer";
 import { PostMenu } from "./PostMenu";
 import { SignOut } from "./SignOut";
 import { Avatar } from "./ui";
+import { WorkTabs } from "./WorkTabs";
 import { useInApp } from "./InApp";
 
+/** A tab older than this catches up when it's opened. */
+const FRESH = 60_000;
+/** A little under how long pages are kept. See staleTimes in next.config.mjs. */
+const KEPT = 270_000;
+const WORK = ["/beats", "/features", "/songs"];
+const NAMES: Record<string, string> = { "/feedback": "feedback" };
 const MONEY = ["/beats", "/features", "/songs", "/stats"];
 
 function tabsFor(profileHref: string) {
@@ -50,7 +58,10 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   useMoves(profileHref);
   // On the website the logo stays for somebody who just landed on a page like this.
   const inside = isInside(pathname, profileHref) && (app || deep);
-  const title = useBarTitle(pathname, inside);
+  const you = pathname.startsWith("/profile/");
+  const title = useBarTitle(pathname, inside || you);
+  // On a phone, the page's name sits in the bar. Somebody who just landed on the website sees the logo instead.
+  const named = !inside && (app || deep) ? (WORK.includes(pathname) ? "work" : (NAMES[pathname] ?? "")) : "";
   // The tab lights up on the tap itself, without waiting for the page.
   const [going, setGoing] = useState({ from: "", to: "" });
   if (going.to && going.from !== pathname) setGoing({ from: "", to: "" });
@@ -58,15 +69,39 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   const at = tabs.findIndex(([href]) => isActive(href, place, profileHref));
   const badge = waiting ? <b className="unread-count">{waiting > 9 ? "9+" : waiting}</b> : null;
 
+  const loaded = useRef(new Map<string, number>());
   useEffect(() => {
     if (studio) return;
+    const ages = loaded.current;
+    const all = ["/", "/clips", "/feedback", "/beats", profileHref];
     ["/discover", "/inbox"].forEach((href) => router.prefetch(href));
-    // Once this page is up and quiet, the other tabs load too, so the first tap on each one is instant.
-    const id = window.setTimeout(() => {
-      ["/", "/clips", "/feedback", "/beats", profileHref].forEach((href) => router.prefetch(href, { kind: "full" }));
-    }, 1500);
+    // Once this page is up and quiet, the other tabs load too, so a tap on each one is instant.
+    const load = () => {
+      if (moving()) {
+        id = window.setTimeout(load, 300);
+        return;
+      }
+      const now = Date.now();
+      const age = now - (ages.get(pathname) ?? now);
+      if (!ages.has(pathname)) ages.set(pathname, now);
+      // A tab that was loaded a while ago shows right away, then catches up. Not while somebody is
+      // partway down it, or new posts would push what they're looking at.
+      if (all.includes(pathname) && pathname !== "/clips" && age > FRESH && window.scrollY < 300) {
+        ages.clear();
+        ages.set(pathname, now);
+        router.refresh();
+        id = window.setTimeout(load, 1500);
+        return;
+      }
+      for (const href of all) {
+        if (href === pathname || now - (ages.get(href) ?? 0) < KEPT) continue;
+        ages.set(href, now);
+        router.prefetch(href, { kind: "full" });
+      }
+    };
+    let id = window.setTimeout(load, 1200);
     return () => window.clearTimeout(id);
-  }, [studio, profileHref, router]);
+  }, [studio, pathname, profileHref, router]);
 
   useEffect(() => {
     if (!going.to) return;
@@ -78,7 +113,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
     return (
       <div className="min-h-screen bg-black">
         {children}
-        <MiniPlayer />
+        <MiniPlayer meId={viewer.profile?.id ?? null} />
       </div>
     );
   }
@@ -92,7 +127,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   ];
 
   return (
-    <div className={`min-h-screen page-${pageKey(pathname)} ${clips ? "on-clips" : chat ? "on-chat" : "mobile-safe-bottom"}`}>
+    <div className={`min-h-screen page-${pageKey(pathname)} ${named ? "bar-named" : ""} ${clips ? "on-clips" : chat ? "on-chat" : "mobile-safe-bottom"}`}>
       <div className="site-grid">
         <aside className="left-rail hidden md:flex md:flex-col">
           <Link href="/" className="mb-8" aria-label="UDG Basement home">
@@ -136,17 +171,23 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           )}
         </aside>
         <main className={clips ? "main-film main-clips min-w-0" : "main-column min-w-0 py-4 md:py-7"}>
-          <div className="mobile-brand md:hidden">
+          <div className={`mobile-brand md:hidden ${title.on ? "solid" : ""}`}>
             {inside ? (
               <Link href={parentOf(pathname)} className="top-icon bar-back" aria-label="Back" data-back>
                 <ChevronLeft size={27} />
               </Link>
+            ) : named === "work" ? (
+              <WorkTabs />
+            ) : named ? (
+              <b className="bar-name">{named}</b>
+            ) : you && (app || deep) ? (
+              <span />
             ) : (
               <Link href="/" aria-label="UDG Basement home">
                 <BrandLockup compact />
               </Link>
             )}
-            {inside ? (
+            {inside || you ? (
               <b className={`bar-title ${title.on ? "on" : ""}`} aria-hidden>
                 {title.text}
               </b>
@@ -181,14 +222,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           {children}
           {going.to ? (
             <div className="tab-wait" aria-hidden>
-              {going.to === "/clips" ? null : (
-                <div className="loading-page">
-                  <i className="loading-title" />
-                  <i className="card" />
-                  <i className="card" />
-                  <i className="card" />
-                </div>
-              )}
+              {going.to === "/clips" ? null : <Skeleton kind={going.to === "/" ? "shelves" : going.to === "/feedback" ? "player" : going.to === profileHref ? "you" : "rows"} />}
             </div>
           ) : null}
         </main>
@@ -253,7 +287,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
           ))}
         </div>
       </nav>
-      <MiniPlayer />
+      <MiniPlayer meId={viewer.profile?.id ?? null} />
     </div>
   );
 }
@@ -269,7 +303,7 @@ function useBarTitle(pathname: string, on: boolean) {
       const head = document.querySelector<HTMLElement>("main h1");
       const bar = document.querySelector<HTMLElement>(".mobile-brand");
       const text = head?.textContent?.trim() ?? "";
-      const past = Boolean(head && bar && head.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
+      const past = pathname === "/inbox" || Boolean(head && bar && head.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
       setTitle((old) => (old.path === pathname && old.text === text && old.on === past ? old : { path: pathname, text, on: past }));
     };
     const soon = () => {
@@ -292,6 +326,39 @@ function pageKey(pathname: string) {
   return pathname.split("/").filter(Boolean)[0] || "home";
 }
 
+/** The shape of the page that's on its way. */
+export function Skeleton({ kind = "rows" }: { kind?: "shelves" | "rows" | "player" | "you" }) {
+  return (
+    <div className={`loading-page ${kind}`}>
+      {kind === "shelves" ? (
+        <>
+          <div>
+            <i className="tall" />
+            <i className="tall" />
+            <i className="tall" />
+          </div>
+          <div>
+            <i className="square" />
+            <i className="square" />
+            <i className="square" />
+          </div>
+        </>
+      ) : null}
+      {kind === "you" ? <i className="round" /> : null}
+      {kind === "player" ? <i className="wide" /> : null}
+      {[0, 1, 2, 3, 4, 5].map((n) => (
+        <p key={n}>
+          <i />
+          <span>
+            <i />
+            <i />
+          </span>
+        </p>
+      ))}
+    </div>
+  );
+}
+
 /** Pages whose name says enough. Apps don't explain what each tab is. */
 const SAID_ENOUGH = /^\/($|feedback|inbox|discover|shows|stats)/;
 
@@ -301,7 +368,7 @@ export function TopBar({ title, subtitle }: { title: string; subtitle: string })
   const quiet = app && SAID_ENOUGH.test(pathname);
   return (
     <header>
-      <h1 className={`page-title ${quiet ? "alone" : ""}`}>{title}</h1>
+      <h1 className={`page-title ${quiet ? "alone" : ""} ${pathname === "/" || pathname === "/inbox" ? "said" : ""}`}>{title}</h1>
       {quiet ? null : (
         <p className="page-sub">
           <TintText text={subtitle} />

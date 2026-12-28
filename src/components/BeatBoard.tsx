@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { setQueue } from "@/lib/player";
+import { setQueue, tracksOf } from "@/lib/player";
 import { Growing } from "./Growing";
 import { ListingCard } from "./Marketplace";
 import { BEAT_MOODS, type Listing, type Profile } from "@/lib/types";
@@ -58,22 +58,7 @@ export function BeatBoard({ items: all, me, at }: { items: Listing[]; me: Profil
 
   // What the mini player moves on to after you leave this page.
   useEffect(() => {
-    setQueue(
-      shown.flatMap((item) => {
-        const src = item.fileUrl || item.previewUrl;
-        if (!src) return [];
-        return {
-          id: item.id,
-          src,
-          title: item.title,
-          artist: item.author.displayName,
-          href: "/beats",
-          from: item.fileUrl ? item.previewStart : 0,
-          length: item.clipSeconds,
-          seed: item.id,
-        };
-      }),
-    );
+    setQueue(tracksOf(shown));
   }, [shown]);
 
   return (

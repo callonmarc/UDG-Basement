@@ -7,10 +7,10 @@ import { X } from "lucide-react";
 import { stem } from "@/lib/beat-name";
 import { clock, filePath } from "@/lib/format";
 import { stampWord } from "@/lib/paper";
-import { setQueue } from "@/lib/player";
+import { setQueue, trackOf, tracksOf } from "@/lib/player";
 import type { Listing, Profile } from "@/lib/types";
 import { ClipWindowPlayer, type ClipSeek } from "./ClipPicker";
-import { coverStyle } from "./Cover";
+import { Art } from "./Cover";
 import { FileDrop } from "./FileDrop";
 import { Growing } from "./Growing";
 import { Launcher } from "./Launcher";
@@ -119,23 +119,13 @@ export function SongComposer() {
   );
 }
 
-function Art({ item, big = false }: { item: Listing; big?: boolean }) {
-  return item.coverUrl ? (
-    <img src={item.coverUrl} alt={big ? `Cover of ${item.title}` : ""} loading={big ? undefined : "lazy"} className="song-art" />
-  ) : (
-    <span className="song-art cover-wide" style={coverStyle(item.id)} aria-hidden />
-  );
-}
-
-const trackOf = (item: Listing) => ({ id: item.id, title: item.title, artist: item.author.displayName, href: pageOf(item) });
-
 /** One song in a list. It plays right there. */
 export function SongRow({ item }: { item: Listing }) {
   const track = useMemo(() => trackOf(item), [item]);
   if (!item.fileUrl) return null;
   return (
     <article className="track-row song-row" id={`listing-${item.id}`}>
-      <ClipWindowPlayer src={item.fileUrl} start={0} length={item.clipSeconds} track={track} seed={item.id} art={<Art item={item} />} end={item.clipSeconds < 3600 ? <span className="muted text-xs tabular-nums">{clock(item.clipSeconds)}</span> : null}>
+      <ClipWindowPlayer src={item.fileUrl} start={0} length={item.clipSeconds} track={track} seed={item.id} art={<Art src={item.coverUrl} seed={item.id} />} end={item.clipSeconds < 3600 ? <span className="muted text-xs tabular-nums">{clock(item.clipSeconds)}</span> : null}>
         <h3>
           <Link href={pageOf(item)} className="row-open">
             {item.title}
@@ -152,7 +142,7 @@ export function SongRow({ item }: { item: Listing }) {
 export function SongList({ items }: { items: Listing[] }) {
   // What the mini player moves on to after you leave this page.
   useEffect(() => {
-    setQueue(items.flatMap((item) => (item.fileUrl ? { ...trackOf(item), src: item.fileUrl, from: 0, length: item.clipSeconds, seed: item.id } : [])));
+    setQueue(tracksOf(items));
   }, [items]);
   return (
     <div className="track-rows">
@@ -173,7 +163,7 @@ export function SongPage({ item, me, children }: { item: Listing; me: Profile | 
   const notes = item.comments;
   return (
     <article className="song-page">
-      <Art item={item} big />
+      <Art src={item.coverUrl} seed={item.id} alt={`Cover of ${item.title}`} eager />
       {item.fileUrl ? (
         <ClipWindowPlayer
           src={item.fileUrl}

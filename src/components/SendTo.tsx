@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
+import { useCallback, useEffect, useState } from "react";
 import { Send, X } from "lucide-react";
 import type { ChatPerson } from "@/lib/types";
+import { LowSheet } from "./LowSheet";
 import { matches, usePeople } from "./PeopleSearch";
 import { ShareButton } from "./ShareButton";
 import { Avatar } from "./ui";
@@ -11,12 +11,13 @@ import { Avatar } from "./ui";
 /** Passes a beat or clip on to people in their messages. */
 export function SendTo({ item, link, title, meId, className, children }: { item: { listingId: string } | { postId: string }; link: string; title: string; meId: string; className?: string; children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
+  const shut = useCallback(() => setOpen(false), []);
   return (
     <>
       <button type="button" className={className} onClick={() => setOpen(true)} aria-label="Send to someone">
         {children}
       </button>
-      {open ? createPortal(<Sheet item={item} link={link} title={title} meId={meId} onClose={() => setOpen(false)} />, document.body) : null}
+      {open ? <Sheet item={item} link={link} title={title} meId={meId} onClose={shut} /> : null}
     </>
   );
 }
@@ -36,13 +37,10 @@ function Sheet({ item, link, title, meId, onClose }: { item: object; link: strin
       .then((res) => (res.ok ? res.json() : { people: [] }))
       .then((data) => !dead && setPeople(data.people))
       .catch(() => !dead && setPeople([]));
-    const onKey = (event: KeyboardEvent) => event.key === "Escape" && onClose();
-    window.addEventListener("keydown", onKey);
     return () => {
       dead = true;
-      window.removeEventListener("keydown", onKey);
     };
-  }, [onClose]);
+  }, []);
 
   async function send(person: ChatPerson) {
     setError("");
@@ -67,18 +65,17 @@ function Sheet({ item, link, title, meId, onClose }: { item: object; link: strin
   }
 
   return (
-    <div className="sheet-shade" onClick={(event) => event.target === event.currentTarget && onClose()}>
-      <div className="low-sheet send-to" role="dialog" aria-label="Send to">
+    <LowSheet label="Send to" className="send-to" onClose={onClose}>
         <div className="low-sheet-top">
           <b>send to</b>
-          <button type="button" onClick={onClose} aria-label="Close">
+          <button type="button" data-close aria-label="Close">
             <X size={20} />
           </button>
         </div>
         <ShareButton path={link} title={title} label="share it outside UDG" className="sheet-line" />
         <input type="search" className="chat-find" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="find someone" aria-label="Find someone" />
         {error ? <p className="chat-error">{error}</p> : null}
-        <div className="send-to-list">
+        <div className="send-to-list" data-scroll>
           {shown.map((person) => (
             <div key={person.id} className="chat-row">
               <Avatar profile={person} size={42} />
@@ -93,7 +90,6 @@ function Sheet({ item, link, title, meId, onClose }: { item: object; link: strin
           ))}
           {people && shown.length === 0 ? <p className="muted text-sm">{query.trim() ? "nobody by that name." : "search for somebody."}</p> : null}
         </div>
-      </div>
-    </div>
+    </LowSheet>
   );
 }

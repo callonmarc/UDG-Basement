@@ -2,7 +2,7 @@ import type { Comment } from "./types";
 
 type Touch = { liked: boolean; likeCount: number; comments?: Comment[]; at: number };
 /** A little longer than pages are kept for. See staleTimes in next.config.mjs. */
-const KEEP = 100_000;
+const KEEP = 320_000;
 const touched = new Map<string, Touch>();
 
 /** Pages are kept for a moment so going back is instant. This keeps a like or comment you just left from vanishing. */

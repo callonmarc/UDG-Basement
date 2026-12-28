@@ -2,6 +2,7 @@
 
 import { useEffect } from "react";
 import { nowKicks, onFollow } from "@/lib/deck";
+import { moving } from "@/lib/idle";
 import { calm } from "@/lib/motion";
 import { settling } from "./LetterPaint";
 
@@ -38,7 +39,7 @@ export function BeatPulse() {
       const time = performance.now();
       const kick = last >= 0 && at > last && at - last < 0.25 ? now.kicks.findLast((item) => item.at > last && item.at <= at) : undefined;
       last = at;
-      if (kick && !settling()) {
+      if (kick && !settling() && !moving()) {
         light(2);
         until = time;
         const push = 1 + 0.05 + kick.hard * 0.06;

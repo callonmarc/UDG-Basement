@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { Play } from "lucide-react";
 import { isAudioFile, isVideoFile, youtubeId } from "@/lib/format";
 
 export function ClipEmbed({
@@ -9,13 +10,17 @@ export function ClipEmbed({
   as,
   start = 0,
   length = null,
+  cover = "",
 }: {
   url: string;
   title?: string;
   as?: "video" | "audio";
   start?: number;
   length?: number | null;
+  /** A still to show until it's tapped. A feed of pictures scrolls a lot better than a feed of videos. */
+  cover?: string;
 }) {
+  const [play, setPlay] = useState(false);
   const yt = youtubeId(url);
   if (yt) {
     return (
@@ -31,10 +36,20 @@ export function ClipEmbed({
     );
   }
   if (as === "video" || isVideoFile(url)) {
-    if (length && length > 0) {
-      return <VideoWindow src={url} start={start} length={length} />;
+    if (cover && !play) {
+      return (
+        <button type="button" className="feed-clip" onClick={() => setPlay(true)} aria-label={`Play clip${title ? `: ${title}` : ""}`}>
+          <img src={cover} alt="" loading="lazy" decoding="async" />
+          <i aria-hidden>
+            <Play size={24} fill="currentColor" />
+          </i>
+        </button>
+      );
     }
-    return <PlainVideo src={url} />;
+    if (length && length > 0) {
+      return <VideoWindow src={url} start={start} length={length} cover={cover} play={play} />;
+    }
+    return <PlainVideo src={url} cover={cover} play={play} />;
   }
   if (as === "audio" || isAudioFile(url)) {
     return <audio className="mt-4 w-full" src={url} controls preload="metadata" />;
@@ -64,13 +79,15 @@ function useNear(ref: RefObject<HTMLElement | null>) {
   return near;
 }
 
-function PlainVideo({ src }: { src: string }) {
+type Seen = { src: string; cover: string; /** It was just tapped. */ play: boolean };
+
+function PlainVideo({ src, cover, play }: Seen) {
   const ref = useRef<HTMLVideoElement>(null);
   const near = useNear(ref);
-  return <video ref={ref} className="feed-video" src={src} controls playsInline preload={near ? "metadata" : "none"} />;
+  return <video ref={ref} className="feed-video" src={src} poster={cover || undefined} controls playsInline autoPlay={play} preload={near ? "metadata" : "none"} />;
 }
 
-function VideoWindow({ src, start, length }: { src: string; start: number; length: number }) {
+function VideoWindow({ src, start, length, cover, play }: Seen & { start: number; length: number }) {
   const ref = useRef<HTMLVideoElement>(null);
   const near = useNear(ref);
   useEffect(() => {
@@ -95,11 +112,13 @@ function VideoWindow({ src, start, length }: { src: string; start: number; lengt
       ref={ref}
       className="feed-video"
       src={src}
+      poster={cover || undefined}
       controls
       playsInline
+      autoPlay={play}
       preload={near ? "metadata" : "none"}
       onLoadedMetadata={(event) => {
-        event.currentTarget.currentTime = start;
+        if (start > 0) event.currentTarget.currentTime = start;
       }}
     />
   );

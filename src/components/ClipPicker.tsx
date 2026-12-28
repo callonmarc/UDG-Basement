@@ -268,13 +268,15 @@ export function ClipWindowPlayer({
   /** Where in the song this file begins. A preview is cut from the middle, but its times should match the song. */
   offset?: number;
   /** Set this to let the mini player carry on when the card is off screen. */
-  track?: Pick<Track, "id" | "title" | "artist" | "href">;
+  track?: Track | null;
 }) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const [position, setPosition] = useState(0);
   const [duration, setDuration] = useState(0);
   const [playing, setPlaying] = useState(false);
   const [broken, setBroken] = useState(false);
+  // A page full of songs that all load at once makes phones stutter, so a row waits for a finger.
+  const [touched, setTouched] = useState(false);
   const wanted = Math.max(1, length);
   const clip = duration ? Math.min(wanted, duration) : wanted;
   const begin = Math.max(0, start - offset);
@@ -477,8 +479,8 @@ export function ClipWindowPlayer({
 
   return (
     <>
-      <audio ref={audioRef} src={src} preload="metadata" className="hidden" />
-      <div className="track-top">
+      <audio ref={audioRef} src={src} preload={show === "always" || touched ? "metadata" : "none"} className="hidden" />
+      <div className="track-top" onPointerDown={() => setTouched(true)}>
         {art ? (
           <span className="song-play">
             {art}

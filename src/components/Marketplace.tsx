@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, useTransition } from "react";
 import { X } from "lucide-react";
+import { trackOf } from "@/lib/player";
 import { BeatPack } from "./BeatPack";
 import { ClipPicker, ClipWindowPlayer, useLocalClip, type ClipLength, type ClipSeek } from "./ClipPicker";
-import { moodColor } from "./Cover";
+import { Art, moodColor } from "./Cover";
 import { FileDrop } from "./FileDrop";
 import { Launcher } from "./Launcher";
 import { Ago, ErrorNote, NameLink, OwnerDelete } from "./ui";
@@ -255,10 +256,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
   const mine = me?.id === item.userId;
   const free = item.priceCents === null;
   const listenUrl = item.fileUrl || item.previewUrl;
-  const track = useMemo(
-    () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: item.kind === "beat" ? "/beats" : "/features" }),
-    [item.id, item.title, item.author.displayName, item.kind],
-  );
+  const track = useMemo(() => trackOf(item), [item]);
 
   async function send(event: React.FormEvent) {
     event.preventDefault();
@@ -309,7 +307,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
   const price = <Price item={item} />;
 
   return (
-    <article className={`track-row ${open ? "open" : ""}`} id={`listing-${item.id}`}>
+    <article className={`track-row ${beat && listenUrl ? "" : "plain"} ${open ? "open" : ""}`} id={`listing-${item.id}`}>
       {listenUrl ? (
         <ClipWindowPlayer
           src={listenUrl}
@@ -323,6 +321,7 @@ export function ListingCard({ item, me, lead = false }: { item: Listing; me: Pro
           seed={item.id}
           marks={notes.map((note) => note.atSecond)}
           show={open ? "always" : "played"}
+          art={beat ? <Art seed={item.id} /> : undefined}
           end={price}
         >
           {words}
@@ -440,44 +439,10 @@ function Price({ item }: { item: Listing }) {
   return <b className={`row-price ${free ? "free" : ""}`}>{free ? "free" : money(item.priceCents)}</b>;
 }
 
-/** One line for the home page. It plays right there. */
-export function BeatLine({ item }: { item: Listing }) {
-  const listenUrl = item.fileUrl || item.previewUrl;
-  const track = useMemo(
-    () => ({ id: item.id, title: item.title, artist: item.author.displayName, href: "/beats" }),
-    [item.id, item.title, item.author.displayName],
-  );
-  if (!listenUrl) return null;
-  return (
-    <article className="track-row beat-line">
-      <ClipWindowPlayer
-        src={listenUrl}
-        start={item.previewStart}
-        length={item.clipSeconds}
-        offset={item.fileUrl ? 0 : item.previewStart}
-        track={track}
-        seed={item.id}
-        end={<Price item={item} />}
-      >
-        <h3>
-          <Link href={`/beats#listing-${item.id}`} className="row-open">
-            {item.title}
-          </Link>
-        </h3>
-        <p className="row-facts">
-          <span>{item.author.displayName}</span>
-          {item.bpm ? <span>{item.bpm} bpm</span> : null}
-          {item.mood ? <span style={{ color: moodColor(item.mood) }}>{item.mood}</span> : null}
-        </p>
-      </ClipWindowPlayer>
-    </article>
-  );
-}
-
 /** Someone looking for a sound, in one line. */
 export function FeatureLine({ item }: { item: Listing }) {
   return (
-    <article className="track-row">
+    <article className="track-row plain">
       <div className="track-top">
         <div className="track-words">
           <h3>

@@ -36,6 +36,17 @@ export function coverStyle(seed: string): React.CSSProperties {
   };
 }
 
+/** A song's cover. Without a picture it gets its own colors, with its own bars across them. */
+export function Art({ src, seed, alt = "", eager = false }: { src?: string; seed: string; alt?: string; eager?: boolean }) {
+  return src ? (
+    <img src={src} alt={alt} loading={eager ? undefined : "lazy"} decoding="async" className="song-art" />
+  ) : (
+    <span className="song-art cover-wide made-up" style={coverStyle(seed)} aria-hidden>
+      <i style={waveMask(seed)} />
+    </span>
+  );
+}
+
 const BARS = 46;
 
 /** Bars to fill as a track plays, as one picture. Dozens of little boxes per card made long lists heavy. */
