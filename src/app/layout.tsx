@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 import { BeatPulse } from "@/components/BeatPulse";
+import { GlassLight } from "@/components/GlassLight";
 import { InAppProvider } from "@/components/InApp";
 import { NoPick } from "@/components/NoPick";
 import { LetterPaint } from "@/components/LetterPaint";
@@ -49,6 +50,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <AppShell viewer={viewer}>{children}</AppShell>
         </InAppProvider>
         <NoPick />
+        <GlassLight />
         <LetterPaint />
         <BeatPulse />
       </body>

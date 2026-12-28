@@ -6,7 +6,8 @@ import { calm } from "@/lib/motion";
 
 const PAINTS = 8;
 const TABS = "nav, [role=tablist]";
-const SKIP = "script, style, textarea, select, option, svg, [data-plain]";
+/** Nothing in here gets colors. The post menu waits until it opens: Safari keeps words plain if they got their colors while hidden. */
+const SKIP = "script, style, textarea, select, option, svg, [data-plain], .post-menu:not(.on) .post-kinds";
 
 function seedOf(text: string) {
   let seed = 2166136261;
@@ -84,6 +85,9 @@ function paintable(node: Element, seen: Map<Element, boolean>, gray = false) {
  * Colors random letters all over the app. It uses the browser's text highlights, so the page itself isn't
  * touched: words stay whole for screen readers, copying and search. The browser goes over every painted letter on
  * every frame, so only words near the screen are painted. Otherwise long feeds scroll badly.
+ *
+ * Safari only colors words that have an element of their own. Text straight inside a button, or next to an icon in a
+ * flex row, needs a <span> around it.
  */
 export function LetterPaint() {
   const pathname = usePathname();

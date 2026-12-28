@@ -132,10 +132,10 @@ export function OwnerDelete({ href, compact = false, onGone }: { href: string; c
   return (
     <span className="owner-del-ask">
       <button type="button" onClick={go} disabled={busy}>
-        {busy ? "…" : "yes"}
+        <span>{busy ? "…" : "yes"}</span>
       </button>
       <button type="button" onClick={() => setAsk(false)}>
-        no
+        <span>no</span>
       </button>
     </span>
   );

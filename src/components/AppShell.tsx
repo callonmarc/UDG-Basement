@@ -161,7 +161,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
                 join
               </Link>
               <Link href="/login" className="btn btn-ghost mt-2">
-                log in
+                <span>log in</span>
               </Link>
             </>
           )}
@@ -364,7 +364,7 @@ export function JoinBanner({ signedIn }: { signedIn: boolean }) {
           join
         </Link>
         <Link href="/login" className="btn btn-ghost">
-          log in
+          <span>log in</span>
         </Link>
       </div>
     </div>

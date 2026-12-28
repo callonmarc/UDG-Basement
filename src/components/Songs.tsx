@@ -105,7 +105,7 @@ export function SongComposer() {
       </div>
       <input className="mt-2" maxLength={200} value={credits} onChange={(event) => setCredits(event.target.value)} placeholder="who's on it, who produced it (optional)" aria-label="Credits" />
       <button type="button" role="switch" aria-checked={download} className="flip-line mt-3" onClick={() => setDownload(!download)}>
-        let people download it
+        <span>let people download it</span>
         <i aria-hidden />
       </button>
       <div className="mt-3 flex flex-wrap items-center gap-3">
@@ -201,7 +201,7 @@ export function SongPage({ item, me, children }: { item: Listing; me: Profile | 
         ) : null}
         {me ? (
           <SendTo item={{ listingId: item.id }} link={pageOf(item)} title={`${item.title} on UDG`} meId={me.id} className="row-link">
-            send
+            <span>send</span>
           </SendTo>
         ) : (
           <ShareButton path={pageOf(item)} title={`${item.title} on UDG`} label="share" className="row-link gap-2" />
@@ -209,7 +209,7 @@ export function SongPage({ item, me, children }: { item: Listing; me: Profile | 
         {me && !mine ? <SaveForLater kind="listing" id={item.id} saved={item.saved} className="row-link" /> : null}
         {mine ? (
           <Link href={`/stats/${item.id}`} className="row-link">
-            stats
+            <span>stats</span>
           </Link>
         ) : null}
         {mine ? (

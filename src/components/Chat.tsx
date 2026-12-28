@@ -13,6 +13,7 @@ import { finishVoice, hushAll, shrinkPicture, startVoice, VOICE_MOST, type Voice
 import { ChatBubble } from "./ChatBubble";
 import { LowSheet } from "./LowSheet";
 import { MarkSeen } from "./MarkSeen";
+import { ReactMenu } from "./ReactMenu";
 import { ReportSheet } from "./Report";
 import { Avatar } from "./ui";
 
@@ -351,7 +352,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
           <Avatar profile={person} size={38} />
           <span>
             <b>
-              {name}
+              <span>{name}</span>
               {muted ? <BellOff size={13} aria-label="muted" /> : null}
             </b>
             <small>{feed.view.typing ? "typing…" : `@${person.username}`}</small>
@@ -380,7 +381,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
             </div>
           ) : (
             <button type="button" className="chat-older" onClick={() => void loadOlder()}>
-              older messages
+              <span>older messages</span>
             </button>
           )}
           {list.map((message, i) => {
@@ -405,7 +406,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
                   <p className="chat-failed">
                     {message.problem}{" "}
                     <button type="button" onClick={() => void deliver(message.id)}>
-                      try again
+                      <span>try again</span>
                     </button>{" "}
                     <button
                       type="button"
@@ -414,7 +415,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
                         setGoing((now) => now.filter((item) => item.id !== message.id));
                       }}
                     >
-                      delete
+                      <span>delete</span>
                     </button>
                   </p>
                 ) : message === newest && message.mine ? (
@@ -446,7 +447,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
           <p className="chat-blocked">
             you blocked {name}.{" "}
             <button type="button" onClick={() => void block()}>
-              unblock
+              <span>unblock</span>
             </button>
           </p>
         ) : talking ? (
@@ -528,35 +529,28 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
       </div>
 
       {chosen ? (
-        <LowSheet label="Message options" onClose={() => setMenu("")}>
-          {blocked ? null : (
-            <div className="chat-pick">
-              {CHAT_EMOJIS.map((emoji) => (
-                <button
-                  key={emoji}
-                  type="button"
-                  aria-label={`React ${emoji}`}
-                  aria-pressed={chosen.reactions.some((item) => item.mine && item.emoji === emoji)}
-                  onClick={() => react(chosen, emoji)}
-                >
-                  {emoji}
-                </button>
-              ))}
-            </div>
-          )}
+        <ReactMenu
+          key={chosen.id}
+          target={() => shell.current?.querySelector(`[data-message="${chosen.id}"] .chat-bubble`)}
+          mine={chosen.mine}
+          picked={chosen.reactions.find((item) => item.mine)?.emoji ?? ""}
+          canReact={!blocked}
+          onReact={(emoji) => react(chosen, emoji)}
+          onClose={() => setMenu("")}
+        >
           {blocked ? null : (
             <button type="button" className="sheet-line" onClick={() => answer(chosen)}>
-              <Reply size={19} /> reply
+              <Reply size={19} /> <span>reply</span>
             </button>
           )}
           {chosen.kind === "text" ? (
             <button type="button" className="sheet-line" onClick={() => void copy(chosen)}>
-              <Copy size={19} /> copy
+              <Copy size={19} /> <span>copy</span>
             </button>
           ) : null}
           {chosen.mine ? (
             <button type="button" className="sheet-line red" onClick={() => unsend(chosen)}>
-              <Trash2 size={19} /> unsend
+              <Trash2 size={19} /> <span>unsend</span>
             </button>
           ) : (
             <button
@@ -567,22 +561,22 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
                 setReporting({ kind: "message", id: chosen.id });
               }}
             >
-              <Flag size={19} /> report
+              <Flag size={19} /> <span>report</span>
             </button>
           )}
           <p className="muted text-xs">{fullTime(chosen.createdAt)}</p>
-        </LowSheet>
+        </ReactMenu>
       ) : null}
       {options ? (
         <LowSheet label="Chat options" onClose={() => setOptions(false)}>
           <Link href={`/profile/${person.username}`} className="sheet-line">
-            <UserRound size={19} /> see their page
+            <UserRound size={19} /> <span>see their page</span>
           </Link>
           <button type="button" className="sheet-line" onClick={() => void mute()}>
-            {muted ? <Bell size={19} /> : <BellOff size={19} />} {muted ? "unmute" : "mute notifications"}
+            {muted ? <Bell size={19} /> : <BellOff size={19} />} <span>{muted ? "unmute" : "mute notifications"}</span>
           </button>
           <button type="button" className="sheet-line red" onClick={() => void block()}>
-            <UserX size={19} /> {blocked ? "unblock" : "block"}
+            <UserX size={19} /> <span>{blocked ? "unblock" : "block"}</span>
           </button>
           <button
             type="button"
@@ -592,7 +586,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
               setReporting({ kind: "person", id: person.id });
             }}
           >
-            <Flag size={19} /> report
+            <Flag size={19} /> <span>report</span>
           </button>
         </LowSheet>
       ) : null}

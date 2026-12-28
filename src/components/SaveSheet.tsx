@@ -66,7 +66,7 @@ export function SaveSheet({
               </button>
               <p className="muted text-sm">pick &quot;save video&quot; in the menu that opens.</p>
               <a className="btn btn-ghost btn-wide" href={src} download={file.name}>
-                download file
+                <span>download file</span>
               </a>
             </>
           ) : (

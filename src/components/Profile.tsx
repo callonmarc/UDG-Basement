@@ -109,15 +109,15 @@ export function ProfileHeader({
           ) : null}
           {mine ? (
             <Link href="/setup" className="btn btn-ghost">
-              <Settings size={16} /> settings
+              <Settings size={16} /> <span>settings</span>
             </Link>
           ) : me && blocked ? (
             <BlockButton who={user} on={false} className="btn btn-ghost">
-              unblock
+              <span>unblock</span>
             </BlockButton>
           ) : me ? (
             <button ref={followButton} onClick={follow} className={`btn ${following ? "btn-ghost" : "btn-yellow"}`}>
-              {following ? "following" : "follow"}
+              <span>{following ? "following" : "follow"}</span>
             </button>
           ) : null}
         </div>
@@ -182,13 +182,13 @@ export function ProfileHeader({
         <>
           <div className="you-actions">
             <Link href={`/messages/${user.username}`}>
-              <MessageCircle size={18} aria-hidden /> message
+              <MessageCircle size={18} aria-hidden /> <span>message</span>
             </Link>
             <button type="button" onClick={() => void collab("collab")}>
-              <Handshake size={18} aria-hidden /> collab
+              <Handshake size={18} aria-hidden /> <span>collab</span>
             </button>
             <button type="button" onClick={() => void collab("beat")}>
-              <Drum size={18} aria-hidden /> ask for a beat
+              <Drum size={18} aria-hidden /> <span>ask for a beat</span>
             </button>
           </div>
           {sent ? (

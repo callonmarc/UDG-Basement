@@ -71,7 +71,7 @@ export function TimedNotes({
             aria-label="Timestamped note"
           />
           <button disabled={busy || !body.trim()} className="btn btn-ghost">
-            {busy ? "…" : "add note"}
+            <span>{busy ? "…" : "add note"}</span>
           </button>
           <ErrorNote>{error}</ErrorNote>
         </form>

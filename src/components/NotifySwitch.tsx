@@ -53,7 +53,7 @@ export function NotifySwitch({ quiet = false }: { quiet?: boolean }) {
       ) : null}
       {state === "on" || state === "off" ? (
         <button type="button" disabled={busy} className={`btn mt-3 ${state === "on" ? "btn-ghost" : "btn-yellow"}`} onClick={flip}>
-          {busy ? "…" : state === "on" ? "turn off" : "turn on"}
+          <span>{busy ? "…" : state === "on" ? "turn off" : "turn on"}</span>
         </button>
       ) : null}
       {state === "on" && !quiet ? <Kinds /> : null}
@@ -95,7 +95,7 @@ function Kinds() {
     <div className="mt-3">
       {NEWS_KINDS.map((item) => (
         <button key={item.id} type="button" role="switch" aria-checked={!off.includes(item.id)} className="flip-line" onClick={() => void flip(item.id)}>
-          {item.label}
+          <span>{item.label}</span>
           <i aria-hidden />
         </button>
       ))}

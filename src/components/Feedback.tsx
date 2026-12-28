@@ -126,12 +126,12 @@ export function FeedbackComposer({ credit }: { me: Profile; credit: FeedbackCred
             onChange={setSecondUrl}
           />
           <button type="button" className="row-link" onClick={() => setVersus(false)}>
-            just one version
+            <span>just one version</span>
           </button>
         </div>
       ) : (
         <button type="button" className="row-link" onClick={() => setVersus(true)}>
-          + got two versions? let them pick
+          <span>+ got two versions? let them pick</span>
         </button>
       )}
       <button disabled={busy || !audioUrl || (versus && !secondUrl)} className="btn btn-wide btn-yellow mt-3">
@@ -174,7 +174,7 @@ export function FeedbackRoom({ tracks, me, tab }: { tracks: FeedbackTrack[]; me:
             ] as const
           ).map(([id, label, count]) => (
             <button key={id} type="button" role="tab" aria-selected={side === id} className={side === id ? "on" : ""} onClick={() => setSide(id)}>
-              {label} {count ? <small>{count}</small> : null}
+              <span>{label}</span> {count ? <small>{count}</small> : null}
             </button>
           ))}
         </div>
@@ -221,7 +221,7 @@ function VersionSwitch({ second, onPick }: { second: boolean; onPick: (second: b
     <div className="versions" role="group" aria-label="Version">
       {[false, true].map((side) => (
         <button key={String(side)} type="button" aria-pressed={second === side} className={second === side ? "on" : ""} onClick={() => onPick(side)}>
-          version {side ? 2 : 1}
+          <span>version {side ? 2 : 1}</span>
         </button>
       ))}
     </div>
@@ -348,10 +348,10 @@ function Hear({ item, me, onSkip }: { item: FeedbackTrack; me: Profile | null; o
           {item.secondUrl ? (
             <div className="hear-vote" role="group" aria-label="Vote">
               <button type="button" disabled={busy || !unlocked} onClick={() => void send({ pick: "first" })}>
-                version 1
+                <span>version 1</span>
               </button>
               <button type="button" disabled={busy || !unlocked} onClick={() => void send({ pick: "second" })}>
-                version 2
+                <span>version 2</span>
               </button>
             </div>
           ) : (
@@ -372,12 +372,12 @@ function Hear({ item, me, onSkip }: { item: FeedbackTrack; me: Profile | null; o
       <ErrorNote>{error}</ErrorNote>
       <div className="row-acts">
         <button type="button" className="track-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "leave a note"}
+          <span>{notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : "leave a note"}</span>
         </button>
         {me && me.id !== item.userId ? <ReportButton kind="feedback" id={item.id} who={item.author} className="row-link" /> : null}
         {onSkip ? (
           <button type="button" className="hear-skip" onClick={onSkip}>
-            skip
+            <span>skip</span>
           </button>
         ) : null}
       </div>
@@ -457,7 +457,7 @@ function Result({ item, me }: { item: FeedbackTrack; me: Profile | null }) {
       ) : null}
       <div className="row-acts">
         <button type="button" className="track-notes" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : mine ? "who answered" : "leave a note"}
+          <span>{notes.length ? `${notes.length} ${notes.length === 1 ? "note" : "notes"}` : mine ? "who answered" : "leave a note"}</span>
         </button>
         {mine ? <OwnerDelete href={`/api/feedback/${item.id}`} /> : me ? <ReportButton kind="feedback" id={item.id} who={item.author} className="row-link" /> : null}
       </div>

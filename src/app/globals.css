@@ -437,6 +437,17 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   pointer-events: none;
 }
 /* Liquid glass. GlassNav moves the drop with --x (which tab), --wide and --tall (its shape) and --lift (a finger is on it). */
+/* --light and --shade are which way the phone tilts, from GlassLight. */
+.glass { --light: 0; --shade: 0; }
+/* A soft shine that slides over it. */
+.glass::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(38% 130% at calc(50% + var(--light) * 60%) calc(-10% + var(--shade) * 40%), rgb(255 255 255 / .17), transparent);
+  pointer-events: none;
+}
 .nav-bar {
   --x: 0;
   --wide: 1;
@@ -458,13 +469,13 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   pointer-events: auto;
 }
 /* The bright edge, where light catches the rim. Brighter at the top left and bottom right, like it's lit from a corner. */
-.nav-bar::before, .nav-drop::before {
+.glass::before, .nav-drop::before, .react-drop::before, .post-kind i::before {
   content: "";
   position: absolute;
   inset: 0;
   padding: 1px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgb(255 255 255 / .5), rgb(255 255 255 / .08) 32%, rgb(255 255 255 / .05) 62%, rgb(255 255 255 / .34));
+  background: linear-gradient(calc(135deg + var(--light) * 75deg), rgb(255 255 255 / .5), rgb(255 255 255 / .08) calc(32% + var(--shade) * 14%), rgb(255 255 255 / .05) calc(62% + var(--shade) * 14%), rgb(255 255 255 / .34));
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
@@ -516,7 +527,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
   pointer-events: none;
 }
 /* A thin line of split light just inside the rim. */
-.nav-drop::before { z-index: 1; background: linear-gradient(120deg, rgb(255 255 255 / .85), rgb(100 210 255 / .3) 24%, rgb(255 255 255 / .06) 45%, rgb(255 77 141 / .28) 74%, rgb(255 255 255 / .65)); }
+.nav-drop::before { z-index: 1; background: linear-gradient(calc(120deg + var(--light) * 75deg), rgb(255 255 255 / .85), rgb(100 210 255 / .3) 24%, rgb(255 255 255 / .06) 45%, rgb(255 77 141 / .28) 74%, rgb(255 255 255 / .65)); }
 .nav-lens {
   width: 500%;
   transform-origin: calc((var(--x) + .5) * 20%) 50%;
@@ -543,8 +554,9 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.9rem); }
 .post-menu.on .post-fab svg { rotate: 135deg; }
 .post-shade { position: fixed; inset: 0; z-index: 41; background: rgba(0,0,0,.86); opacity: 0; pointer-events: none; transition: opacity .18s ease; }
 .post-shade.on { opacity: 1; pointer-events: auto; }
-.post-kinds { position: absolute; right: 0; bottom: 4.2rem; display: grid; justify-items: end; gap: .55rem; pointer-events: none; }
-.post-menu.on .post-kinds { pointer-events: auto; }
+/* Hidden and not `inert`: Safari never paints colored letters on words that were inert once. */
+.post-kinds { position: absolute; right: 0; bottom: 4.2rem; display: grid; justify-items: end; gap: .55rem; visibility: hidden; pointer-events: none; transition: visibility 0s .4s; }
+.post-menu.on .post-kinds { visibility: visible; pointer-events: auto; transition: none; }
 .post-kind {
   display: flex;
   align-items: center;
@@ -554,16 +566,15 @@ body:has(.mini-player) .post-menu { bottom: calc(var(--nav-top) + 4.9rem); }
   font-weight: 650;
   white-space: nowrap;
   opacity: 0;
-  transform: translateY(14px);
-  transition: opacity .16s ease, transform .2s cubic-bezier(.3, 1.3, .5, 1);
+  -webkit-touch-callout: none;
 }
-.post-kind i { display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border: 1px solid #333; border-radius: 50%; background: #171717; }
-.post-menu.on .post-kind { opacity: 1; transform: none; }
-.post-menu.on .post-kind:nth-last-child(2) { transition-delay: .02s; }
-.post-menu.on .post-kind:nth-last-child(3) { transition-delay: .04s; }
-.post-menu.on .post-kind:nth-last-child(4) { transition-delay: .06s; }
-.post-menu.on .post-kind:nth-last-child(5) { transition-delay: .08s; }
-.post-menu.on .post-kind:nth-last-child(n+6) { transition-delay: .1s; }
+/* The drops themselves are one shape behind these, drawn by PostMenu, so they can run together. */
+.post-goo { position: absolute; right: 0; bottom: 0; overflow: visible; pointer-events: none; }
+.post-menu > .post-fab { position: relative; touch-action: none; -webkit-touch-callout: none; }
+.post-kind i { --light: 0; position: relative; display: grid; place-items: center; width: 2.8rem; height: 2.8rem; border-radius: 50%; background: radial-gradient(110% 80% at 50% 0, rgb(255 255 255 / .2), transparent 60%); color: var(--kind); transition: scale .18s cubic-bezier(.3, 1.6, .5, 1), background-color .12s ease, color .12s ease; }
+.post-kind span { transition: translate .18s cubic-bezier(.3, 1.4, .5, 1); }
+.post-kind.lit i { scale: 1.32; background-color: var(--kind); color: #000; }
+.post-kind.lit span { translate: -.7rem 0; }
 .on-clips .clip-slide-ui { padding-bottom: 1rem; }
 .on-clips .clip-slide-rail { margin-bottom: 4rem; }
 
@@ -2173,6 +2184,7 @@ html.filming .studio-shell { visibility: visible; background: transparent; }
 .chat-icon { display: grid; place-items: center; flex-shrink: 0; width: 2.75rem; height: 2.75rem; color: #d0d0d0; cursor: pointer; }
 .chat-who { display: flex; align-items: center; gap: .65rem; min-width: 0; flex: 1; min-height: 2.75rem; }
 .chat-who span { min-width: 0; }
+.chat-who b > span, .chat-row-words > b > span { overflow: hidden; text-overflow: ellipsis; }
 .chat-who b, .chat-row-words > b { display: flex; align-items: center; gap: .35rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 1rem; font-weight: 700; }
 .chat-who small { display: block; color: var(--muted); font-size: .76rem; }
 .chat-who svg, .chat-row-words svg { flex-shrink: 0; color: var(--muted); }
@@ -2278,21 +2290,48 @@ html.filming .studio-shell { visibility: visible; background: transparent; }
 .chat-picture img { max-width: 100vw; max-height: 100dvh; object-fit: contain; }
 
 .sheet-shade { position: fixed; inset: 0; z-index: 85; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.6); touch-action: none; animation: fade .2s ease; }
-.low-sheet { width: 100%; max-width: 30rem; max-height: 82dvh; padding: .8rem 1rem max(1rem, env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; background: #171719; animation: sheet-up .32s cubic-bezier(.32, .72, 0, 1) both; }
+.low-sheet { width: 100%; max-width: 30rem; max-height: 82dvh; padding: .8rem 1rem max(1rem, env(safe-area-inset-bottom)); border-radius: 28px 28px 0 0; background: #171719; transform-origin: 50% 100%; animation: sheet-jelly .46s linear both; }
+.low-sheet { position: relative; }
+/* The part of the top edge that sticks out while it's pulled. LowSheet draws it. */
+.sheet-edge { position: absolute; top: -40px; left: 0; width: 100%; height: 41px; overflow: visible; fill: #171719; pointer-events: none; }
+.big-player > .sheet-edge { display: none; }
+@keyframes sheet-jelly {
+  0% { transform: translateY(100%); animation-timing-function: cubic-bezier(.2, .7, .4, 1); }
+  55% { transform: scale(.994, 1.035); animation-timing-function: ease-in-out; }
+  78% { transform: scale(1.002, .99); animation-timing-function: ease-in-out; }
+  100% { transform: none; }
+}
 .low-sheet:has(> .sheet-grab) { touch-action: pan-x; }
 .sheet-grab { display: block; width: 2.3rem; height: 4px; margin: -.2rem auto .35rem; border-radius: 99px; background: #444; }
 .low-sheet-top { display: flex; align-items: center; justify-content: space-between; min-height: 2.6rem; font-size: 1.05rem; }
 .low-sheet-top button { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; }
 .sheet-line { display: flex; align-items: center; gap: .85rem; width: 100%; min-height: 3.1rem; font-size: 1rem; font-weight: 600; }
 .sheet-line.red { color: var(--red); }
-.chat-pick { display: flex; justify-content: space-between; margin-bottom: .4rem; padding-bottom: .6rem; border-bottom: 1px solid #262626; }
-.chat-pick button { width: 3rem; height: 3rem; border-radius: 50%; font-size: 1.65rem; line-height: 1; }
-.chat-pick button[aria-pressed="true"] { background: #333; }
+
+/* Held messages. The message stays lit and everything around it goes dark. */
+.react-shade { position: fixed; inset: 0; z-index: 85; overflow: hidden; touch-action: none; animation: fade .16s ease; }
+.react-hole { position: absolute; border-radius: 20px; box-shadow: 0 0 0 200vmax rgb(0 0 0 / .66); pointer-events: none; }
+.react-bar, .react-list { position: absolute; background: linear-gradient(rgb(255 255 255 / .1), rgb(255 255 255 / .03)), rgb(26 26 29 / .74); -webkit-backdrop-filter: blur(16px) saturate(1.9); backdrop-filter: blur(16px) saturate(1.9); box-shadow: 0 12px 34px rgb(0 0 0 / .5); animation: react-in .34s cubic-bezier(.25, 1.45, .45, 1) both; }
+@keyframes react-in { from { opacity: 0; transform: scale(.5); } }
+.react-bar { --x: 0; --lift: 0; --wide: 1; --tall: 1; --one: min(3.1rem, calc((100vw - 2.6rem) / 6)); display: flex; padding: .3rem; border-radius: 2rem; }
+.react-bar button { position: relative; z-index: 1; display: grid; place-items: center; width: var(--one); height: 3.1rem; font-size: 1.7rem; line-height: 1; }
+/* The closer the drop is, the bigger it gets. */
+.react-bar button span { transform: translateY(calc(var(--near) * -.95rem)) scale(calc(1 + var(--near) * .55)); }
+.react-bar button { --near: calc(max(0, 1 - max(var(--x) - var(--i), var(--i) - var(--x))) * var(--lift)); }
+.react-bar button:active span { opacity: .7; }
+.react-drop { position: absolute; top: .3rem; bottom: .3rem; left: .3rem; width: var(--one); border-radius: 1.6rem; background: linear-gradient(rgb(255 255 255 / .24), rgb(255 255 255 / .08)); opacity: var(--lift); transform: translateX(calc(var(--x) * 100%)) scale(var(--wide), var(--tall)); }
+.react-bar.has .react-drop { opacity: 1; }
+.react-list { min-width: 12rem; padding: .35rem 1.1rem .5rem; border-radius: 22px; }
+.react-list .sheet-line { position: relative; z-index: 1; min-height: 2.85rem; font-size: .96rem; transition: translate .16s cubic-bezier(.3, 1.4, .5, 1); }
+.react-list .sheet-line.lit { translate: .3rem 0; }
+.react-list .sheet-line::before { content: ""; position: absolute; inset: .1rem -.75rem; z-index: -1; border-radius: 14px; background: rgb(255 255 255 / .13); opacity: 0; }
+.react-list .sheet-line.lit::before, .react-list .sheet-line:active::before { opacity: 1; }
+.react-list > p { position: relative; padding: .2rem 0; }
 .send-to { display: flex; flex-direction: column; height: 70dvh; }
 .send-to-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; }
 @media (min-width: 768px) {
   .sheet-shade { align-items: center; }
-  .low-sheet { border-radius: 20px; }
+  .low-sheet { border-radius: 20px; animation: sheet-up .32s cubic-bezier(.32, .72, 0, 1) both; }
   .sheet-grab { display: none; }
 }
 

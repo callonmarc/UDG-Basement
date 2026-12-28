@@ -2658,21 +2658,21 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         {live && phase !== "rec" && shots.length === 0 ? (
           <div className="seg clip-len" role="tablist" aria-label="Clip length">
             <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => setMax(15)}>
-              15s
+              <span>15s</span>
             </button>
             <button type="button" className={max === 30 ? "on on-yellow" : ""} onClick={() => setMax(30)}>
-              30s
+              <span>30s</span>
             </button>
           </div>
         ) : null}
         {phase === "live" && shots.length > 0 ? (
           <button type="button" className="btn btn-ghost studio-next" onClick={() => setPhase("edit")}>
-            done filming
+            <span>done filming</span>
           </button>
         ) : null}
         {picking && tool !== "post" ? (
           <button type="button" className="btn btn-ghost studio-next" onClick={() => void keepDraft(false)}>
-            draft
+            <span>draft</span>
           </button>
         ) : null}
         {picking && tool !== "post" ? (
@@ -2685,7 +2685,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         <div className="studio-tools studio-rail">
           <button type="button" className="studio-tool" onClick={() => setFacing((v) => (v === "user" ? "environment" : "user"))}>
             <SwitchCamera size={24} />
-            flip
+            <span>flip</span>
           </button>
           <button
             type="button"
@@ -2693,20 +2693,20 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
             onClick={() => setSpeed(speed === 1 ? 2 : speed === 2 ? 0.5 : 1)}
           >
             <Gauge size={24} />
-            {speed === 1 ? "normal" : speed === 2 ? "fast" : "slow-mo"}
+            <span>{speed === 1 ? "normal" : speed === 2 ? "fast" : "slow-mo"}</span>
           </button>
           <button type="button" className={`studio-tool ${lookId !== "none" ? "on" : ""}`} onClick={() => setLooksOpen((v) => !v)}>
             <Palette size={24} />
-            filters
+            <span>filters</span>
           </button>
           <button type="button" className={`studio-tool ${timerOn ? "on" : ""}`} onClick={() => setTimerOn((v) => !v)}>
             <Timer size={24} />
-            {timerOn ? "3s" : "off"}
+            <span>{timerOn ? "3s" : "off"}</span>
           </button>
           {facing === "environment" ? (
             <button type="button" className={`studio-tool ${flash ? "on" : ""}`} onClick={() => void toggleFlash()}>
               <Zap size={24} />
-              flash
+              <span>flash</span>
             </button>
           ) : null}
         </div>
@@ -2733,10 +2733,10 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       {phase === "live" && tied && cuts.length > 0 && room >= 1 ? (
         <div className="seg studio-from" role="tablist" aria-label="Where to film from">
           <button type="button" className={again ? "" : "on on-yellow"} onClick={() => setAgain(false)}>
-            keep going
+            <span>keep going</span>
           </button>
           <button type="button" className={again ? "on on-yellow" : ""} onClick={() => setAgain(true)}>
-            from the top
+            <span>from the top</span>
           </button>
         </div>
       ) : null}
@@ -2757,27 +2757,27 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
             <div className="studio-tools studio-rail">
               <button type="button" className="studio-tool" onClick={() => setTool("cut")}>
                 <Scissors size={24} />
-                trim
+                <span>trim</span>
               </button>
               <button type="button" className={`studio-tool ${text.body.trim() ? "on" : ""}`} onClick={() => setTool("text")}>
                 <Type size={24} />
-                text
+                <span>text</span>
               </button>
               <button type="button" className={`studio-tool ${stickers.length ? "on" : ""}`} onClick={() => setTool("stickers")}>
                 <StickerIcon size={24} />
-                stickers
+                <span>stickers</span>
               </button>
               <button type="button" className={`studio-tool ${lookId !== "none" ? "on" : ""}`} onClick={() => setTool("filters")}>
                 <Palette size={24} />
-                filters
+                <span>filters</span>
               </button>
               <button type="button" className={`studio-tool ${effects.length ? "on" : ""}`} onClick={() => setTool("effects")}>
                 <Sparkles size={24} />
-                effects
+                <span>effects</span>
               </button>
               <button type="button" className={`studio-tool ${songUrl && songOn ? "on" : ""}`} onClick={() => setSongsOpen(true)}>
                 <Music2 size={24} />
-                song
+                <span>song</span>
               </button>
             </div>
           )}
@@ -2800,7 +2800,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
             ))}
             <button type="button" className="studio-shot add" onClick={anotherTake}>
               <Plus size={20} />
-              film more
+              <span>film more</span>
             </button>
             {shots.length === 1 ? (
               <p className="studio-shot-hint">
@@ -2835,7 +2835,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
             )}
             {tool === "post" ? null : (
               <button type="button" className="studio-done" onClick={() => setTool(null)}>
-                done
+                <span>done</span>
               </button>
             )}
           </div>
@@ -2864,24 +2864,24 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               <div className="studio-actions">
                 <button type="button" onClick={splitTake}>
                   <SplitSquareHorizontal size={20} />
-                  split
+                  <span>split</span>
                 </button>
                 {tied ? null : (
                   <button type="button" onClick={copyTake}>
                     <Copy size={20} />
-                    copy
+                    <span>copy</span>
                   </button>
                 )}
                 <button type="button" disabled={takes.length < 2} onClick={dropPart}>
                   <Trash2 size={20} />
-                  delete
+                  <span>delete</span>
                 </button>
               </div>
               {tied ? null : (
                 <div className="studio-speed" role="group" aria-label="Part speed">
                   {([0.5, 0.75, 1, 1.5, 2] as Speed[]).map((value) => (
                     <button type="button" key={value} className={take.speed === value ? "on" : ""} onClick={() => setPartSpeed(value)}>
-                      {value}x
+                      <span>{value}x</span>
                     </button>
                   ))}
                 </div>
@@ -2897,18 +2897,18 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                 {tied && shots.length > 1 ? (
                   <button type="button" onClick={() => keepOnly(shown)}>
                     <Check size={20} />
-                    use only this
+                    <span>use only this</span>
                   </button>
                 ) : null}
                 {tied && shots.length > 1 && !mixed ? (
                   <button type="button" onClick={() => void mixAgain()}>
                     <Scissors size={20} />
-                    cut all together
+                    <span>cut all together</span>
                   </button>
                 ) : null}
                 <button type="button" onClick={() => void dropShot(shown.id)}>
                   <Trash2 size={20} />
-                  delete take
+                  <span>delete take</span>
                 </button>
               </div>
             </>
@@ -2923,7 +2923,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               <div className="seg">
                 {(["effects", "transitions"] as const).map((tab) => (
                   <button type="button" key={tab} className={fxTab === tab ? "on on-yellow" : ""} onClick={() => setFxTab(tab)}>
-                    {tab}
+                    <span>{tab}</span>
                   </button>
                 ))}
               </div>
@@ -2948,7 +2948,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                         className={effect.from === 0 && effect.to === null ? "on" : ""}
                         onClick={() => patchEffect({ from: 0, to: null }, "")}
                       >
-                        whole clip
+                        <span>whole clip</span>
                       </button>
                       <button type="button" aria-label="Remove effect" onClick={dropEffect}>
                         <Trash2 size={16} />
@@ -2960,7 +2960,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                   <div className="fx-kinds" role="group" aria-label="Kinds of effects">
                     {["all", ...FX_KINDS.map((kind) => kind.name), ...(tied ? [] : ["speed"])].map((name) => (
                       <button type="button" key={name} aria-pressed={fxKind === name} className={fxKind === name ? "on" : ""} onClick={() => setFxKind(name)}>
-                        {name}
+                        <span>{name}</span>
                       </button>
                     ))}
                   </div>
@@ -2975,22 +2975,22 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                           onClick={() => tapEffect(key)}
                         >
                           <FxIcon of={key} />
-                          {FX_LABEL[key]}
+                          <span>{FX_LABEL[key]}</span>
                         </button>
                       ))}
                     {tied || (fxKind !== "all" && fxKind !== "speed") ? null : (
                       <>
                         <button type="button" className={`fx-pad fx-ramp ${ramp ? "on" : ""}`} onClick={() => setRamp((v) => !v)}>
                           <FxIcon of="ramp" />
-                          speed ramp
+                          <span>speed ramp</span>
                         </button>
                         <button type="button" className={`fx-pad fx-reverse ${reverse ? "on" : ""}`} onClick={() => setReverse((v) => !v)}>
                           <FxIcon of="reverse" />
-                          reverse
+                          <span>reverse</span>
                         </button>
                         <button type="button" className={`fx-pad fx-freeze ${freeze ? "on" : ""}`} onClick={() => setFreeze((v) => !v)}>
                           <FxIcon of="freeze" />
-                          freeze frame
+                          <span>freeze frame</span>
                         </button>
                       </>
                     )}
@@ -3010,7 +3010,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                       .filter(([id]) => takes.length > 1 || id === "start" || id === "end")
                       .map(([id, label]) => (
                         <button type="button" key={id} className={where === id ? "on" : ""} onClick={() => setPlace(id)}>
-                          {label}
+                          <span>{label}</span>
                         </button>
                       ))}
                   </div>
@@ -3023,7 +3023,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                         onClick={() => setTransition({ style: item.id })}
                       >
                         <CutIcon of={item.id} />
-                        {where === "start" || where === "end" ? (item.id === "cut" ? "none" : item.label) : item.label}
+                        <span>{where === "start" || where === "end" ? (item.id === "cut" ? "none" : item.label) : item.label}</span>
                       </button>
                     ))}
                   </div>
@@ -3045,7 +3045,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
                     <div className="studio-dir-row" role="group" aria-label="Cut direction">
                       {TRANSITION_DIRS.map((item) => (
                         <button type="button" key={item.id} className={cutDir === item.id ? "on" : ""} onClick={() => setTransition({ dir: item.id })}>
-                          {item.label}
+                          <span>{item.label}</span>
                         </button>
                       ))}
                     </div>
@@ -3124,17 +3124,17 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               <div className="studio-actions">
                 <button type="button" disabled={busy} onClick={() => void save()}>
                   <Download size={20} />
-                  save video
+                  <span>save video</span>
                 </button>
                 <button type="button" disabled={busy} onClick={() => void keepDraft(false)}>
                   <Bookmark size={20} />
-                  save draft
+                  <span>save draft</span>
                 </button>
               </div>
               <ErrorNote>{error}</ErrorNote>
               <div className="studio-take-actions">
                 <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setTool(null)}>
-                  back to editing
+                  <span>back to editing</span>
                 </button>
                 <button type="button" disabled={busy} className="btn btn-yellow" onClick={() => void post()}>
                   {job !== "post" ? "post clip" : progress < 100 ? `making clip ${progress}%` : "posting…"}
@@ -3175,7 +3175,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
           </button>
           <label className="studio-roll" style={phase === "rec" ? { visibility: "hidden" } : undefined}>
             <Camera size={18} />
-            roll
+            <span>roll</span>
             <input
               type="file"
               accept="video/mp4,video/webm,video/quicktime,.mp4,.webm,.mov,.m4v"
@@ -3239,7 +3239,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               router.push("/clips");
             }}
           >
-            {draftId ? "leave without saving changes" : "delete it"}
+            <span>{draftId ? "leave without saving changes" : "delete it"}</span>
           </button>
           <button
             type="button"
@@ -3249,7 +3249,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               setPreviewOn(true);
             }}
           >
-            keep editing
+            <span>keep editing</span>
           </button>
         </div>
       ) : null}
@@ -3332,7 +3332,7 @@ function SongSheet({
       <div className="studio-sheet-head">
         <p>{songName || "pick a song"}</p>
         <button type="button" onClick={onClose}>
-          done
+          <span>done</span>
         </button>
       </div>
       <SongPicks name="your songs" items={songs} songUrl={songUrl} onPick={onPick} />
@@ -3367,10 +3367,10 @@ function SongSheet({
           {onMax ? (
             <div className="seg clip-len mt-3">
               <button type="button" className={max === 15 ? "on on-yellow" : ""} onClick={() => onMax(15)}>
-                15s
+                <span>15s</span>
               </button>
               <button type="button" className={max === 30 ? "on on-yellow" : ""} onClick={() => onMax(30)}>
-                30s
+                <span>30s</span>
               </button>
             </div>
           ) : null}
@@ -3387,12 +3387,12 @@ function SongSheet({
             </button>
           ) : null}
           <button type="button" className="muted mt-3 text-sm" onClick={onClear}>
-            no song
+            <span>no song</span>
           </button>
         </>
       ) : film ? (
         <button type="button" className="btn btn-ghost btn-wide mt-3" onClick={film}>
-          film without a song
+          <span>film without a song</span>
         </button>
       ) : null}
       <SongPicks name="beats" items={beats.slice(0, 16)} songUrl={songUrl} onPick={onPick} />
@@ -3410,7 +3410,7 @@ function SongPicks({ name, items, songUrl, onPick }: { name: string; items: List
           const url = item.fileUrl || item.previewUrl || "";
           return (
             <button type="button" key={item.id} className={songUrl === url ? "on" : ""} onClick={() => onPick(url, item.title, item.bpm, item.fileUrl ? item.previewStart : 0)}>
-              {item.title}
+              <span>{item.title}</span>
             </button>
           );
         })}
@@ -3449,7 +3449,7 @@ function EffectTray({
             onClick={() => onLook(item.id)}
           >
             <canvas className="look-dot" data-look={item.id} aria-hidden />
-            {item.label}
+            <span>{item.label}</span>
           </button>
         ))}
       </LookGrid>

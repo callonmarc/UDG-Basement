@@ -73,7 +73,7 @@ export function StickerTray({
             <div className="studio-dir-row" role="group" aria-label="Picture shape">
               {SHAPES.map((item) => (
                 <button type="button" key={item.id} className={picked.shape === item.id ? "on" : ""} onClick={() => onChange({ shape: item.id })}>
-                  {item.label}
+                  <span>{item.label}</span>
                 </button>
               ))}
             </div>
@@ -85,7 +85,7 @@ export function StickerTray({
       <div className="sticker-grid">
         <button type="button" className="sticker-own" onClick={() => file.current?.click()}>
           <ImagePlus size={22} />
-          your picture
+          <span>your picture</span>
         </button>
         {STICKER_WORDS.map((word) => (
           <button type="button" key={word} className="sticker-word" aria-label={`Add ${word} sticker`} onClick={() => onArt(wordArt(word), word)}>

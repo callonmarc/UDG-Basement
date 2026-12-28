@@ -30,7 +30,7 @@ export function ChatList({ chats, people, meId }: { chats: Conversation[]; peopl
           <Avatar profile={chat.person} size={52} />
           <span className="chat-row-words">
             <b>
-              {chat.person.displayName}
+              <span>{chat.person.displayName}</span>
               {chat.muted ? <BellOff size={13} aria-label="muted" /> : null}
             </b>
             <span>
@@ -49,7 +49,9 @@ export function ChatList({ chats, people, meId }: { chats: Conversation[]; peopl
         <Link key={person.id} href={`/messages/${person.username}`} className="chat-row">
           <Avatar profile={person} size={52} />
           <span className="chat-row-words">
-            <b>{person.displayName}</b>
+            <b>
+              <span>{person.displayName}</span>
+            </b>
             <span>@{person.username}</span>
           </span>
         </Link>

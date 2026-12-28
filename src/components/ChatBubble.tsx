@@ -1,8 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import { MoreHorizontal } from "lucide-react";
+import { buzz } from "@/lib/native";
 import { messageWords, money, youtubeId } from "@/lib/format";
 import type { DirectMessage } from "@/lib/types";
 import { ChatSound } from "./ChatSound";
@@ -54,6 +55,14 @@ export function ChatBubble({
   const shared = message.shared;
   const plain = message.kind === "text";
 
+  // A finger that's holding a message slides over the reactions. The chat shouldn't scroll under it.
+  useEffect(() => {
+    const box = row.current;
+    const stay = (event: TouchEvent) => touch.current.held && event.cancelable && event.preventDefault();
+    box?.addEventListener("touchmove", stay, { passive: false });
+    return () => box?.removeEventListener("touchmove", stay);
+  }, []);
+
   function drop() {
     window.clearTimeout(touch.current.timer);
     touch.current.down = false;
@@ -74,6 +83,7 @@ export function ChatBubble({
         now.timer = window.setTimeout(() => {
           now.held = true;
           now.down = false;
+          buzz("thud");
           onMenu();
         }, 420);
       }}

@@ -50,7 +50,7 @@ export default async function SetupPage() {
       <BlockedList people={blocked} />
       {viewer.isAdmin ? (
         <Link href="/admin" className="btn btn-ghost mb-3 mr-2">
-          admin{reports ? ` · ${reports} to look at` : ""}
+          <span>admin{reports ? ` · ${reports} to look at` : ""}</span>
         </Link>
       ) : null}
       <SignOut />

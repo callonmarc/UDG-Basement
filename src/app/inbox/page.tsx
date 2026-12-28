@@ -37,7 +37,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             role="tab"
             aria-selected={side === name}
           >
-            {name}
+            <span>{name}</span>
             {side !== name && unread[name] ? <i className="unread-dot" aria-label="unread" /> : null}
           </Link>
         ))}

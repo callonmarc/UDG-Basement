@@ -180,7 +180,7 @@ export function ConfirmEmail() {
     return (
       <OldLink>
         <Link href="/setup" className="btn btn-ghost">
-          settings
+          <span>settings</span>
         </Link>
       </OldLink>
     );

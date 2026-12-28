@@ -48,7 +48,7 @@ export function DeleteAccount({ username, profileId }: { username: string; profi
   return (
     <>
       <button type="button" className="quiet-link" onClick={() => setOpen(true)}>
-        delete my account
+        <span>delete my account</span>
       </button>
       {open ? (
         <LowSheet label="Delete your account" onClose={() => (busy ? undefined : setOpen(false))}>
@@ -69,7 +69,7 @@ export function DeleteAccount({ username, profileId }: { username: string; profi
                 {busy ? "…" : "delete it all"}
               </button>
               <button type="button" disabled={busy} className="btn btn-ghost" onClick={() => setOpen(false)}>
-                never mind
+                <span>never mind</span>
               </button>
             </div>
           </form>

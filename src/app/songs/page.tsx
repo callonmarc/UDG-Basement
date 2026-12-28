@@ -22,7 +22,7 @@ export default async function SongsPage() {
         {viewer.profile && !viewer.needsSetup ? <SongComposer /> : null}
         {songs.some((item) => item.userId === me) ? (
           <Link href="/stats" className="row-link mb-2">
-            your stats
+            <span>your stats</span>
           </Link>
         ) : null}
       </ComposeSpot>

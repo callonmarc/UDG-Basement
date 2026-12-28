@@ -172,10 +172,10 @@ export function ClipPicker({
       <div className="clip-picker-top">
         <div className="seg clip-len" role="tablist" aria-label="Clip length">
           <button type="button" role="tab" aria-selected={length === 20} className={length === 20 ? "on on-yellow" : ""} onClick={() => onLength(20)}>
-            20s
+            <span>20s</span>
           </button>
           <button type="button" role="tab" aria-selected={length === 30} className={length === 30 ? "on on-yellow" : ""} onClick={() => onLength(30)}>
-            30s
+            <span>30s</span>
           </button>
         </div>
         <p className="muted text-xs">

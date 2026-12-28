@@ -44,8 +44,8 @@ final class WebScreen: UIViewController {
         setup.allowsInlineMediaPlayback = true
         setup.mediaTypesRequiringUserActionForPlayback = .audio
         bridge.screen = self
-        // Older apps don't have the camera, so the page has to be told.
-        setup.userContentController.addUserScript(WKUserScript(source: "window.udgCamera = 1", injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        // Older apps don't have the camera or say yes to tilting, so the page has to be told.
+        setup.userContentController.addUserScript(WKUserScript(source: "window.udgCamera = 1; window.udgTilt = 1", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         setup.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: Bridge.name)
 
         web = AppWebView(frame: view.bounds, configuration: setup)
@@ -273,6 +273,11 @@ extension WebScreen: WKUIDelegate {
 
     /// The phone still asks once by itself. This stops the page from asking a second time.
     func webView(_ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
+        decisionHandler(frame.isMainFrame && origin.host == Site.home.host() ? .grant : .deny)
+    }
+
+    /// The shine on the glass moves with the phone. That's not worth asking anybody about.
+    func webView(_ webView: WKWebView, requestDeviceOrientationAndMotionPermissionFor origin: WKSecurityOrigin, initiatedByFrame frame: WKFrameInfo, decisionHandler: @escaping @MainActor (WKPermissionDecision) -> Void) {
         decisionHandler(frame.isMainFrame && origin.host == Site.home.host() ? .grant : .deny)
     }
 }
