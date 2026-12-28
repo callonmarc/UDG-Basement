@@ -3,6 +3,11 @@ import SafariServices
 import UIKit
 import WebKit
 
+/// Websites get a gray bar with arrows on top of the keyboard. Apps don't.
+final class AppWebView: WKWebView {
+    override var inputAccessoryView: UIView? { nil }
+}
+
 /// The whole app: the site edge to edge, with the phone's own menus, downloads and offline screen around it.
 final class WebScreen: UIViewController {
     private(set) var web: WKWebView!
@@ -43,7 +48,7 @@ final class WebScreen: UIViewController {
         setup.userContentController.addUserScript(WKUserScript(source: "window.udgCamera = 1", injectionTime: .atDocumentStart, forMainFrameOnly: true))
         setup.userContentController.addScriptMessageHandler(bridge, contentWorld: .page, name: Bridge.name)
 
-        web = WKWebView(frame: view.bounds, configuration: setup)
+        web = AppWebView(frame: view.bounds, configuration: setup)
         web.navigationDelegate = self
         web.uiDelegate = self
         web.isOpaque = false
@@ -52,6 +57,8 @@ final class WebScreen: UIViewController {
         web.scrollView.contentInsetAdjustmentBehavior = .never
         web.allowsBackForwardNavigationGestures = true
         web.allowsLinkPreview = false
+        // Dragging down puts the keyboard away, like in Messages.
+        web.scrollView.keyboardDismissMode = .interactive
         #if DEBUG
         web.isInspectable = true
         #endif

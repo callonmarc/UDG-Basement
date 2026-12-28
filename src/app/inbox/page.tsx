@@ -33,6 +33,7 @@ export default async function InboxPage({ searchParams }: { searchParams: Promis
             key={name}
             href={name === "requests" ? "/inbox" : `/inbox?tab=${name}`}
             className={side === name ? "on" : ""}
+            replace
             role="tab"
             aria-selected={side === name}
           >

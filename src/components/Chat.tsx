@@ -344,7 +344,7 @@ export function Chat({ person, start, blocked: startBlocked, muted: startMuted }
     <div ref={shell} className="chat-page">
       <MarkSeen path={base} method="PATCH" stamp={heard} />
       <header className="chat-top">
-        <Link href="/inbox?tab=messages" className="chat-icon" aria-label="All messages">
+        <Link href="/inbox?tab=messages" className="chat-icon" aria-label="All messages" data-back>
           <ArrowLeft size={22} />
         </Link>
         <Link href={`/profile/${person.username}`} className="chat-who">
