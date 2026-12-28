@@ -180,7 +180,7 @@ export function PostCard({ post: fresh, me }: { post: Post; me: Profile | null }
   }
 
   return (
-    <article className="card post-card">
+    <article className="card post-card" id={`post-${post.id}`}>
       <div className="flex gap-3">
         <Avatar profile={post.author} size={44} />
         <div className="min-w-0 flex-1">

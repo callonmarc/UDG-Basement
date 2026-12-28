@@ -98,9 +98,54 @@ img { display: block; max-width: 100%; }
   border-bottom: 1px solid var(--line);
   background: rgba(0,0,0,.96);
 }
+.bar-back { margin-left: -.75rem; }
+.bar-title {
+  position: absolute;
+  bottom: .7rem;
+  left: 50%;
+  max-width: 48%;
+  overflow: hidden;
+  font-size: 1rem;
+  line-height: 2.6rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translate(-50%, .35rem);
+  transition: opacity .18s ease, transform .18s ease;
+  pointer-events: none;
+}
+.bar-title.on { opacity: 1; transform: translate(-50%, 0); }
 @media (min-width: 768px) {
   .mobile-brand { display: none; }
 }
+
+/* Inside the iPhone app. Holding a finger down on a website picks out words and links, and apps don't do that. */
+.in-app body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; overscroll-behavior-x: none; }
+.in-app :is(input, textarea, [contenteditable]) { -webkit-user-select: text; user-select: text; }
+.in-app :is(.card, .chat-row, .track-row, .nav-link, .btn, .top-icon, .post-fab):active { opacity: .6; }
+
+/* Going into a page slides it over the old one, and back slides it off again. */
+@media (max-width: 767px) {
+  html[data-nav] .page-enter, html[data-nav] .tab-wait { animation: none; }
+  html[data-nav]:not([data-cover]) .mobile-nav { view-transition-name: nav; }
+  html[data-nav]:not([data-cover]) .mobile-brand { view-transition-name: bar; }
+  html[data-nav]:not([data-cover]) .mini-player { view-transition-name: mini; }
+  html[data-nav]:not([data-cover]) .post-menu { view-transition-name: post; }
+  html[data-nav]::view-transition { pointer-events: none; background: #000; }
+  html[data-nav]::view-transition-group(*) { animation-duration: .34s; }
+  html[data-nav]::view-transition-group(nav), html[data-nav]::view-transition-group(bar) { z-index: 2; }
+  html[data-nav]::view-transition-group(mini), html[data-nav]::view-transition-group(post) { z-index: 3; }
+  html[data-nav]::view-transition-old(nav) { display: none; }
+  html[data-nav]::view-transition-new(nav) { animation: none; }
+  html[data-nav]::view-transition-old(root), html[data-nav]::view-transition-new(root) { mix-blend-mode: normal; }
+  /* All of it on each line. The build drops the timing from one that has no name. */
+  html[data-nav=in]::view-transition-new(root) { animation: slide-over .34s cubic-bezier(.32, .72, 0, 1) both; }
+  html[data-nav=in]::view-transition-old(root) { animation: slide-under .34s cubic-bezier(.32, .72, 0, 1) both; }
+  html[data-nav=out]::view-transition-new(root) { animation: slide-under .34s cubic-bezier(1, 0, .68, .28) reverse both; }
+  html[data-nav=out]::view-transition-old(root) { z-index: 1; animation: slide-over .34s cubic-bezier(1, 0, .68, .28) reverse both; }
+}
+@keyframes slide-over { from { transform: translateX(100%); } }
+@keyframes slide-under { to { transform: translateX(-28%); opacity: .5; } }
 
 .nav-link {
   display: flex;
@@ -320,6 +365,7 @@ input[type="radio"], input[type="checkbox"] { width: auto; padding: 0; accent-co
 .clip-fyp-tabs .on {
   box-shadow: inset 0 -2px 0 var(--page, #fff);
 }
+.page-title.alone { margin-bottom: 1.15rem; }
 .page-sub { margin: .35rem 0 1.15rem; color: var(--muted); font-size: .92rem; line-height: 1.45; max-width: 36rem; }
 .hint { color: var(--muted); font-size: .75rem; }
 .kbd-hint { display: none; }
@@ -2086,6 +2132,8 @@ html.filming .studio-shell { visibility: visible; background: transparent; }
 
 .sheet-shade { position: fixed; inset: 0; z-index: 85; display: flex; align-items: flex-end; justify-content: center; background: rgba(0,0,0,.6); animation: fade .15s ease; }
 .low-sheet { width: 100%; max-width: 30rem; max-height: 82dvh; padding: .8rem 1rem max(1rem, env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; background: #141414; animation: sheet-up .2s ease both; }
+.low-sheet:has(> .sheet-grab) { touch-action: pan-x; }
+.sheet-grab { display: block; width: 2.3rem; height: 4px; margin: -.2rem auto .35rem; border-radius: 99px; background: #444; }
 .low-sheet-top { display: flex; align-items: center; justify-content: space-between; min-height: 2.6rem; font-size: 1.05rem; }
 .low-sheet-top button { display: grid; place-items: center; width: 2.6rem; height: 2.6rem; }
 .sheet-line { display: flex; align-items: center; gap: .85rem; width: 100%; min-height: 3.1rem; font-size: 1rem; font-weight: 600; }
@@ -2098,6 +2146,7 @@ html.filming .studio-shell { visibility: visible; background: transparent; }
 @media (min-width: 768px) {
   .sheet-shade { align-items: center; }
   .low-sheet { border-radius: 20px; }
+  .sheet-grab { display: none; }
 }
 
 .chat-find { min-height: 2.75rem; margin-bottom: .5rem; padding: .6rem 1rem; border-radius: 22px; }

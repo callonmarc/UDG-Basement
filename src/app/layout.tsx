@@ -27,18 +27,22 @@ export const metadata: Metadata = {
   },
 };
 
-export const viewport: Viewport = {
-  themeColor: "#000000",
-  colorScheme: "dark",
-  viewportFit: "cover",
-};
+export async function generateViewport(): Promise<Viewport> {
+  return {
+    themeColor: "#000000",
+    colorScheme: "dark",
+    viewportFit: "cover",
+    // Pages zoom, apps don't. Only in the iPhone app, so nobody on the website loses it.
+    ...((await inApp()) ? { maximumScale: 1, userScalable: false } : {}),
+  };
+}
 
 export const dynamic = "force-dynamic";
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const [viewer, app] = await Promise.all([pageViewer(), inApp()]);
   return (
-    <html lang="en">
+    <html lang="en" className={app ? "in-app" : undefined}>
       <body>
         <InAppProvider on={app}>
           <AppShell viewer={viewer}>{children}</AppShell>

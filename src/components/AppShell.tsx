@@ -3,8 +3,9 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
-import { AudioLines, CalendarDays, CircleDollarSign, Clapperboard, House, Inbox, Search, UserRound } from "lucide-react";
+import { AudioLines, CalendarDays, ChevronLeft, CircleDollarSign, Clapperboard, House, Inbox, Search, UserRound } from "lucide-react";
 import type { Viewer } from "@/lib/types";
+import { isInside, leaving, parentOf, useDeep, useMoves } from "@/lib/moves";
 import { useUnread } from "@/lib/unread";
 import { BrandLockup } from "./Logo";
 import { InstallApp } from "./InstallApp";
@@ -44,6 +45,12 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   const chat = pathname.startsWith("/messages/");
   const profileHref = viewer.profile ? `/profile/${viewer.profile.username}` : viewer.signedIn ? "/setup" : "/join";
   const tabs = tabsFor(profileHref);
+  const app = useInApp();
+  const deep = useDeep();
+  useMoves(profileHref);
+  // On the website the logo stays for somebody who just landed on a page like this.
+  const inside = isInside(pathname, profileHref) && (app || deep);
+  const title = useBarTitle(pathname, inside);
   // The tab lights up on the tap itself, without waiting for the page.
   const [going, setGoing] = useState({ from: "", to: "" });
   if (going.to && going.from !== pathname) setGoing({ from: "", to: "" });
@@ -130,9 +137,20 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
         </aside>
         <main className={clips ? "main-film main-clips min-w-0" : "main-column min-w-0 py-4 md:py-7"}>
           <div className="mobile-brand md:hidden">
-            <Link href="/" aria-label="UDG Basement home">
-              <BrandLockup compact />
-            </Link>
+            {inside ? (
+              <Link href={parentOf(pathname)} className="top-icon bar-back" aria-label="Back" data-back>
+                <ChevronLeft size={27} />
+              </Link>
+            ) : (
+              <Link href="/" aria-label="UDG Basement home">
+                <BrandLockup compact />
+              </Link>
+            )}
+            {inside ? (
+              <b className={`bar-title ${title.on ? "on" : ""}`} aria-hidden>
+                {title.text}
+              </b>
+            ) : null}
             <div className="flex items-center gap-1">
               <Link href="/discover" className="top-icon" aria-label="Search" aria-current={pathname === "/discover" ? "page" : undefined}>
                 <Search size={21} />
@@ -207,6 +225,9 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
             <Link
               key={label}
               href={href}
+              // Each tab goes back to where it was left. In the app, swiping back doesn't go through the tabs.
+              scroll={false}
+              replace={app}
               aria-current={index === at ? "page" : undefined}
               className={`nav-btn ${index === at ? "on" : ""}`}
               style={{ ["--nav" as string]: color }}
@@ -215,6 +236,7 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
               onClick={(event) => {
                 if (event.metaKey || event.ctrlKey) return;
                 if (pathname !== href) {
+                  leaving("tab", app);
                   setGoing({ from: pathname, to: href });
                   return;
                 }
@@ -236,6 +258,33 @@ export function AppShell({ children, viewer }: { children: React.ReactNode; view
   );
 }
 
+/** The page's name shows up in the bar once the big one has scrolled away. */
+function useBarTitle(pathname: string, on: boolean) {
+  const [title, setTitle] = useState({ path: "", text: "", on: false });
+  useEffect(() => {
+    if (!on) return;
+    let raf = 0;
+    const look = () => {
+      raf = 0;
+      const head = document.querySelector<HTMLElement>("main h1");
+      const bar = document.querySelector<HTMLElement>(".mobile-brand");
+      const text = head?.textContent?.trim() ?? "";
+      const past = Boolean(head && bar && head.getBoundingClientRect().bottom < bar.getBoundingClientRect().bottom);
+      setTitle((old) => (old.path === pathname && old.text === text && old.on === past ? old : { path: pathname, text, on: past }));
+    };
+    const soon = () => {
+      raf ||= window.requestAnimationFrame(look);
+    };
+    soon();
+    window.addEventListener("scroll", soon, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", soon);
+      window.cancelAnimationFrame(raf);
+    };
+  }, [pathname, on]);
+  return title.path === pathname ? title : { text: "", on: false };
+}
+
 function pageKey(pathname: string) {
   if (pathname === "/") return "home";
   if (pathname.startsWith("/profile")) return "you";
@@ -243,13 +292,21 @@ function pageKey(pathname: string) {
   return pathname.split("/").filter(Boolean)[0] || "home";
 }
 
+/** Pages whose name says enough. Apps don't explain what each tab is. */
+const SAID_ENOUGH = /^\/($|feedback|inbox|discover|shows|stats)/;
+
 export function TopBar({ title, subtitle }: { title: string; subtitle: string }) {
+  const app = useInApp();
+  const pathname = usePathname();
+  const quiet = app && SAID_ENOUGH.test(pathname);
   return (
     <header>
-      <h1 className="page-title">{title}</h1>
-      <p className="page-sub">
-        <TintText text={subtitle} />
-      </p>
+      <h1 className={`page-title ${quiet ? "alone" : ""}`}>{title}</h1>
+      {quiet ? null : (
+        <p className="page-sub">
+          <TintText text={subtitle} />
+        </p>
+      )}
     </header>
   );
 }
