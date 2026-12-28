@@ -38,7 +38,7 @@ import { guessType, LIMITS } from "@/lib/media";
 import { rip, stampWord } from "@/lib/paper";
 import { uploadCover } from "@/lib/cover";
 import { ClipTimeline, type Layer } from "./ClipTimeline";
-import { Filmstrip } from "./Filmstrip";
+import { Filmstrip, seedStrip, snapVideo, type Snap } from "./Filmstrip";
 import { bringSongsHome, deleteDraft, draftArt, draftProblem, draftShots, draftSong, listDrafts, saveDraft, type Draft } from "@/lib/drafts";
 import { SaveSheet } from "./SaveSheet";
 import { fxAt, FX_KINDS, FX_LABEL, spanAmount, textAt, type ClipText, type EditFxKey, type FxClip } from "@/lib/fx";
@@ -68,6 +68,7 @@ import {
   cameraStream,
   catchUp,
   cueSong,
+  cutsShort,
   decodeSong,
   keepSong,
   keptSong,
@@ -75,17 +76,24 @@ import {
   hearSong,
   holdSong,
   hushSongs,
+  markCutsShort,
   measureDuration,
+  micTrack,
   mixSong,
   playPreview,
   recorderOptions,
   releaseSong,
+  rollVideo,
+  RUN_IN,
   sayMusic,
   setSongLive,
   unlockAudio,
   setTrackZoom,
   startCanvasPump,
+  startRecorder,
+  steadyTrack,
   tapeVoice,
+  wakeTime,
   zoomAt,
   zoomRange,
   type ZoomMark,
@@ -131,6 +139,8 @@ type Snapshot = { takes: Take[]; text: ClipText; stickers: Sticker[]; effects: C
 
 /** Filming more starts the song this many seconds early, so there's time to get back into it. */
 const LEAD = 3;
+/** The camera stays open this long after filming, so filming more starts right away. */
+const CAMERA_REST = 20_000;
 const PLAIN_LOOK: LookSet = { id: "none", intensity: 1, from: 0, to: null };
 /** How long a new effect lasts, starting from where the clip is playing. */
 const FX_LENGTH = 2;
@@ -171,12 +181,22 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   const router = useRouter();
   const liveRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const dragFrame = useRef(0);
   const rollRef = useRef<HTMLInputElement>(null);
   const takeRef = useRef<HTMLVideoElement>(null);
   const nextRef = useRef<HTMLVideoElement>(null);
   const songRef = useRef<HTMLAudioElement>(null);
   const recRef = useRef<MediaRecorder | null>(null);
   const camRef = useRef<MediaStream | null>(null);
+  const camFacing = useRef("");
+  /** Goes up every time the camera is asked for or closed, so one that opens too late is thrown away. */
+  const camTurn = useRef(0);
+  const camOpening = useRef<{ key: string; done: Promise<void> } | null>(null);
+  const camRest = useRef(0);
+  const veilRef = useRef<HTMLCanvasElement>(null);
+  const veilTurn = useRef(0);
+  const snaps = useRef<Snap[]>([]);
+  const recEnded = useRef(0);
   const mixClose = useRef<() => void>(() => undefined);
   const mixHear = useRef<(on: boolean) => void>(() => undefined);
   const zoomLog = useRef<ZoomMark[]>([]);
@@ -348,7 +368,11 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       mixHear.current(false);
     };
     const onHide = () => {
-      if (document.visibilityState === "hidden") hush();
+      if (document.visibilityState === "hidden") {
+        hush();
+        // Nobody wants the camera on after they've left.
+        if (phaseRef.current === "edit") stopCam();
+      }
       else if (songOnRef.current && phaseRef.current === "rec") mixHear.current(true);
       else if (songOnRef.current && songRef.current && (phaseRef.current === "live" || phaseRef.current === "edit")) {
         void hearSong(songRef.current);
@@ -371,6 +395,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       urls.forEach((url) => URL.revokeObjectURL(url));
       urls.clear();
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -390,7 +415,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   useEffect(() => {
     if (phase === "pick" || phase === "edit") return;
     void startCam();
-    return () => stopCam();
+    return () => restCam();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [facing, songOnly, phase === "pick" || phase === "edit"]);
 
@@ -475,13 +500,14 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       }
       if (dead) return;
       // Two halves of one split already run on from each other, so leave the video rolling.
-      if (!sameFile || Math.abs(video.currentTime - entry) > 0.12) {
+      if (!sameFile || Math.abs(video.currentTime - entry) > (video.paused ? 0.12 : 0.2)) {
         const seeked = landed(video);
         video.currentTime = entry;
         await seeked;
         if (dead) return;
       }
       joinRef.current = null;
+      liftVeil();
       const song = songRef.current;
       if (song && songUrl && songOnRef.current) {
         const spot = songStart + songSpot(takesRef.current, takeIndex, tied) + Math.max(0, entry - current.start) / current.speed;
@@ -505,20 +531,24 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       // With the song covering the sound, the next piece waits in the second video and is on screen the
       // moment the cut comes. Phones won't let a second video start with its own sound, so that case reloads.
       const relay = Boolean(incoming && video.muted && !onward);
+      // Filmed with a run-in, so it can already be moving when its cut comes. A blend waits on its first frame instead.
+      const early = relay && outStyle === "cut" ? Math.min(RUN_IN, upNext.start / (upNext.speed || 1)) : 0;
+      const waitsAt = upNext.start - early * (upNext.speed || 1);
+      let rolling = false;
       if (incoming && (relay || (following && outStyle !== "cut"))) {
         const loaded = incoming.src === upNext.url;
         if (!loaded) incoming.src = upNext.url;
         incoming.playbackRate = upNext.speed || 1;
         incoming.muted = true;
-        incoming.currentTime = upNext.start;
+        incoming.currentTime = waitsAt;
         // iPhones load nothing until a video has been played once.
         if (!loaded) {
           void incoming
             .play()
             .then(() => {
-              if (nextRef.current !== incoming) return;
+              if (nextRef.current !== incoming || rolling) return;
               incoming.pause();
-              incoming.currentTime = upNext.start;
+              incoming.currentTime = waitsAt;
             })
             .catch(() => undefined);
         }
@@ -545,6 +575,11 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
           }
           if (freezeRef.current || previewPaused.current || scrubbing.current || reverseRef.current) {
             if (!video.paused) video.pause();
+            if (rolling && incoming) {
+              rolling = false;
+              incoming.pause();
+              incoming.currentTime = waitsAt;
+            }
             if (scrubbing.current) joinRef.current = null;
             voice.quiet();
             holdSong(song);
@@ -561,8 +596,9 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
           const rate = (liveTake.speed || 1) * (1 + (Math.abs(late) < 0.55 ? chase(late) : 0));
           if (!rampRef.current && Math.abs(video.playbackRate - rate) > 0.01) video.playbackRate = rate;
           const liveEnd = liveTake.start + takeSpan(liveTake);
-          if (video.currentTime < liveTake.start) video.currentTime = liveTake.start;
-          const played = (video.currentTime - liveTake.start) / (liveTake.speed || 1);
+          // A take that was already rolling can come in a hair early. Jumping it into place would show.
+          if (video.currentTime < liveTake.start - 0.2) video.currentTime = liveTake.start;
+          const played = Math.max(0, video.currentTime - liveTake.start) / (liveTake.speed || 1);
           const span = takePlay(liveTake);
           const before = clipTimeAt(takesRef.current, takeIndex);
           const songFrom = songStart + songSpot(takesRef.current, 0, tied);
@@ -602,6 +638,10 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
               if (song.paused) void hearSong(song);
               if (Math.abs(song.currentTime - want) > 0.55) song.currentTime = want;
             }
+          }
+          if (relay && incoming && !rolling && incoming.readyState >= 2 && !incoming.seeking && span - played - 0.04 <= early + wakeTime()) {
+            rolling = true;
+            rollVideo(incoming);
           }
           if (video.ended || video.currentTime >= liveEnd - 0.04) {
             // Hold the last frame of the cut until the next part is ready to draw.
@@ -781,29 +821,108 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
 
   const recordFrom = () => nextShot().from;
 
-  async function startCam() {
+  /** Holds the picture that's on screen over the top, until `liftVeil`. With no picture yet, it's black. */
+  function dropVeil(soft = false) {
+    const veil = veilRef.current;
+    if (!veil) return;
+    const turn = (veilTurn.current += 1);
+    // A resting camera has nothing new to show, and the still from when it stopped is already in here.
+    const video = liveRef.current?.paused ? null : liveRef.current;
+    const drawn = !video ? null : lookRef.current.id !== "none" ? canvasRef.current : null;
+    const wide = drawn?.width ?? video?.videoWidth ?? 0;
+    const tall = drawn?.height ?? video?.videoHeight ?? 0;
+    if (wide && tall && (drawn || (video && video.readyState >= 2))) {
+      const size = Math.min(1, 960 / Math.max(wide, tall));
+      veil.width = Math.round(wide * size);
+      veil.height = Math.round(tall * size);
+      const ctx = veil.getContext("2d");
+      if (ctx && drawn) ctx.drawImage(drawn, 0, 0, veil.width, veil.height);
+      else if (ctx && video) {
+        const { zoom: by, mirror } = lookRef.current;
+        ctx.translate(veil.width / 2, veil.height / 2);
+        ctx.scale(mirror ? -by : by, by);
+        ctx.drawImage(video, -veil.width / 2, -veil.height / 2, veil.width, veil.height);
+      }
+    }
+    veil.toggleAttribute("data-soft", soft);
+    veil.toggleAttribute("data-on", true);
+    // Whatever goes wrong underneath, nobody gets stuck looking at a still.
+    window.setTimeout(() => {
+      if (veilTurn.current === turn) veil.toggleAttribute("data-on", false);
+    }, 4000);
+  }
+
+  /** Fades the still away once what's under it has had `after` milliseconds to settle. */
+  function liftVeil(after = 0) {
+    const turn = veilTurn.current;
+    const veil = veilRef.current;
+    if (!veil?.hasAttribute("data-on")) return;
+    window.setTimeout(() => {
+      window.requestAnimationFrame(() =>
+        window.requestAnimationFrame(() => {
+          if (veilTurn.current === turn) veil.toggleAttribute("data-on", false);
+        }),
+      );
+    }, after);
+  }
+
+  /** Opens the camera, or picks it back up if it's still open from the last take. */
+  function startCam(): Promise<void> {
+    window.clearTimeout(camRest.current);
+    const key = `${facing}:${songOnly}`;
+    if (camOpening.current?.key === key) return camOpening.current.done;
+    const done = openCam().finally(() => {
+      if (camOpening.current?.done === done) camOpening.current = null;
+    });
+    camOpening.current = { key, done };
+    return done;
+  }
+
+  async function openCam() {
     setCamError("");
     setError("");
-    stopCam();
+    const turn = (camTurn.current += 1);
     if (!navigator.mediaDevices?.getUserMedia) {
       setCamError("This browser can't open the camera. Import a clip instead.");
       return;
     }
+    const held = camRef.current?.getVideoTracks()[0];
+    const warm = Boolean(held && held.readyState === "live" && !held.muted && camFacing.current === facing);
+    dropVeil(!warm);
     try {
       sayMusic(songOnly);
-      const stream = await cameraStream(facing, !songOnly);
-      camRef.current = stream;
-      setFlash(false);
-      const range = zoomRange(stream);
-      setHardwareZoom(range.hardware);
-      setZoom(range.min);
-      setZoomMax(range.max);
-      if (liveRef.current) {
-        liveRef.current.srcObject = stream;
-        await liveRef.current.play().catch(() => undefined);
+      if (warm) {
+        closeMix();
+        const cam = camRef.current;
+        if (songOnly) dropMic();
+        else if (cam && !cam.getAudioTracks().some((track) => track.readyState === "live")) {
+          const mic = await micTrack();
+          if (camTurn.current !== turn) {
+            mic.stop();
+            return;
+          }
+          cam.addTrack(mic);
+        }
+      } else {
+        closeCam();
+        const stream = await cameraStream(facing, !songOnly);
+        if (camTurn.current !== turn) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
+        camRef.current = stream;
+        camFacing.current = facing;
+        setFlash(false);
+        const range = zoomRange(stream);
+        setHardwareZoom(range.hardware);
+        setZoom(range.min);
+        setZoomMax(range.max);
+        if (liveRef.current) liveRef.current.srcObject = stream;
       }
       const canvas = canvasRef.current;
       const video = liveRef.current;
+      await video?.play().catch(() => undefined);
+      if (camTurn.current !== turn) return;
       if (canvas && video) {
         canvas.width = 720;
         canvas.height = 1280;
@@ -825,23 +944,61 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
         );
       }
       if (songUrl && songOnRef.current) void armMix();
+      // A camera that just opened is still finding its size and its light.
+      liftVeil(warm ? 60 : 280);
     } catch {
+      if (camTurn.current !== turn) return;
+      liftVeil();
       setCamError("Allow the camera and mic, then tap retry.");
     }
   }
 
-  function stopCam() {
+  function dropMic() {
+    camRef.current?.getAudioTracks().forEach((track) => {
+      track.stop();
+      camRef.current?.removeTrack(track);
+    });
+  }
+
+  function closeMix() {
     pumpStop.current();
     pumpStop.current = () => undefined;
-    camRef.current?.getTracks().forEach((track) => track.stop());
-    camRef.current = null;
     mixClose.current();
     mixClose.current = () => undefined;
     mixHear.current = () => undefined;
     mixPrep.current?.close();
     mixPrep.current = null;
     mixArm.current = null;
+  }
+
+  /** Off the filming screen but maybe coming right back. The mic closes now, since it makes phones turn music down. */
+  function restCam() {
+    camTurn.current += 1;
+    camOpening.current = null;
+    closeMix();
+    dropMic();
+    liveRef.current?.pause();
+    sayMusic(false);
+    window.clearTimeout(camRest.current);
+    camRest.current = window.setTimeout(stopCam, CAMERA_REST);
+  }
+
+  function closeCam() {
+    window.clearTimeout(camRest.current);
+    closeMix();
+    camRef.current?.getTracks().forEach((track) => track.stop());
+    camRef.current = null;
     if (liveRef.current) liveRef.current.srcObject = null;
+  }
+
+  function stopCam() {
+    camTurn.current += 1;
+    camOpening.current = null;
+    // Only the filming screen owns these. The editor has its own running by the time a resting camera closes.
+    const pump = pumpStop.current;
+    if (phaseRef.current === "edit") pumpStop.current = () => undefined;
+    closeCam();
+    if (phaseRef.current === "edit") pumpStop.current = pump;
     sayMusic(false);
   }
 
@@ -862,9 +1019,16 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
   }
 
   function stopRec() {
-    buzz("thud");
+    if (recRef.current) {
+      buzz("thud");
+      recEnded.current = performance.now();
+    }
     window.clearInterval(timer.current);
-    if (recRef.current && recRef.current.state !== "inactive") recRef.current.stop();
+    if (recRef.current && recRef.current.state !== "inactive") {
+      // The picture holds still until the editor opens.
+      dropVeil();
+      recRef.current.stop();
+    }
     recRef.current = null;
     mixHear.current(false);
     holdSong(songRef.current);
@@ -959,7 +1123,8 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     mixClose.current = mixed.close;
     mixHear.current = mixed.hear;
     // Record the camera itself. Going through a canvas first is what made takes choppy.
-    const recordStream = new MediaStream([...cam.getVideoTracks(), ...mixed.stream.getAudioTracks()]);
+    const steady = cutsShort() && liveRef.current ? steadyTrack(liveRef.current) : null;
+    const recordStream = new MediaStream([...(steady ? [steady.track] : cam.getVideoTracks()), ...mixed.stream.getAudioTracks()]);
     const mirror = facing === "user";
     zoomLog.current = [{ at: 0, zoom: hardwareZoom ? 1 : zoom }];
     const chunks: Blob[] = [];
@@ -969,6 +1134,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     } catch {
       setError("Couldn't start a recording on this phone.");
       setPhase("live");
+      steady?.close();
       mixed.close();
       return;
     }
@@ -976,25 +1142,38 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       if (event.data.size) chunks.push(event.data);
     };
     rec.onstop = async () => {
-      const elapsed = (performance.now() - recStarted.current) / 1000;
+      const elapsed = (recEnded.current - recStarted.current) / 1000;
       const zooms = zoomLog.current;
+      steady?.close();
       if (elapsed / speed < next.lead + 0.3) {
         // Stopped before the song got back to where the clip ends, so there's nothing to keep.
         setPhase("live");
         void startCam();
         return;
       }
-      // The picture holds still until the editor opens. The camera closes then.
-      liveRef.current?.pause();
       const blob = new Blob(chunks, { type: rec.mimeType || "video/webm" });
       const file = fileForRecording(blob);
       const url = URL.createObjectURL(file);
       takeUrls.current.add(url);
       const duration = await measureDuration(url, elapsed);
+      if (duration < elapsed - 0.8) {
+        markCutsShort();
+        const kept = duration / speed - next.lead;
+        if (kept < 0.3) {
+          setPhase("live");
+          void startCam();
+          setError("Your phone stopped saving that take. Film it again, it should work now.");
+          return;
+        }
+        say(`your phone only saved ${kept.toFixed(1)} seconds of that. film more to carry on`);
+      }
+      seedStrip(url, duration, mirror, snaps.current);
+      snaps.current = [];
       addShot({ id: crypto.randomUUID(), file, url, duration, speed, mirror, zooms, from: tied ? next.before - next.lead : 0, lead: next.lead });
     };
     recRef.current = rec;
-    rec.start(200);
+    snaps.current = [];
+    startRecorder(rec);
     mixed.start();
     mixed.hear(Boolean(song));
     if (song && !mixed.monitored) void cueSong(song, songAt, 1 / speed);
@@ -1008,6 +1187,11 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     timer.current = window.setInterval(() => {
       const sec = (performance.now() - started) / 1000;
       const part = done + Math.max(0, sec / speed - next.lead);
+      const shown = snaps.current.at(-1);
+      if (liveRef.current && (!shown || sec - shown.at > 0.4)) {
+        const snap = snapVideo(liveRef.current, sec);
+        if (snap) snaps.current.push(snap);
+      }
       const label = `${clock(part)} / ${clock(max)}`;
       if (timerLabel.current && timerLabel.current.textContent !== label) timerLabel.current.textContent = label;
       if (recBtn.current) recBtn.current.style.setProperty("--p", String(Math.min(100, (part / max) * 100)));
@@ -1601,6 +1785,17 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     if (held.mode === "move" && !held.moved && from && Math.hypot(spot.x - from.x, spot.y - from.y) < 0.012) return;
     held.moved = true;
     fingers.current.set(event.pointerId, spot);
+    dragFrame.current ||= window.requestAnimationFrame(moveGrip);
+  }
+
+  const overTrash = (spot: { x: number; y: number }) => spot.y > 0.88 && Math.abs(spot.x - 0.5) < 0.2;
+
+  /** Once per picture on screen, always to where the fingers are now. */
+  function moveGrip() {
+    dragFrame.current = 0;
+    const held = grip.current;
+    const spot = [...fingers.current.values()].at(-1);
+    if (!held || !spot) return;
     if (held.mode === "size") {
       const pair = [...fingers.current.values()];
       if (pair.length < 2 || !held.gap) return;
@@ -1619,17 +1814,21 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
     const next = { x: snap(keep(spot.x + held.dx)), y: snap(keep(spot.y + held.dy)) };
     if (held.what === "text") patchText(next, "text-drag");
     else patchSticker(held.what, next, "sticker-drag");
-    setHolding(spot.y > 0.88 && Math.abs(spot.x - 0.5) < 0.2 ? "trash" : "text");
+    setHolding(overTrash(spot) ? "trash" : "text");
   }
 
   function releaseCanvas(event: React.PointerEvent<HTMLCanvasElement>, tapped: boolean) {
+    if (dragFrame.current) {
+      window.cancelAnimationFrame(dragFrame.current);
+      moveGrip();
+    }
     fingers.current.delete(event.pointerId);
     compareRef.current = false;
     setHolding("");
     const held = grip.current;
     if (held) {
       if (fingers.current.size === 0) grip.current = null;
-      if (holding === "trash" && tapped) {
+      if (tapped && held.mode === "move" && held.moved && overTrash(canvasSpot(event))) {
         if (held.what === "text") setText(PLAIN_TEXT);
         else dropSticker(held.what);
       } else if (!held.moved && tapped) openLayer(held.what);
@@ -1683,12 +1882,14 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       ramp,
       songUrl: songUrl && songOn ? songUrl : undefined,
       songStart: songStart + songSpot(takes, 0, tied),
-      mute: tied,
+      mute: songOnly,
       mark: `@${me.username}`,
     };
     const key = JSON.stringify(recipe);
     if (baked.current?.key === key) return baked.current.file;
     setPreviewOn(false);
+    // Making the clip needs everything the phone has.
+    stopCam();
     pumpStop.current();
     pumpStop.current = () => undefined;
     takeRef.current?.pause();
@@ -1780,7 +1981,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       seconds: clipLength,
       mode: mode ?? ("social" as const),
       max,
-      shots: shots.map(({ id, file, duration, speed: pace, mirror, zooms }) => ({ id, file, duration, speed: pace, mirror, zooms })),
+      shots: shots.map(({ id, file, duration, speed: pace, mirror, zooms, from, lead }) => ({ id, file, duration, speed: pace, mirror, zooms, from, lead })),
       cuts: takes.map((item) => {
         const { file: _file, url: _url, fx: _fx, ...rest } = item;
         return rest;
@@ -2170,7 +2371,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
       />
       <video
         ref={liveRef}
-        className={live && lookId === "none" ? "studio-video" : "studio-video-src"}
+        className={live && lookId === "none" ? "studio-video" : "studio-camera-off"}
         style={{ transform: `scale(${(facing === "user" ? -1 : 1) * (hardwareZoom ? 1 : zoom)}, ${hardwareZoom ? 1 : zoom})` }}
         playsInline
         muted
@@ -2193,6 +2394,7 @@ export function ClipStudio({ me, beats, songs, hopOn }: { me: Profile; beats: Li
           onPointerCancel={(event) => releaseCanvas(event, false)}
         />
       ) : null}
+      <canvas ref={veilRef} className="studio-veil" aria-hidden />
       <div className="studio-top">
         <button type="button" className="studio-icon" onClick={closeStudio} aria-label="Close">
           <X size={22} />

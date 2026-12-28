@@ -26,8 +26,18 @@ export function recorderOptions(videoBitsPerSecond: number): MediaRecorderOption
   return { ...(mimeType ? { mimeType } : {}), videoBitsPerSecond, audioBitsPerSecond: 128_000 };
 }
 
-/** Fresh recordings often say their length is Infinity until something seeks past the end. */
-export async function measureDuration(url: string, fallback = 0): Promise<number> {
+/** Milliseconds between saves while recording. iPhones on iOS 26 can stop writing the picture when it's off or very short. */
+const SAVE_EVERY = 1000;
+
+export function startRecorder(rec: MediaRecorder) {
+  rec.start(SAVE_EVERY);
+}
+
+/**
+ * Fresh recordings often say their length is Infinity until something seeks past the end. iPhones can also give the
+ * length of only the first part of one, so a length well under `expected` gets checked by jumping to where the end should be.
+ */
+export async function measureDuration(url: string, expected = 0): Promise<number> {
   const video = document.createElement("video");
   video.preload = "metadata";
   video.muted = true;
@@ -55,7 +65,14 @@ export async function measureDuration(url: string, fallback = 0): Promise<number
       video.currentTime = 1e7;
       await known;
     }
-    return real() || fallback;
+    if (expected && real() && real() < expected - 0.4) {
+      const more = until(["seeked", "durationchange", "error"], 1500, () => real() > expected - 0.4 || !video.seeking);
+      video.preload = "auto";
+      video.currentTime = expected;
+      await more;
+      return Math.max(real(), video.currentTime);
+    }
+    return real() || expected;
   } finally {
     video.removeAttribute("src");
     video.load();
@@ -79,20 +96,96 @@ export function fileForRecording(blob: Blob): File {
   return fileFromBlob(blob);
 }
 
+const MIC = { echoCancellation: true, noiseSuppression: true };
+
+/** Just the mic, for a camera that's already open. */
+export async function micTrack() {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: MIC });
+  return stream.getAudioTracks()[0];
+}
+
+/**
+ * Some phones stop saving the camera partway through a take. Drawing the camera and recording the drawing gets around
+ * that, but it costs more, so it's only used on a phone that has done it.
+ */
+export function steadyTrack(video: HTMLVideoElement) {
+  const canvas = document.createElement("canvas");
+  canvas.width = video.videoWidth || 720;
+  canvas.height = video.videoHeight || 1280;
+  canvas.style.cssText = "position:fixed;left:-9999px;top:0;width:2px;height:2px;opacity:0;pointer-events:none";
+  document.body.appendChild(canvas);
+  const ctx = canvas.getContext("2d", { alpha: false });
+  let raf = 0;
+  let last = 0;
+  const paint = (now: number) => {
+    if (now - last > 1000 / 30 - 5) {
+      last = now;
+      ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+    }
+    raf = window.requestAnimationFrame(paint);
+  };
+  ctx?.drawImage(video, 0, 0, canvas.width, canvas.height);
+  raf = window.requestAnimationFrame(paint);
+  const track = canvas.captureStream(30).getVideoTracks()[0];
+  return {
+    track,
+    close: () => {
+      window.cancelAnimationFrame(raf);
+      track.stop();
+      canvas.remove();
+    },
+  };
+}
+
+const CUTS_SHORT = "udg-cuts-short";
+
+export function cutsShort() {
+  try {
+    return window.localStorage.getItem(CUTS_SHORT) === "1";
+  } catch {
+    return false;
+  }
+}
+
+export function markCutsShort() {
+  try {
+    window.localStorage.setItem(CUTS_SHORT, "1");
+  } catch {
+    /* private tabs can't keep it */
+  }
+}
+
+/** Seconds between asking a waiting video to play and it moving. Phones take a moment, which showed as a freeze on every cut. */
+let wake = 0.1;
+export const wakeTime = () => wake;
+
+/** Starts a video that's waiting for its cut, and learns how long this phone takes to do it. */
+export function rollVideo(video: HTMLVideoElement) {
+  const from = video.currentTime;
+  const asked = performance.now();
+  void video.play().catch(() => undefined);
+  const look = () => {
+    const passed = (performance.now() - asked) / 1000;
+    if (passed > 0.6) return;
+    if (video.currentTime > from + 0.004) wake = Math.min(0.3, Math.max(0.03, wake * 0.6 + passed * 0.4));
+    else window.requestAnimationFrame(look);
+  };
+  window.requestAnimationFrame(look);
+}
+
+/** How early the next take starts rolling, so it's already moving when its cut comes. Only when it was filmed that early. */
+export const RUN_IN = 0.3;
+
 /** Leave `sound` off and the mic stays closed. An open mic makes iPhones turn the song down and stutter it, like on a call. */
 export async function cameraStream(facing: CamFacing, sound = true): Promise<MediaStream> {
   // A clip is 720 x 1280, so a phone held upright gains nothing from a bigger picture, only lag.
   const phone = window.matchMedia("(pointer: coarse)").matches;
+  const audio = sound && MIC;
+  const size = { facingMode: { ideal: facing }, width: { ideal: phone ? 1280 : 1920 }, height: { ideal: phone ? 720 : 1080 } };
   const tries: MediaStreamConstraints[] = [
-    {
-      audio: sound && { echoCancellation: true, noiseSuppression: true },
-      video: {
-        facingMode: { ideal: facing },
-        width: { ideal: phone ? 1280 : 1920 },
-        height: { ideal: phone ? 720 : 1080 },
-        frameRate: { ideal: 30 },
-      },
-    },
+    // In dim light a phone drops to 15 pictures a second to let more light in, and that looks laggy.
+    { audio, video: { ...size, frameRate: { ideal: 30, min: 24 } } },
+    { audio, video: { ...size, frameRate: { ideal: 30 } } },
     {
       audio: sound,
       video: { facingMode: { ideal: facing } },
@@ -524,7 +617,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
   if (!probe.getContext("webgl") && !probe.getContext("2d")) throw new Error("Couldn't edit this clip.");
   let video = document.createElement("video");
   video.playsInline = true;
-  video.muted = false;
+  video.muted = Boolean(input.mute);
   video.setAttribute("playsinline", "true");
   if (!input.takes[0]?.url.startsWith("blob:")) video.crossOrigin = "anonymous";
   let nextVideo = document.createElement("video");
@@ -562,9 +655,10 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
     const dest = audioCtx.createMediaStreamDestination();
     if (input.tapes.length) sound = tapeBus(audioCtx, dest);
     const out = sound?.input ?? dest;
-    try {
+    // In a music video nobody hears the takes. Left muted, phones start them without a fuss.
+    if (!input.mute) try {
       const takeGain = audioCtx.createGain();
-      takeGain.gain.value = !input.songUrl ? 1 : input.mute ? 0 : 0.22;
+      takeGain.gain.value = input.songUrl ? 0.22 : 1;
       takeGain.connect(out);
       audioCtx.createMediaElementSource(video).connect(takeGain);
       if (relay) audioCtx.createMediaElementSource(nextVideo).connect(takeGain);
@@ -617,7 +711,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
       audioCtx?.resume().catch(() => undefined),
       new Promise((resolve) => window.setTimeout(resolve, 800)),
     ]);
-    if (rec.state === "inactive") rec.start(200);
+    if (rec.state === "inactive") startRecorder(rec);
     else if (rec.state === "paused") rec.resume();
   };
   const total = input.takes.reduce((sum, take) => sum + Math.max(0.2, take.length / (take.speed || 1)) + (input.freeze ? 1 : 0), 0);
@@ -662,7 +756,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
   let primed = false;
   let priming: Promise<void> | undefined;
   /** Loads a take and waits, silent, on its first frame. */
-  const prime = async (node: HTMLVideoElement, take: (typeof input.takes)[number]) => {
+  const prime = async (node: HTMLVideoElement, take: (typeof input.takes)[number], early = 0) => {
     primed = false;
     node.muted = true;
     if (node.src !== take.url) node.src = take.url;
@@ -670,7 +764,7 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
     await tryPlay(node);
     await waitMeta(node);
     node.pause();
-    await seekTo(node, take.start);
+    await seekTo(node, take.start - early * (take.speed || 1));
     primed = true;
   };
 
@@ -688,7 +782,8 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
     if (handover) {
       video.pause();
       [video, nextVideo] = [nextVideo, video];
-      video.muted = false;
+      // Turning the sound on while it plays can make a phone pause it.
+      if (!input.mute) video.muted = false;
     } else {
       video.crossOrigin = take.url.startsWith("blob:") ? "" : "anonymous";
       video.src = take.url;
@@ -704,8 +799,11 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
     const inStyle = index === 0 ? (take.inStyle ?? "cut") : "cut";
     const outStyle = following ? joinStyle(take.outStyle ?? "cut", following.inStyle ?? "cut") : (take.outStyle ?? "cut");
     const outDir = take.outDir ?? following?.inDir ?? "left";
+    // With only the song to hear, the next take can already be rolling when its cut comes.
+    const early = following && relay && input.mute && outStyle === "cut" ? Math.min(RUN_IN, following.start / (following.speed || 1)) : 0;
+    let rolling = false;
     if (following && relay) {
-      priming = prime(nextVideo, following);
+      priming = prime(nextVideo, following, early);
       priming.catch(() => undefined);
       if (!handover) await priming;
     } else if (following && outStyle !== "cut") {
@@ -745,6 +843,11 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
       continue;
     }
     draw(take.fx, undefined, markTime);
+    if (input.mute && index === 0) {
+      // The song waits for the picture to really be moving, or the clip opens on a frozen frame.
+      await tryPlay(video);
+      for (let waited = 0; waited < 500 && video.currentTime <= take.start + 0.004; waited += 16) await wait(16);
+    }
     await roll();
     if (!(await tryPlay(video))) {
       // Some phones only let one video make sound. The song matters more than the take's own audio.
@@ -800,6 +903,10 @@ async function bake(input: BakeInput, tidy: (() => void)[]): Promise<File> {
           join = { style: outStyle, progress: (played - (span - outLen)) / outLen, mode: "out", dir: take.outDir };
         }
         draw(take.fx, join, markTime + played);
+        if (following && relay && input.mute && primed && !rolling && span - played <= early + wake) {
+          rolling = true;
+          rollVideo(nextVideo);
+        }
         if (over) {
           video.pause();
           resolve();
